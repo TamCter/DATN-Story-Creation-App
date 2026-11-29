@@ -165,7 +165,7 @@ export default function App() {
     chapters: {},
   }));
   const [outlineSaveError, setOutlineSaveError] = useState(false);
-  const [graphRefreshError, setGraphRefreshError] = useState(false);
+  const [graphRefreshErrorProjectId, setGraphRefreshErrorProjectId] = useState<string | null>(null);
   const [mentionState, setMentionState] = useState<MentionPopupState | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
 
@@ -191,6 +191,9 @@ export default function App() {
   projectsRef.current = projects;
   const activeProjectIdRef = useRef<string | null>(null);
   activeProjectIdRef.current = activeProjectId;
+  const projectOutlineOwnerRef = useRef<string | null>(null);
+  const projectOutlineRef = useRef<ProjectOutline>(projectOutline);
+  projectOutlineRef.current = projectOutline;
   const chaptersRef = useRef<StoryChapter[]>([]);
   chaptersRef.current = chapters;
 
@@ -365,6 +368,9 @@ export default function App() {
 
         setNodes(graphRes?.data?.nodes || []);
         setLinks(graphRes?.data?.links || []);
+        if (graphRes?.data) {
+          setGraphRefreshErrorProjectId((prev) => (prev === project.id ? null : prev));
+        }
         setSaveStatus(chosen?.dirty ? 'local' : 'saved');
         return true;
       } catch (err: unknown) {
@@ -449,11 +455,16 @@ export default function App() {
   // Load saved outline whenever active project changes
   useEffect(() => {
     setOutlineSaveError(false);
+    projectOutlineOwnerRef.current = activeProjectId;
     if (!activeProjectId) {
-      setProjectOutline({ ...EMPTY_PROJECT_OUTLINE, chapters: {} });
+      const emptyOutline: ProjectOutline = { ...EMPTY_PROJECT_OUTLINE, chapters: {} };
+      projectOutlineRef.current = emptyOutline;
+      setProjectOutline(emptyOutline);
       return;
     }
-    setProjectOutline(webStorage.getProjectOutline(activeProjectId));
+    const loaded = webStorage.getProjectOutline(activeProjectId);
+    projectOutlineRef.current = loaded;
+    setProjectOutline(loaded);
   }, [activeProjectId]);
 
   const handleUpdateProjectOutline = useCallback(
@@ -465,6 +476,7 @@ export default function App() {
           ...patch,
           updatedAt: Date.now(),
         };
+        projectOutlineRef.current = next;
         const ok = webStorage.saveProjectOutline(activeProjectId, next);
         setOutlineSaveError(!ok);
         return next;
@@ -474,31 +486,51 @@ export default function App() {
   );
 
   const handleReconcileCastSave = useCallback(
-    (originProjectId: string, acceptedNodeIds: string[], acceptedLinkIds: string[]) => {
+    (
+      originProjectId: string,
+      acceptedNodeIds: string[],
+      acceptedLinkIds: string[],
+      draftIdToSavedId: Record<string, string> = {}
+    ) => {
       if (acceptedNodeIds.length === 0 && acceptedLinkIds.length === 0) return;
       const acceptedNodeSet = new Set(acceptedNodeIds);
       const acceptedLinkSet = new Set(acceptedLinkIds);
-      const filterDrafts = (src: ProjectOutline): ProjectOutline => ({
+      const reconcileOutline = (src: ProjectOutline): ProjectOutline => ({
         ...src,
         draftNodes: (Array.isArray(src.draftNodes) ? src.draftNodes : []).filter(
           (n) => !acceptedNodeSet.has(n.id)
         ),
-        draftLinks: (Array.isArray(src.draftLinks) ? src.draftLinks : []).filter(
-          (l) => !acceptedLinkSet.has(l.id)
-        ),
+        draftLinks: (Array.isArray(src.draftLinks) ? src.draftLinks : [])
+          .filter((l) => !acceptedLinkSet.has(l.id))
+          .map((l) => {
+            let nextLink = l;
+            if (nextLink.sourceDraftId && draftIdToSavedId[nextLink.sourceDraftId]) {
+              const { sourceDraftId: _dropSrc, ...rest } = nextLink;
+              nextLink = { ...rest, sourceNodeId: draftIdToSavedId[nextLink.sourceDraftId] };
+            }
+            if (nextLink.targetDraftId && draftIdToSavedId[nextLink.targetDraftId]) {
+              const { targetDraftId: _dropTgt, ...rest } = nextLink;
+              nextLink = { ...rest, targetNodeId: draftIdToSavedId[nextLink.targetDraftId] };
+            }
+            return nextLink;
+          }),
         updatedAt: Date.now(),
       });
 
-      if (activeProjectIdRef.current === originProjectId) {
-        setProjectOutline((prev) => {
-          const next = filterDrafts(prev);
-          const ok = webStorage.saveProjectOutline(originProjectId, next);
-          setOutlineSaveError(!ok);
-          return next;
-        });
+      if (
+        activeProjectIdRef.current === originProjectId &&
+        projectOutlineOwnerRef.current === originProjectId
+      ) {
+        const next = reconcileOutline(projectOutlineRef.current);
+        projectOutlineRef.current = next;
+        const ok = webStorage.saveProjectOutline(originProjectId, next);
+        setOutlineSaveError(!ok);
+        setProjectOutline((prev) =>
+          projectOutlineOwnerRef.current === originProjectId ? reconcileOutline(prev) : prev
+        );
       } else {
         const stored = webStorage.getProjectOutline(originProjectId);
-        const next = filterDrafts(stored);
+        const next = reconcileOutline(stored);
         webStorage.saveProjectOutline(originProjectId, next);
       }
     },
@@ -525,6 +557,7 @@ export default function App() {
             },
           },
         };
+        projectOutlineRef.current = next;
         const ok = webStorage.saveProjectOutline(activeProjectId, next);
         setOutlineSaveError(!ok);
         return next;
@@ -1158,6 +1191,7 @@ export default function App() {
   const handleAuthenticated = (token: string, authedUser: AuthUser) => {
     clearAllSaveTimers();
     const nextGen = ++sessionGenRef.current;
+    setGraphRefreshErrorProjectId(null);
     webApi.setToken(token);
     webStorage.setAuth(token, authedUser);
     setUser(authedUser);
@@ -1174,6 +1208,7 @@ export default function App() {
     clearAllSaveTimers();
     sessionGenRef.current += 1;
     projectLoadGenRef.current += 1;
+    setGraphRefreshErrorProjectId(null);
     webApi.setToken(null);
     webStorage.setAuth(null, null);
     setUser(null);
@@ -1201,6 +1236,8 @@ export default function App() {
       const targetProjectId = explicitProjectId || activeProject?.id;
       if (!user || !targetProjectId) return true;
       if (!explicitProjectId && activeProject?.isLocalOnly) return true;
+      // Do not increment the shared refresh sequence or fetch for an inactive project
+      if (activeProjectIdRef.current !== targetProjectId) return true;
       const capturedSessionGen = sessionGenRef.current;
       const reqSeq = ++graphRefreshSeqRef.current;
       try {
@@ -1214,7 +1251,7 @@ export default function App() {
         }
         setNodes(graphRes?.data?.nodes || []);
         setLinks(graphRes?.data?.links || []);
-        setGraphRefreshError(false);
+        setGraphRefreshErrorProjectId((prev) => (prev === targetProjectId ? null : prev));
         return true;
       } catch {
         if (
@@ -1222,7 +1259,7 @@ export default function App() {
           sessionGenRef.current === capturedSessionGen &&
           activeProjectIdRef.current === targetProjectId
         ) {
-          setGraphRefreshError(true);
+          setGraphRefreshErrorProjectId(targetProjectId);
         }
         return false;
       }
@@ -1712,7 +1749,7 @@ export default function App() {
             onCreateChapter={handleCreateChapter}
             onReconcileCastSave={handleReconcileCastSave}
             onRefreshGraph={handleRefreshGraphOnly}
-            graphRefreshError={graphRefreshError}
+            graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
             onOpenChapterDraft={(chapterId) => {
               setActiveChapterId(chapterId);
               setWorkspaceMode('draft');

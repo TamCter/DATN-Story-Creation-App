@@ -201,7 +201,8 @@ interface OutlineViewProps {
   onReconcileCastSave: (
     originProjectId: string,
     acceptedNodeIds: string[],
-    acceptedLinkIds: string[]
+    acceptedLinkIds: string[],
+    draftIdToSavedId: Record<string, string>
   ) => void;
   onRefreshGraph: (explicitProjectId?: string) => Promise<boolean>;
   graphRefreshError?: boolean;
@@ -554,6 +555,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   draftLinksRef.current = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
   const castClearGenRef = useRef(0);
   const sceneEditRevRef = useRef<Record<string, number>>({});
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Reset link builder inputs and invalidate in-flight cast clear gen when switching projects
   useEffect(() => {
@@ -1219,7 +1228,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       let conflictNodeCount = 0;
       let failedNodeCount = 0;
 
-      for (const dn of snapshotDraftNodes) {
+      // Create dependency entities (locations, items) before characters/factions that reference them
+      // so relationship fields link to the full staged entity rather than auto-creating empty stubs
+      const creationOrder: Record<OutlineDraftNode['type'], number> = {
+        location: 0,
+        item: 1,
+        character: 2,
+        faction: 3,
+      };
+      const orderedDraftNodes = [...snapshotDraftNodes].sort(
+        (a, b) => creationOrder[a.type] - creationOrder[b.type]
+      );
+
+      for (const dn of orderedDraftNodes) {
         const trimmedName = dn.name.trim();
         if (!trimmedName) {
           failedNodeCount += 1;
@@ -1290,7 +1311,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
 
       // Always reconcile accepted saves against the originating project (handled safely in App)
-      onReconcileCastSave(originProjectId, acceptedNodeIds, acceptedLinkIds);
+      onReconcileCastSave(
+        originProjectId,
+        acceptedNodeIds,
+        acceptedLinkIds,
+        Object.fromEntries(draftIdToSavedId)
+      );
 
       const savedNodeCount = acceptedNodeIds.length;
       const savedLinkCount = acceptedLinkIds.length;
@@ -1396,7 +1422,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           nodes: nodes.slice(0, 60),
         },
       });
-      if (activeProjectIdRef.current !== originProjectId) return;
+      if (!isMountedRef.current || activeProjectIdRef.current !== originProjectId) return;
 
       const parsed = parseJsonObjectFromAI(res.data?.message || '');
       if (!parsed) {
@@ -1465,18 +1491,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (typeof parsed.chapterAxis === 'string' && parsed.chapterAxis.trim()) {
         patch.chapterAxis = parsed.chapterAxis.trim();
       }
-      if (typeof parsed.chapterSummary === 'string' && parsed.chapterSummary.trim()) {
-        patch.chapterSummary = parsed.chapterSummary.trim();
-      }
       const scenesUnchangedWhilePending =
         (sceneEditRevRef.current[ch.id] || 0) === capturedSceneRev;
       if (mappedScenes.length > 0 && scenesUnchangedWhilePending) {
         patch.scenes = mappedScenes;
         patch.roughEvents = scenesToRoughEventsText(mappedScenes);
       }
+      if (
+        scenesUnchangedWhilePending &&
+        typeof parsed.chapterSummary === 'string' &&
+        parsed.chapterSummary.trim()
+      ) {
+        patch.chapterSummary = parsed.chapterSummary.trim();
+      }
 
+      const skippedScenesDueToEdits = mappedScenes.length > 0 && !scenesUnchangedWhilePending;
       if (Object.keys(patch).length === 0) {
-        onNotify('AI chưa trả về nội dung dàn ý chương hợp lệ. Dàn ý hiện tại vẫn được giữ nguyên.');
+        onNotify(
+          skippedScenesDueToEdits
+            ? `Đã giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa cho Chương ${ch.chapterNumber}.`
+            : 'AI chưa trả về nội dung dàn ý chương hợp lệ. Dàn ý hiện tại vẫn được giữ nguyên.'
+        );
         return;
       }
 
@@ -1496,15 +1531,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: '' }));
       setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+      const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
       onNotify(
-        mappedScenes.length > 0
-          ? `AI đã lập trục liên kết & ${mappedScenes.length} cảnh cho Chương ${ch.chapterNumber}.`
-          : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}.`
+        skippedScenesDueToEdits
+          ? `AI đã cập nhật trục liên kết Chương ${ch.chapterNumber}; giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa.`
+          : appliedSceneCount > 0
+            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}.`
+            : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}.`
       );
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập dàn ý chương lúc này.');
+      if (isMountedRef.current) {
+        onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập dàn ý chương lúc này.');
+      }
     } finally {
-      setGeneratingChapterId(null);
+      if (isMountedRef.current) {
+        setGeneratingChapterId(null);
+      }
     }
   };
 
@@ -1854,20 +1896,55 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 </div>
 
                 {(() => {
-                  const selectableEndpoints: Array<{ value: string; label: string }> = [
+                  const savedTypeLabels: Record<StoryNode['type'], string> = {
+                    character: 'Nhân vật',
+                    faction: 'Tổ chức',
+                    location: 'Địa điểm',
+                    item: 'Vật phẩm',
+                    event: 'Sự kiện',
+                  };
+                  const rawEndpoints = [
                     ...draftNodes
                       .filter((n) => n.name.trim())
                       .map((n) => ({
                         value: `draft:${n.id}`,
-                        label: `${n.name.trim()} (nháp)`,
+                        id: n.id,
+                        name: n.name.trim(),
+                        type: n.type,
+                        typeLabel: DRAFT_NODE_TYPE_META[n.type].label,
+                        isDraft: true,
                       })),
                     ...nodes
                       .filter((n) => n.name.trim())
                       .map((n) => ({
                         value: `node:${n.id}`,
-                        label: n.name.trim(),
+                        id: n.id,
+                        name: n.name.trim(),
+                        type: n.type,
+                        typeLabel: savedTypeLabels[n.type] || n.type,
+                        isDraft: false,
                       })),
                   ];
+                  const nameTypeCounts = new Map<string, number>();
+                  rawEndpoints.forEach((ep) => {
+                    const key = `${ep.name.toLowerCase()}::${ep.type}`;
+                    nameTypeCounts.set(key, (nameTypeCounts.get(key) || 0) + 1);
+                  });
+                  const selectableEndpoints = rawEndpoints.map((ep) => {
+                    const key = `${ep.name.toLowerCase()}::${ep.type}`;
+                    const duplicate = (nameTypeCounts.get(key) || 0) > 1;
+                    const suffix = [
+                      ep.typeLabel,
+                      ep.isDraft ? 'nháp' : '',
+                      duplicate ? `#${ep.id.slice(-4)}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return {
+                      value: ep.value,
+                      label: `${ep.name} (${suffix})`,
+                    };
+                  });
                   return (
                     <form
                       onSubmit={handleAddDraftLink}

@@ -341,7 +341,7 @@ class WebApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      120000
+      payload.mode === 'web_outline_cast' ? 180000 : 120000
     );
   }
 }

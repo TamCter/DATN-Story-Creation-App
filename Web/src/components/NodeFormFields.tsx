@@ -218,7 +218,7 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     payload.dangerLevel = form.dangerLevel.trim();
     payload.ruler = form.ruler.trim();
   } else if (form.type === 'faction') {
-    payload.alignment = (form.alignment || form.subType || 'TRUNG LẬP').trim().toUpperCase();
+    payload.alignment = form.alignment.trim() ? form.alignment.trim().toUpperCase() : 'TRUNG LẬP';
     payload.leader = form.leader.trim();
     payload.headquarters = form.headquarters.trim();
     payload.seniorMembers = form.seniorMembers.length > 0 ? JSON.stringify(form.seniorMembers) : '';
@@ -489,24 +489,17 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
   disabled = false,
 }) => {
   const fieldId = useId();
-  const isExplicitAgeOverride = (age: string, dob: string) => {
-    const trimmedAge = age.trim();
-    if (!trimmedAge) return false;
-    const trimmedDob = dob.trim();
-    if (!trimmedDob) return true;
-    const computed = calculateAgeFromDob(trimmedDob);
-    return !computed || trimmedAge !== computed;
-  };
-  const [ageManuallyEdited, setAgeManuallyEdited] = useState(() =>
-    isExplicitAgeOverride(form.age, form.dob)
+  // Explicitly track whether age is auto-calculated from DOB or manually overridden by the author
+  const [ageSource, setAgeSource] = useState<'auto' | 'manual'>(() =>
+    Boolean(form.age.trim()) && !calculateAgeFromDob(form.dob) ? 'manual' : 'auto'
   );
   const prevEditingNodeIdRef = useRef<string | null>(editingNodeId);
   useEffect(() => {
     if (prevEditingNodeIdRef.current !== editingNodeId) {
       prevEditingNodeIdRef.current = editingNodeId;
-      setAgeManuallyEdited(isExplicitAgeOverride(form.age, form.dob));
+      setAgeSource(Boolean(form.age.trim()) && !calculateAgeFromDob(form.dob) ? 'manual' : 'auto');
     }
-  }, [editingNodeId, form.age, form.dob]);
+  }, [editingNodeId]);
 
   const characterNodes = useMemo(() => allNodes.filter((n) => n.type === 'character'), [allNodes]);
   const itemNodes = useMemo(() => allNodes.filter((n) => n.type === 'item'), [allNodes]);
@@ -687,7 +680,7 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 onChange={(e) => {
                   const nextDob = e.target.value;
                   const patch: Partial<NodeFormValues> = { dob: nextDob };
-                  if (!ageManuallyEdited) {
+                  if (ageSource === 'auto') {
                     patch.age = calculateAgeFromDob(nextDob);
                   }
                   onChange(patch);
@@ -706,7 +699,7 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 disabled={disabled}
                 value={form.age}
                 onChange={(e) => {
-                  setAgeManuallyEdited(e.target.value.trim() !== '');
+                  setAgeSource(e.target.value.trim() !== '' ? 'manual' : 'auto');
                   onChange({ age: e.target.value });
                 }}
                 placeholder="Để trống sẽ tự tính theo năm sinh"
