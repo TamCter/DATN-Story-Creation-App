@@ -212,13 +212,16 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const [linkTone, setLinkTone] = useState('loyalty');
   const [creatingLink, setCreatingLink] = useState(false);
 
-  // Reset link endpoints & chapter filter when switching projects
+  // Reset link endpoints, node modal & chapter filter when switching projects
   useEffect(() => {
     setLinkSource('');
     setLinkTarget('');
     setLinkLabel('');
     setChapterFilter('all');
     setSelectedNodeId(null);
+    setNodeModalOpen(false);
+    setEditingNodeId(null);
+    setForm(EMPTY_FORM);
   }, [project?.id]);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);

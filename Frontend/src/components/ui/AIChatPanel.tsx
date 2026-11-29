@@ -1371,6 +1371,7 @@ export default function AIChatPanel({
           projectId: capturedProjectId,
           projectTitle,
           nodes: existingNodes.slice(0, 30),
+          ...(readOnly ? { links: existingLinks.slice(0, 60) } : {}),
         },
       });
 

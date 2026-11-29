@@ -967,30 +967,35 @@ export default function App() {
       }
     }
 
+    const latestProjects = projectsRef.current;
+    const remaining = latestProjects.filter((p) => p.id !== projectId);
+    if (!user || target.isLocalOnly) {
+      const okLocal = webStorage.saveLocalProjects(remaining.filter((p) => p.isLocalOnly));
+      if (!okLocal) {
+        notify('Không thể lưu thay đổi khi xóa dự án cục bộ (bộ nhớ trình duyệt đầy hoặc bị chặn).');
+        return;
+      }
+    }
+
     // Invalidate any in-flight load for the deleted project
     if (loadingProjectIdRef.current === projectId) {
       projectLoadGenRef.current += 1;
       loadingProjectIdRef.current = null;
     }
 
-    const latestProjects = projectsRef.current;
-    const remaining = latestProjects.filter((p) => p.id !== projectId);
-    if (!user || target.isLocalOnly) {
-      webStorage.saveLocalProjects(remaining.filter((p) => p.isLocalOnly));
-    }
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
 
     if (activeProjectIdRef.current === projectId) {
+      projectLoadGenRef.current += 1;
+      setActiveProjectId(null);
+      setChapters([]);
+      setActiveChapterId(null);
+      setNodes([]);
+      setLinks([]);
+
       const nextProj = remaining[0] || null;
       if (nextProj) {
         await loadProjectData(nextProj, Boolean(user), originSessionGen);
-      } else {
-        projectLoadGenRef.current += 1;
-        setActiveProjectId(null);
-        setChapters([]);
-        setActiveChapterId(null);
-        setNodes([]);
-        setLinks([]);
       }
     }
     notify(`Đã xóa dự án "${target.title}"`);

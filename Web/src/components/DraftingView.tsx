@@ -60,13 +60,73 @@ interface ResolvedSpan {
   end: number;
 }
 
+function rebaseAnnotationsForEdit(
+  prevContent: string,
+  nextContent: string,
+  annotations: DraftRevisionNote[]
+): DraftRevisionNote[] {
+  if (!annotations.length || prevContent === nextContent) return annotations;
+
+  // Compute common prefix & suffix to isolate the edited range [editStart, prevEditEnd] -> [editStart, nextEditEnd]
+  let prefix = 0;
+  const minLen = Math.min(prevContent.length, nextContent.length);
+  while (prefix < minLen && prevContent.charCodeAt(prefix) === nextContent.charCodeAt(prefix)) {
+    prefix += 1;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    prevContent.charCodeAt(prevContent.length - 1 - suffix) ===
+      nextContent.charCodeAt(nextContent.length - 1 - suffix)
+  ) {
+    suffix += 1;
+  }
+
+  const editStart = prefix;
+  const prevEditEnd = prevContent.length - suffix;
+  const delta = nextContent.length - prevContent.length;
+
+  return annotations.map((ann) => {
+    if (typeof ann.start !== 'number' || typeof ann.end !== 'number') {
+      return ann;
+    }
+    // Edit strictly after annotation
+    if (editStart >= ann.end) {
+      return nextContent.slice(ann.start, ann.end) === ann.quote
+        ? ann
+        : { ...ann, start: undefined, end: undefined };
+    }
+    // Edit strictly before annotation
+    if (prevEditEnd <= ann.start) {
+      const nextStart = ann.start + delta;
+      const nextEnd = ann.end + delta;
+      if (
+        nextStart >= 0 &&
+        nextEnd <= nextContent.length &&
+        nextContent.slice(nextStart, nextEnd) === ann.quote
+      ) {
+        return { ...ann, start: nextStart, end: nextEnd };
+      }
+      return { ...ann, start: undefined, end: undefined };
+    }
+    // Edit touched inside annotation range -> mark unresolved so it doesn't silently attach elsewhere
+    return { ...ann, start: undefined, end: undefined };
+  });
+}
+
 function resolveAnnotationSpans(
   content: string,
   annotations: DraftRevisionNote[]
-): ResolvedSpan[] {
-  const candidates: ResolvedSpan[] = [];
+): { spans: ResolvedSpan[]; unresolvedIds: Set<string> } {
+  const spans: ResolvedSpan[] = [];
+  const unresolvedIds = new Set<string>();
+
   annotations.forEach((ann, idx) => {
-    if (!ann.quote) return;
+    if (!ann.quote) {
+      unresolvedIds.add(ann.id);
+      return;
+    }
     let start = -1;
     let end = -1;
     if (
@@ -78,28 +138,34 @@ function resolveAnnotationSpans(
     ) {
       start = ann.start;
       end = ann.end;
-    } else {
-      const found = content.indexOf(ann.quote);
-      if (found >= 0) {
-        start = found;
-        end = found + ann.quote.length;
+    } else if (ann.start === undefined && ann.end === undefined) {
+      // Only attach when quote occurs uniquely in content
+      const first = content.indexOf(ann.quote);
+      if (first >= 0 && content.indexOf(ann.quote, first + 1) === -1) {
+        start = first;
+        end = first + ann.quote.length;
       }
     }
     if (start >= 0 && end > start) {
-      candidates.push({ annotation: ann, index: idx + 1, start, end });
+      spans.push({ annotation: ann, index: idx + 1, start, end });
+    } else {
+      unresolvedIds.add(ann.id);
     }
   });
 
-  candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  // Safeguard for any legacy saved overlapping spans
   const nonOverlapping: ResolvedSpan[] = [];
   let cursor = 0;
-  for (const span of candidates) {
+  for (const span of spans) {
     if (span.start >= cursor) {
       nonOverlapping.push(span);
       cursor = span.end;
+    } else {
+      unresolvedIds.add(span.annotation.id);
     }
   }
-  return nonOverlapping;
+  return { spans: nonOverlapping, unresolvedIds };
 }
 
 function buildAnnotatedDraftForAI(
@@ -109,7 +175,7 @@ function buildAnnotatedDraftForAI(
   if (!annotations.length) {
     return { markedDraft: content, notesBlock: '' };
   }
-  const spans = resolveAnnotationSpans(content, annotations);
+  const { spans } = resolveAnnotationSpans(content, annotations);
   let markedDraft = content;
   // Insert markers from back to front so earlier offsets stay valid
   for (let i = spans.length - 1; i >= 0; i -= 1) {
@@ -280,9 +346,11 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     [activeVersion]
   );
 
-  const resolvedSpans = useMemo(
+  const { spans: resolvedSpans, unresolvedIds: unresolvedAnnotationIds } = useMemo(
     () =>
-      activeVersion ? resolveAnnotationSpans(activeVersion.content || '', activeAnnotations) : [],
+      activeVersion
+        ? resolveAnnotationSpans(activeVersion.content || '', activeAnnotations)
+        : { spans: [], unresolvedIds: new Set<string>() },
     [activeVersion, activeAnnotations]
   );
 
@@ -462,6 +530,22 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       );
       onNotify('Đã cập nhật ghi chú chỉnh sửa.');
     } else {
+      // Reject overlapping spans (adjacent spans where start === existing.end or end === existing.start are allowed)
+      if (
+        typeof selectionPopover.start === 'number' &&
+        typeof selectionPopover.end === 'number'
+      ) {
+        const overlapping = resolvedSpans.find(
+          (sp) =>
+            selectionPopover.start! < sp.end && selectionPopover.end! > sp.start
+        );
+        if (overlapping) {
+          onNotify(
+            `Đoạn vừa chọn bị chồng lên đánh dấu #${overlapping.index}. Hãy chọn đoạn không trùng lặp (có thể sát kề nhau) hoặc sửa trực tiếp đánh dấu #${overlapping.index}.`
+          );
+          return;
+        }
+      }
       const createdNote: DraftRevisionNote = {
         id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         quote: selectionPopover.quote,
@@ -506,6 +590,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   }, [
     activeVersion?.id,
     activeVersion?.content,
+    paperMode,
     prefs.font,
     prefs.fontSize,
     prefs.lineHeight,
@@ -568,7 +653,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     }
   };
 
-  // Auto-save edits directly to the currently opened version, preserving any newer stored versions
+  // Auto-save edits directly to the currently opened version, rebasing annotation offsets
   const handleEditActiveVersion = (nextContent: string) => {
     if (!chapter || !activeVersion || locked) return;
     const baseVersions = mergeStoredWithMemory(chapter.id, draftStore.versions);
@@ -576,7 +661,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     const nextStore: ChapterDraftStore = {
       activeVersionId: activeVersion.id,
       versions: baseVersions.map((v) =>
-        v.id === activeVersion.id ? { ...v, content: nextContent, updatedAt: now } : v
+        v.id === activeVersion.id
+          ? {
+              ...v,
+              content: nextContent,
+              annotations: Array.isArray(v.annotations)
+                ? rebaseAnnotationsForEdit(v.content, nextContent, v.annotations)
+                : v.annotations,
+              updatedAt: now,
+            }
+          : v
       ),
     };
     persistStore(chapter.id, nextStore);
@@ -1097,7 +1191,14 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 0 }}>
                     <span className="draft-annotation-badge">#{idx + 1}</span>
-                    <div className="draft-annotation-quote">“{ann.quote}”</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="draft-annotation-quote">“{ann.quote}”</div>
+                      {unresolvedAnnotationIds.has(ann.id) && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                          Vị trí gốc trong văn bản đã thay đổi (AI vẫn nhận trích đoạn & ghi chú này).
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <button
                     type="button"

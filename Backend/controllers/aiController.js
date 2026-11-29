@@ -899,7 +899,11 @@ async function chatWithAI(req, res, next) {
     const clientNodes = Array.isArray(projectContext.nodes)
       ? projectContext.nodes.filter((n) => n && n.type && n.name)
       : [];
+    const clientLinks = Array.isArray(projectContext.links)
+      ? projectContext.links.filter((l) => l && l.source && l.target)
+      : [];
     let effectiveNodes = clientNodes;
+    let effectiveLinks = clientLinks;
     const reqProjectId =
       typeof projectContext.projectId === 'string' ? projectContext.projectId.trim() : '';
     const reqUserId = req.user?.id;
@@ -923,6 +927,29 @@ async function chatWithAI(req, res, next) {
             (n) => n.syncStatus === 'pending' && n.id && !dbNodeIds.has(String(n.id))
           );
           effectiveNodes = [...dbNodes, ...pendingClientNodes];
+
+          if (isWebWritingMode) {
+            const dbLinksRows = await runQuery(
+              `
+              MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+              MATCH (s:StoryNode)-[:BELONGS_TO]->(p)
+              MATCH (s)-[r:RELATES_TO]->(t:StoryNode)-[:BELONGS_TO]->(p)
+              RETURN s.id AS source, s.name AS sourceName, t.id AS target, t.name AS targetName,
+                     r.label AS label, r.category AS category
+              LIMIT 100
+              `,
+              { userId: reqUserId, projectId: reqProjectId },
+              'READ'
+            );
+            effectiveLinks = dbLinksRows.map((row) => ({
+              source: row.source,
+              sourceName: row.sourceName,
+              target: row.target,
+              targetName: row.targetName,
+              label: row.label || row.category || 'Liên quan',
+              category: row.category,
+            }));
+          }
         }
       } catch (dbErr) {
         console.warn('[AI Chat] Không thể đọc danh sách node thực tế từ Neo4j, dùng fallback client:', dbErr.message);
@@ -965,6 +992,19 @@ async function chatWithAI(req, res, next) {
           })
           .join('\n');
         contextText += `\n\nHồ sơ thế giới truyện hiện có (tham chiếu để giữ đúng tính nhất quán khi viết):\n${worldNotes}`;
+        if (effectiveLinks.length > 0) {
+          const nodeNameById = new Map(effectiveNodes.map((n) => [String(n.id), n.name]));
+          const linkLines = effectiveLinks
+            .slice(0, 80)
+            .map((l) => {
+              const sName = l.sourceName || nodeNameById.get(String(l.source)) || String(l.source);
+              const tName = l.targetName || nodeNameById.get(String(l.target)) || String(l.target);
+              const relLabel = cleanMetaVal(l.label) || cleanMetaVal(l.category) || 'Liên quan';
+              return `- ${sName} —[${relLabel}]→ ${tName}`;
+            })
+            .join('\n');
+          contextText += `\n\nCác mối quan hệ hiện có trong đồ thị:\n${linkLines}`;
+        }
       } else {
         const nodesSummary = effectiveNodes
           .slice(0, MAX_CHAT_CTX_NODES)
