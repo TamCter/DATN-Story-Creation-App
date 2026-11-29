@@ -209,6 +209,13 @@ export type ChapterAxisType = '' | 'time_space' | 'emotion_theme' | 'hidden_caus
 export interface OutlineScene {
   id: string;
   title: string;
+  /** Bối cảnh diễn ra cảnh (địa điểm, thời điểm, bầu không khí) */
+  setting?: string;
+  /** Danh sách tên nhân vật tham gia cảnh */
+  characters?: string[];
+  /** Tên nhân vật giữ góc nhìn POV (rỗng = toàn tri / không cố định) */
+  povCharacter?: string;
+  /** Legacy combined field kept for backward compatibility */
   settingAndCast: string;
   eventAndPurpose: string;
   microResult: string;

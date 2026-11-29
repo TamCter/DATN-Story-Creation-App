@@ -331,7 +331,16 @@ function buildOutlineContextBlock(
     const scenesBlock = chapterOutline.scenes
       .map((sc, idx) => {
         const sub: string[] = [];
-        if (sc.settingAndCast?.trim()) sub.push(`Bối cảnh & POV: ${sc.settingAndCast.trim()}`);
+        const settingText = (sc.setting ?? '').trim();
+        const castList = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
+        const povText = (sc.povCharacter ?? '').trim();
+        if (settingText) {
+          sub.push(`Bối cảnh: ${settingText}`);
+        } else if (sc.settingAndCast?.trim() && castList.length === 0 && !povText) {
+          sub.push(`Bối cảnh & POV: ${sc.settingAndCast.trim()}`);
+        }
+        if (castList.length > 0) sub.push(`Nhân vật tham gia: ${castList.join(', ')}`);
+        if (povText) sub.push(`Góc nhìn POV: ${povText}`);
         const ev = (sc.eventAndPurpose || sc.summary || '').trim();
         if (ev) sub.push(`Sự kiện & Mục đích: ${ev}`);
         if (sc.microResult?.trim()) sub.push(`Kết quả nhỏ: ${sc.microResult.trim()}`);
@@ -1012,10 +1021,14 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                       <strong>Các cảnh ({chapterOutline.scenes.length}):</strong>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 3, paddingLeft: 8 }}>
                         {chapterOutline.scenes.map((sc, i) => {
-                          const detail = sc.eventAndPurpose || sc.summary || sc.settingAndCast || '';
+                          const detail =
+                            sc.eventAndPurpose || sc.summary || sc.setting || sc.settingAndCast || '';
+                          const castList = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
                           return (
                             <div key={sc.id}>
                               {i + 1}. <strong>{sc.title || `Cảnh ${i + 1}`}</strong>
+                              {sc.povCharacter ? ` [POV: ${sc.povCharacter}]` : ''}
+                              {castList.length > 0 ? ` (${castList.join(', ')})` : ''}
                               {detail ? ` — ${detail}` : ''}
                               {sc.microResult ? ` (Kết quả: ${sc.microResult})` : ''}
                             </div>

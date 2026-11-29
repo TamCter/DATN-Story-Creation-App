@@ -282,10 +282,21 @@ export const webStorage = {
           const legacySummary = typeof s.summary === 'string' ? s.summary : '';
           const eventAndPurpose =
             typeof s.eventAndPurpose === 'string' ? s.eventAndPurpose : legacySummary;
+          const legacySettingAndCast = typeof s.settingAndCast === 'string' ? s.settingAndCast : '';
+          const setting = typeof s.setting === 'string' ? s.setting : legacySettingAndCast;
+          const characters = Array.isArray(s.characters)
+            ? s.characters
+                .map((c) => String(c ?? '').trim())
+                .filter(Boolean)
+            : [];
+          const povCharacter = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
           return {
             id: typeof s.id === 'string' && s.id.trim() ? s.id : `sc-norm-${idx}`,
             title: typeof s.title === 'string' ? s.title : '',
-            settingAndCast: typeof s.settingAndCast === 'string' ? s.settingAndCast : '',
+            setting,
+            characters,
+            povCharacter,
+            settingAndCast: legacySettingAndCast,
             eventAndPurpose,
             microResult: typeof s.microResult === 'string' ? s.microResult : '',
             transition: typeof s.transition === 'string' ? s.transition : '',

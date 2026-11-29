@@ -155,7 +155,9 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - "emotion_theme" (Trục cảm xúc / chủ đề)
    - "hidden_causality" (Trục nhân quả ngầm)
 2. Chia chương thành 3 đến 5 Cảnh (Scenes) theo công thức Input → Output rõ ràng:
-   - settingAndCast: Bối cảnh & Nhân vật tham gia (diễn ra ở đâu, lúc nào, có ai, POV của ai)
+   - setting: Bối cảnh diễn ra cảnh (địa điểm, thời điểm, bầu không khí)
+   - characters: Mảng tên các nhân vật tham gia cảnh (dùng đúng tên nhân vật có sẵn trong Dàn ý / Hồ sơ thế giới nếu có)
+   - povCharacter: Tên 1 nhân vật giữ góc nhìn POV chính của cảnh (phải nằm trong characters; để chuỗi rỗng "" nếu ngôi thứ 3 toàn tri)
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
@@ -171,7 +173,9 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
   "scenes": [
     {
       "title": "Cảnh 1: <Tiêu đề ngắn>",
-      "settingAndCast": "Địa điểm, thời điểm, nhân vật có mặt và góc nhìn POV",
+      "setting": "Địa điểm, thời điểm và bầu không khí của cảnh",
+      "characters": ["Tên nhân vật 1", "Tên nhân vật 2"],
+      "povCharacter": "Tên nhân vật giữ góc nhìn POV (hoặc rỗng nếu toàn tri)",
       "eventAndPurpose": "Sự kiện chính diễn ra và mục đích kể chuyện của cảnh",
       "microResult": "Kết quả nhỏ: thông tin thu được hoặc chuyển biến tâm lý/quan hệ",
       "transition": "Cách chuyển sang cảnh sau"

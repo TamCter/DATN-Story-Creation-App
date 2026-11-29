@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -9,6 +9,7 @@ import {
   Clapperboard,
   Compass,
   Database,
+  Eye,
   FileEdit,
   Layers,
   Link2,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE } from '../services/storage';
@@ -249,6 +251,201 @@ function parseJsonObjectFromAI(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+function composeSettingAndCast(setting: string, characters: string[], povCharacter: string): string {
+  const parts: string[] = [];
+  if (setting.trim()) parts.push(setting.trim());
+  if (characters.length > 0) parts.push(`Nhân vật: ${characters.join(', ')}`);
+  if (povCharacter.trim()) parts.push(`POV: ${povCharacter.trim()}`);
+  return parts.join(' | ');
+}
+
+interface SceneCastPickerProps {
+  selectedCharacters: string[];
+  povCharacter: string;
+  availableCharacters: string[];
+  disabled?: boolean;
+  onChangeCharacters: (nextChars: string[], nextPov?: string) => void;
+  onChangePov: (nextPov: string) => void;
+}
+
+const SceneCastPicker: React.FC<SceneCastPickerProps> = ({
+  selectedCharacters,
+  povCharacter,
+  availableCharacters,
+  disabled = false,
+  onChangeCharacters,
+  onChangePov,
+}) => {
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState('');
+  const selectedLower = new Set(selectedCharacters.map((c) => c.trim().toLowerCase()));
+  const unselectedOptions = availableCharacters.filter(
+    (name) => !selectedLower.has(name.trim().toLowerCase())
+  );
+
+  const handleAddName = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    if (selectedLower.has(trimmed.toLowerCase())) return;
+    onChangeCharacters([...selectedCharacters, trimmed]);
+  };
+
+  const handleRemoveName = (nameToRemove: string) => {
+    const nextChars = selectedCharacters.filter((c) => c !== nameToRemove);
+    const nextPov =
+      povCharacter.trim().toLowerCase() === nameToRemove.trim().toLowerCase() ? '' : povCharacter;
+    onChangeCharacters(nextChars, nextPov);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {selectedCharacters.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {selectedCharacters.map((charName) => {
+            const isPov =
+              Boolean(povCharacter.trim()) &&
+              povCharacter.trim().toLowerCase() === charName.trim().toLowerCase();
+            return (
+              <span
+                key={charName}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 8px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: isPov ? 700 : 500,
+                  background: isPov ? 'rgba(212, 175, 55, 0.18)' : 'var(--bg-surface)',
+                  border: `1px solid ${isPov ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
+                  color: isPov ? 'var(--accent)' : 'var(--text-primary)',
+                }}
+              >
+                <span>{charName}</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title={isPov ? 'Đang là POV (bấm để bỏ)' : 'Đặt làm nhân vật POV'}
+                  onClick={() => onChangePov(isPov ? '' : charName)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    border: 'none',
+                    background: isPov ? 'var(--accent)' : 'transparent',
+                    color: isPov ? '#121212' : 'var(--text-muted)',
+                    borderRadius: 999,
+                    padding: isPov ? '1px 5px' : '1px 2px',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: disabled ? 'default' : 'pointer',
+                  }}
+                >
+                  <Eye size={11} />
+                  {isPov && <span>POV</span>}
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title="Bỏ khỏi cảnh"
+                  onClick={() => handleRemoveName(charName)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--text-muted)',
+                    padding: 0,
+                    cursor: disabled ? 'default' : 'pointer',
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {!customOpen ? (
+        <select
+          className="select-input"
+          disabled={disabled}
+          value=""
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === '__custom__') {
+              setCustomOpen(true);
+              setCustomDraft('');
+            } else if (val) {
+              handleAddName(val);
+            }
+          }}
+        >
+          <option value="">
+            {unselectedOptions.length > 0
+              ? '+ Chọn nhân vật tham gia cảnh...'
+              : availableCharacters.length > 0
+                ? 'Đã chọn hết nhân vật có sẵn (hoặc tự nhập thêm)...'
+                : '+ Chưa có nhân vật trong Thế giới — chọn tự nhập hoặc tạo ở Phần 2...'}
+          </option>
+          {unselectedOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value="__custom__">✏️ Tự nhập tên nhân vật...</option>
+        </select>
+      ) : (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input
+            className="text-input"
+            style={{ flex: 1 }}
+            autoFocus
+            disabled={disabled}
+            value={customDraft}
+            onChange={(e) => setCustomDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (customDraft.trim()) {
+                  handleAddName(customDraft);
+                  setCustomDraft('');
+                  setCustomOpen(false);
+                }
+              } else if (e.key === 'Escape') {
+                setCustomOpen(false);
+              }
+            }}
+            placeholder="Nhập tên nhân vật rồi bấm Thêm..."
+          />
+          <button
+            type="button"
+            className="icon-btn bordered"
+            style={{ height: 38, padding: '0 12px' }}
+            disabled={disabled || !customDraft.trim()}
+            onClick={() => {
+              handleAddName(customDraft);
+              setCustomDraft('');
+              setCustomOpen(false);
+            }}
+          >
+            Thêm
+          </button>
+          <button
+            type="button"
+            className="icon-btn bordered"
+            style={{ height: 38, padding: '0 10px' }}
+            onClick={() => setCustomOpen(false)}
+          >
+            Hủy
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 function getChapterScenes(chOutline: ChapterOutline): OutlineScene[] {
   if (Array.isArray(chOutline.scenes) && chOutline.scenes.length > 0) {
     return chOutline.scenes;
@@ -262,6 +459,9 @@ function getChapterScenes(chOutline: ChapterOutline): OutlineScene[] {
   return lines.map((line, idx) => ({
     id: `legacy-${idx}`,
     title: `Cảnh ${idx + 1}`,
+    setting: '',
+    characters: [],
+    povCharacter: '',
     settingAndCast: '',
     eventAndPurpose: line,
     microResult: '',
@@ -342,6 +542,28 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     setNewDraftLinkLabel('');
   }, [project?.id]);
 
+  // All available character names from saved World nodes + Section 2 draft nodes (deduplicated)
+  const availableCharacterNames = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addIfValid = (raw?: string) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(trimmed);
+    };
+    nodes.forEach((n) => {
+      if (n.type === 'character') addIfValid(n.name);
+    });
+    const staged = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+    staged.forEach((dn) => {
+      if (dn.type === 'character') addIfValid(dn.name);
+    });
+    return list;
+  }, [nodes, outline.draftNodes]);
+
   if (!project) {
     return (
       <div className="editor-scroll-area">
@@ -369,6 +591,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const newScene: OutlineScene = {
       id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: `Cảnh ${nextNum}`,
+      setting: '',
+      characters: [],
+      povCharacter: '',
       settingAndCast: '',
       eventAndPurpose: '',
       microResult: '',
@@ -382,18 +607,40 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     chapterId: string,
     chOutline: ChapterOutline,
     sceneId: string,
-    patch: Partial<Pick<OutlineScene, 'title' | 'settingAndCast' | 'eventAndPurpose' | 'microResult' | 'transition'>>
+    patch: Partial<
+      Pick<
+        OutlineScene,
+        | 'title'
+        | 'setting'
+        | 'characters'
+        | 'povCharacter'
+        | 'settingAndCast'
+        | 'eventAndPurpose'
+        | 'microResult'
+        | 'transition'
+      >
+    >
   ) => {
     const current = getChapterScenes(chOutline);
-    const next = current.map((sc) =>
-      sc.id === sceneId
-        ? {
-            ...sc,
-            ...patch,
-            ...(patch.eventAndPurpose !== undefined ? { summary: patch.eventAndPurpose } : {}),
-          }
-        : sc
-    );
+    const next = current.map((sc) => {
+      if (sc.id !== sceneId) return sc;
+      const merged: OutlineScene = {
+        ...sc,
+        ...patch,
+        ...(patch.eventAndPurpose !== undefined ? { summary: patch.eventAndPurpose } : {}),
+      };
+      if (
+        patch.setting !== undefined ||
+        patch.characters !== undefined ||
+        patch.povCharacter !== undefined
+      ) {
+        const nextSetting = merged.setting ?? '';
+        const nextChars = Array.isArray(merged.characters) ? merged.characters : [];
+        const nextPov = merged.povCharacter ?? '';
+        merged.settingAndCast = composeSettingAndCast(nextSetting, nextChars, nextPov);
+      }
+      return merged;
+    });
     updateChapterScenes(chapterId, next);
   };
 
@@ -913,7 +1160,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
       `${prevSummaries ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${prevSummaries}\n` : ''}` +
       `${userNote ? `\nYêu cầu cụ thể của tác giả cho chương này: ${userNote}\n` : ''}` +
-      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh & Nhân vật, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
 
     if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
       onNotify(
@@ -953,17 +1200,43 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               : typeof s.summary === 'string'
                 ? s.summary.trim()
                 : '';
+          const legacySettingAndCast =
+            typeof s.settingAndCast === 'string' ? s.settingAndCast.trim() : '';
+          const setting =
+            typeof s.setting === 'string' && s.setting.trim()
+              ? s.setting.trim()
+              : legacySettingAndCast;
+          const rawChars = Array.isArray(s.characters)
+            ? s.characters.map((c) => String(c ?? '').trim()).filter(Boolean)
+            : typeof s.characters === 'string' && s.characters.trim()
+              ? s.characters
+                  .split(',')
+                  .map((c) => c.trim())
+                  .filter(Boolean)
+              : [];
+          const povCharacter = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
+          const dedupChars = [...rawChars];
+          if (
+            povCharacter &&
+            !dedupChars.some((c) => c.toLowerCase() === povCharacter.toLowerCase())
+          ) {
+            dedupChars.unshift(povCharacter);
+          }
           return {
             id: `sc-${Date.now()}-${idx}`,
             title: typeof s.title === 'string' && s.title.trim() ? s.title.trim() : `Cảnh ${idx + 1}`,
-            settingAndCast: typeof s.settingAndCast === 'string' ? s.settingAndCast.trim() : '',
+            setting,
+            characters: dedupChars,
+            povCharacter,
+            settingAndCast:
+              composeSettingAndCast(setting, dedupChars, povCharacter) || legacySettingAndCast,
             eventAndPurpose,
             microResult: typeof s.microResult === 'string' ? s.microResult.trim() : '',
             transition: typeof s.transition === 'string' ? s.transition.trim() : '',
             summary: eventAndPurpose,
           };
         })
-        .filter((s) => Boolean(s.eventAndPurpose || s.settingAndCast || s.microResult));
+        .filter((s) => Boolean(s.eventAndPurpose || s.setting || s.settingAndCast || s.microResult));
 
       const validAxis: ChapterAxisType | undefined =
         parsed.axisType === 'time_space' ||
@@ -1741,18 +2014,111 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                                 <div className="outline-grid" style={{ marginTop: 4 }}>
                                   <div className="outline-field">
-                                    <label className="outline-label">Bối cảnh & Nhân vật tham gia (POV)</label>
+                                    <label className="outline-label">Bối cảnh (Địa điểm, thời điểm, không khí)</label>
                                     <AutoGrowTextarea
                                       className="outline-textarea"
                                       rows={2}
                                       readOnly={locked}
-                                      value={scene.settingAndCast}
+                                      value={scene.setting ?? scene.settingAndCast ?? ''}
                                       onChange={(e) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
-                                          settingAndCast: e.target.value,
+                                          setting: e.target.value,
                                         })
                                       }
-                                      placeholder="Diễn ra ở đâu, lúc nào, có ai (góc nhìn POV của ai)?"
+                                      placeholder="Diễn ra ở đâu, lúc nào, bầu không khí thế nào?"
+                                    />
+                                  </div>
+
+                                  <div className="outline-field">
+                                    <label className="outline-label">Góc nhìn (POV)</label>
+                                    {(() => {
+                                      const sceneChars = Array.isArray(scene.characters)
+                                        ? scene.characters
+                                        : [];
+                                      const pov = scene.povCharacter || '';
+                                      const inSceneLower = new Set(
+                                        sceneChars.map((c) => c.trim().toLowerCase())
+                                      );
+                                      const otherChars = availableCharacterNames.filter(
+                                        (name) => !inSceneLower.has(name.trim().toLowerCase())
+                                      );
+                                      const povKnown =
+                                        !pov ||
+                                        inSceneLower.has(pov.trim().toLowerCase()) ||
+                                        availableCharacterNames.some(
+                                          (n) => n.trim().toLowerCase() === pov.trim().toLowerCase()
+                                        );
+                                      return (
+                                        <select
+                                          className="select-input"
+                                          disabled={locked}
+                                          value={pov}
+                                          onChange={(e) => {
+                                            const chosen = e.target.value;
+                                            if (
+                                              chosen &&
+                                              !inSceneLower.has(chosen.trim().toLowerCase())
+                                            ) {
+                                              handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                povCharacter: chosen,
+                                                characters: [...sceneChars, chosen],
+                                              });
+                                            } else {
+                                              handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                povCharacter: chosen,
+                                              });
+                                            }
+                                          }}
+                                        >
+                                          <option value="">-- Toàn tri / Không cố định POV --</option>
+                                          {sceneChars.length > 0 && (
+                                            <optgroup label="Nhân vật trong cảnh">
+                                              {sceneChars.map((c) => (
+                                                <option key={`in-${c}`} value={c}>
+                                                  {c}
+                                                </option>
+                                              ))}
+                                            </optgroup>
+                                          )}
+                                          {otherChars.length > 0 && (
+                                            <optgroup label="Nhân vật khác (sẽ tự thêm vào cảnh)">
+                                              {otherChars.map((c) => (
+                                                <option key={`other-${c}`} value={c}>
+                                                  {c}
+                                                </option>
+                                              ))}
+                                            </optgroup>
+                                          )}
+                                          {!povKnown && (
+                                            <option value={pov}>{pov}</option>
+                                          )}
+                                        </select>
+                                      );
+                                    })()}
+                                  </div>
+
+                                  <div className="outline-field outline-field-full">
+                                    <label className="outline-label">
+                                      Nhân vật tham gia cảnh (bấm biểu tượng mắt để chọn nhanh POV)
+                                    </label>
+                                    <SceneCastPicker
+                                      selectedCharacters={
+                                        Array.isArray(scene.characters) ? scene.characters : []
+                                      }
+                                      povCharacter={scene.povCharacter || ''}
+                                      availableCharacters={availableCharacterNames}
+                                      disabled={locked}
+                                      onChangeCharacters={(nextChars, nextPov) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          characters: nextChars,
+                                          ...(nextPov !== undefined ? { povCharacter: nextPov } : {}),
+                                        })
+                                      }
+                                      onChangePov={(nextPov) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          povCharacter: nextPov,
+                                        })
+                                      }
                                     />
                                   </div>
 
