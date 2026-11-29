@@ -159,17 +159,44 @@ const EMPTY_FORM: NodeFormState = {
   outcome: '',
 };
 
+type ListFieldKey = 'weapon' | 'seniorMembers' | 'members' | 'subFactions' | 'charactersInvolved';
+
 function formatArrayOrText(raw?: string): string {
   if (!raw) return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
   try {
     const parsed = JSON.parse(trimmed);
-    if (Array.isArray(parsed)) return parsed.join(', ');
+    if (Array.isArray(parsed)) {
+      const items = parsed.map((v) => String(v ?? '').trim()).filter(Boolean);
+      const hasComma = items.some((item) => item.includes(','));
+      return items.join(hasComma ? '; ' : ', ');
+    }
   } catch {
     // plain text
   }
   return trimmed;
+}
+
+function serializeListField(
+  currentValue: string,
+  original?: { raw: string; display: string }
+): string {
+  if (original && currentValue === original.display) {
+    return original.raw;
+  }
+  const trimmed = currentValue.trim();
+  if (!trimmed) return '';
+  const delimiter = /[\n;]/.test(trimmed) ? /[\n;]+/ : /,+/;
+  const items = trimmed
+    .split(delimiter)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (items.length === 0) return '';
+  if (items.length === 1 && !items[0].includes(',')) {
+    return items[0];
+  }
+  return JSON.stringify(items);
 }
 
 export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
@@ -206,6 +233,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const activeProjectIdRef = useRef<string | null>(project?.id || null);
   activeProjectIdRef.current = project?.id || null;
   const modalSessionRef = useRef(0);
+  const inFlightNodeSavesRef = useRef<Set<string>>(new Set());
+  const originalListFieldsRef = useRef<
+    Partial<Record<ListFieldKey, { raw: string; display: string }>>
+  >({});
 
   // Link creation state
   const [linkSource, setLinkSource] = useState('');
@@ -313,7 +344,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   // Listen to messages from Graph iframe (READY, NODE_CLICK, CANVAS_CLICK, NODE_DRAG_END)
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
+      if (!iframeRef.current?.contentWindow || event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (!data || !data.type) return;
@@ -451,6 +484,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
     modalSessionRef.current += 1;
+    originalListFieldsRef.current = {};
     setEditingNodeId(null);
     setSavingNode(false);
     setForm({ ...EMPTY_FORM, type: defaultType });
@@ -463,8 +497,25 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
     modalSessionRef.current += 1;
+    const rawWeapon = node.weapon || '';
+    const rawSeniorMembers = node.seniorMembers || '';
+    const rawMembers = node.members || '';
+    const rawSubFactions = node.subFactions || '';
+    const rawCharactersInvolved = node.charactersInvolved || node.characters || '';
+    const displayWeapon = formatArrayOrText(rawWeapon);
+    const displaySeniorMembers = formatArrayOrText(rawSeniorMembers);
+    const displayMembers = formatArrayOrText(rawMembers);
+    const displaySubFactions = formatArrayOrText(rawSubFactions);
+    const displayCharactersInvolved = formatArrayOrText(rawCharactersInvolved);
+    originalListFieldsRef.current = {
+      weapon: { raw: rawWeapon, display: displayWeapon },
+      seniorMembers: { raw: rawSeniorMembers, display: displaySeniorMembers },
+      members: { raw: rawMembers, display: displayMembers },
+      subFactions: { raw: rawSubFactions, display: displaySubFactions },
+      charactersInvolved: { raw: rawCharactersInvolved, display: displayCharactersInvolved },
+    };
     setEditingNodeId(node.id);
-    setSavingNode(false);
+    setSavingNode(inFlightNodeSavesRef.current.has(node.id));
     setForm({
       ...EMPTY_FORM,
       type: node.type,
@@ -476,7 +527,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       dob: node.dob || '',
       age: node.age || '',
       birthplace: node.birthplace || '',
-      weapon: formatArrayOrText(node.weapon),
+      weapon: displayWeapon,
       personality: node.personality || '',
       rarity: node.rarity || '',
       origin: node.origin || '',
@@ -490,9 +541,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       subType: node.subType || '',
       alignment: node.alignment || '',
       leader: node.leader || '',
-      seniorMembers: formatArrayOrText(node.seniorMembers),
-      members: formatArrayOrText(node.members),
-      subFactions: formatArrayOrText(node.subFactions),
+      seniorMembers: displaySeniorMembers,
+      members: displayMembers,
+      subFactions: displaySubFactions,
       headquarters: node.headquarters || '',
       motto: node.motto || '',
       chapter: node.chapter || '',
@@ -500,7 +551,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       location: node.location || '',
       eventType: node.eventType || '',
       importance: node.importance || '',
-      charactersInvolved: formatArrayOrText(node.charactersInvolved),
+      charactersInvolved: displayCharactersInvolved,
       cause: node.cause || '',
       outcome: node.outcome || '',
     });
@@ -515,8 +566,16 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
 
+    const targetNodeId = editingNodeId;
+    if (targetNodeId && inFlightNodeSavesRef.current.has(targetNodeId)) {
+      onNotify('Thực thể này đang được lưu, vui lòng chờ hoàn tất.');
+      return;
+    }
+
     const originProjectId = project.id;
     const originModalSession = modalSessionRef.current;
+    const origLists = originalListFieldsRef.current;
+    if (targetNodeId) inFlightNodeSavesRef.current.add(targetNodeId);
     setSavingNode(true);
     try {
       const payload: Record<string, unknown> = {
@@ -532,7 +591,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         payload.dob = form.dob.trim();
         payload.age = form.age.trim();
         payload.birthplace = form.birthplace.trim();
-        payload.weapon = form.weapon.trim();
+        payload.weapon = serializeListField(form.weapon, origLists.weapon);
         payload.personality = form.personality.trim();
       } else if (form.type === 'item') {
         payload.rarity = form.rarity.trim();
@@ -549,9 +608,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         payload.subType = form.subType.trim();
         payload.alignment = form.alignment.trim();
         payload.leader = form.leader.trim();
-        payload.seniorMembers = form.seniorMembers.trim();
-        payload.members = form.members.trim();
-        payload.subFactions = form.subFactions.trim();
+        payload.seniorMembers = serializeListField(form.seniorMembers, origLists.seniorMembers);
+        payload.members = serializeListField(form.members, origLists.members);
+        payload.subFactions = serializeListField(form.subFactions, origLists.subFactions);
         payload.headquarters = form.headquarters.trim();
         payload.motto = form.motto.trim();
       } else if (form.type === 'event') {
@@ -560,13 +619,16 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         payload.location = form.location.trim();
         payload.eventType = form.eventType.trim();
         payload.importance = form.importance.trim();
-        payload.charactersInvolved = form.charactersInvolved.trim();
+        payload.charactersInvolved = serializeListField(
+          form.charactersInvolved,
+          origLists.charactersInvolved
+        );
         payload.cause = form.cause.trim();
         payload.outcome = form.outcome.trim();
       }
 
-      if (editingNodeId) {
-        await webApi.updateNode(editingNodeId, payload);
+      if (targetNodeId) {
+        await webApi.updateNode(targetNodeId, payload);
         onNotify(`Đã cập nhật "${form.name.trim()}".`);
       } else {
         await webApi.createNode(originProjectId, payload);
@@ -584,6 +646,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể lưu thực thể.');
     } finally {
+      if (targetNodeId) inFlightNodeSavesRef.current.delete(targetNodeId);
       if (modalSessionRef.current === originModalSession) {
         setSavingNode(false);
       }
@@ -618,6 +681,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       onNotify('Vui lòng nhập nhãn mối quan hệ.');
       return;
     }
+    const originProjectId = project.id;
     setCreatingLink(true);
     try {
       await webApi.createLink({
@@ -628,8 +692,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         tone: linkTone,
         category: 'RELATED',
       });
-      setLinkLabel('');
-      await onRefreshGraph();
+      if (activeProjectIdRef.current === originProjectId) {
+        setLinkLabel('');
+        await onRefreshGraph();
+      }
       onNotify('Đã tạo mối quan hệ mới.');
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể tạo liên kết.');

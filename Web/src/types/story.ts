@@ -77,6 +77,7 @@ export interface StoryNode {
   outcome?: string;
   consequences?: string;
   impact?: string;
+  characters?: string;
   charactersInvolved?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;

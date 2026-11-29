@@ -111,15 +111,41 @@ function rebaseAnnotationsForEdit(
     prevEditEnd = prevContent.length - suffix;
   }
 
+  // When the edit range was inferred via common prefix/suffix (not an exact textarea range),
+  // compute the maximal ambiguous deletion window in prevContent so ambiguous deletions
+  // cannot silently preserve/shift an annotation onto another occurrence.
+  let ambigDelStart = editStart;
+  let ambigDelEnd = prevEditEnd;
+  if (!hasExactRange && delta < 0 && prevEditEnd > editStart) {
+    const delLen = prevEditEnd - editStart;
+    while (
+      ambigDelStart > 0 &&
+      prevContent.charCodeAt(ambigDelStart - 1) ===
+        prevContent.charCodeAt(ambigDelStart - 1 + delLen)
+    ) {
+      ambigDelStart -= 1;
+    }
+    while (
+      ambigDelEnd < prevContent.length &&
+      prevContent.charCodeAt(ambigDelEnd) === prevContent.charCodeAt(ambigDelEnd - delLen)
+    ) {
+      ambigDelEnd += 1;
+    }
+  }
+
   return annotations.map((ann) => {
     if (ann.invalidated || typeof ann.start !== 'number' || typeof ann.end !== 'number') {
       return ann;
     }
-    // Without an exact textarea replacement range, if the edit boundary touches or could shift
-    // ambiguously across repeated characters, invalidate rather than attaching to another occurrence.
-    if (!hasExactRange && editStart === prevEditEnd) {
-      const inserted = nextContent.slice(editStart, editStart + Math.max(0, delta));
-      if (inserted && ann.quote.includes(inserted)) {
+    // Without an exact textarea replacement range, invalidate annotations affected by
+    // ambiguous insertions or ambiguous deletions.
+    if (!hasExactRange) {
+      if (editStart === prevEditEnd && delta > 0) {
+        const inserted = nextContent.slice(editStart, editStart + delta);
+        if (inserted && ann.quote.includes(inserted)) {
+          return { ...ann, start: undefined, end: undefined, invalidated: true };
+        }
+      } else if (delta < 0 && ambigDelStart < ann.end && ambigDelEnd > ann.start) {
         return { ...ann, start: undefined, end: undefined, invalidated: true };
       }
     }
