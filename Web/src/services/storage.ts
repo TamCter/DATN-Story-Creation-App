@@ -333,7 +333,23 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
     characterOverview: legacyCharOverview,
     chapters: chaptersMap,
     updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : undefined,
+    localRev:
+      typeof stored.localRev === 'number' && Number.isInteger(stored.localRev) && stored.localRev >= 0
+        ? stored.localRev
+        : undefined,
+    syncedRev:
+      typeof stored.syncedRev === 'number' && Number.isInteger(stored.syncedRev) && stored.syncedRev >= 0
+        ? stored.syncedRev
+        : undefined,
   };
+}
+
+export function isOutlineDirty(o: ProjectOutline): boolean {
+  if (typeof o.localRev === 'number') {
+    return o.localRev > (o.syncedRev ?? 0);
+  }
+  // Pre-revision legacy local outlines: only treat as pending migration if they contain content
+  return o.syncedRev === undefined && hasMeaningfulOutlineContent(o);
 }
 
 export function hasMeaningfulOutlineContent(o: ProjectOutline): boolean {

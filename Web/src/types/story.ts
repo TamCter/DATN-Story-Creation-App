@@ -315,6 +315,10 @@ export interface ProjectOutline {
   characterOverview: string;
   chapters: Record<string, ChapterOutline>;
   updatedAt?: number;
+  /** Monotonic local edit revision (incremented on every explicit local change, including clearing) */
+  localRev?: number;
+  /** Exact localRev last acknowledged by the server */
+  syncedRev?: number;
 }
 
 export interface DraftRevisionNote {

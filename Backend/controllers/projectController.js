@@ -343,23 +343,24 @@ async function saveProjectOutline(req, res, next) {
   }
 
   try {
-    const clientUpdatedAt =
-      typeof rawOutline.updatedAt === 'number' && Number.isFinite(rawOutline.updatedAt)
-        ? rawOutline.updatedAt
-        : Date.now();
-    const updatedAt = Math.max(clientUpdatedAt, Date.now());
+    const serverUpdatedAt = Date.now();
+    const clientRev =
+      typeof rawOutline.localRev === 'number' && Number.isInteger(rawOutline.localRev) && rawOutline.localRev >= 0
+        ? rawOutline.localRev
+        : null;
 
     const query = `
       MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
       MERGE (o:ProjectOutline { projectId: $projectId })
       MERGE (o)-[:BELONGS_TO]->(p)
       SET o.data = $data,
-          o.updatedAt = $updatedAt
-      RETURN o.updatedAt AS updatedAt
+          o.updatedAt = $updatedAt,
+          o.clientRev = coalesce($clientRev, o.clientRev)
+      RETURN o.updatedAt AS updatedAt, o.clientRev AS clientRev
     `;
     const records = await runQuery(
       query,
-      { userId, projectId, data: serialized, updatedAt },
+      { userId, projectId, data: serialized, updatedAt: serverUpdatedAt, clientRev },
       'WRITE'
     );
 
@@ -373,7 +374,10 @@ async function saveProjectOutline(req, res, next) {
     return res.json({
       success: true,
       message: 'Đã lưu dàn ý vào cơ sở dữ liệu.',
-      data: { updatedAt: records[0].updatedAt },
+      data: {
+        updatedAt: records[0].updatedAt,
+        ackedRev: clientRev,
+      },
     });
   } catch (error) {
     next(error);

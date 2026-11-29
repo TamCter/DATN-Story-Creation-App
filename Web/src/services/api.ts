@@ -209,7 +209,11 @@ class WebApiClient {
     const run = prev
       .catch(() => undefined)
       .then(() =>
-        this.request<{ success: boolean; data?: { updatedAt: number }; message?: string }>(
+        this.request<{
+          success: boolean;
+          data?: { updatedAt: number; ackedRev?: number | null };
+          message?: string;
+        }>(
           `/projects/${encodeURIComponent(projectId)}/outline`,
           {
             method: 'PUT',
