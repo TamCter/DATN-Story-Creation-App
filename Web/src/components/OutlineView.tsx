@@ -821,10 +821,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         {/* ============================================================ */}
         {/* SECTION 1: KHUNG CỐT LÕI & THIẾT LẬP THẾ GIỚI                 */}
         {/* ============================================================ */}
-        <section className="outline-master-card">
+        <section className="outline-section-card">
           <button
             type="button"
-            className="outline-section-toggle"
+            className="outline-section-header"
             onClick={() => setShowSection1((v) => !v)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -928,10 +928,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         {/* ============================================================ */}
         {/* SECTION 2: HỆ THỐNG NHÂN VẬT & MỐI QUAN HỆ                   */}
         {/* ============================================================ */}
-        <section className="outline-master-card">
+        <section className="outline-section-card">
           <button
             type="button"
-            className="outline-section-toggle"
+            className="outline-section-header"
             onClick={() => setShowSection2((v) => !v)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1544,10 +1544,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         {/* ============================================================ */}
         {/* SECTION 4: TÀI LIỆU THAM KHẢO (REFERENCES)                   */}
         {/* ============================================================ */}
-        <section className="outline-master-card" style={{ marginTop: 4 }}>
+        <section className="outline-section-card" style={{ marginTop: 4 }}>
           <button
             type="button"
-            className="outline-section-toggle"
+            className="outline-section-header"
             onClick={() => setShowSection4((v) => !v)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
