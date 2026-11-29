@@ -444,13 +444,7 @@ export default function NodesDetailScreen() {
           </View>
         </View>
 
-        <Pressable
-          style={styles.addBtnHeader}
-          onPress={() =>
-            handleOpenAddModal(selectedType !== 'all' ? (selectedType as any) : 'character')
-          }>
-          <Text style={styles.addBtnHeaderText}>+ Thêm node</Text>
-        </Pressable>
+        <Text style={{ color: '#8f887b', fontSize: 11 }}>Chế độ xem</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -683,15 +677,6 @@ export default function NodesDetailScreen() {
                     }}>
                     <Text style={styles.locateBtnText}>Xem trên đồ thị →</Text>
                   </Pressable>
-
-                  <View style={styles.cardActionsGroup}>
-                    <Pressable style={styles.cardEditBtn} onPress={() => handleOpenEditModal(node)}>
-                      <Text style={styles.cardEditText}>✏️ Sửa</Text>
-                    </Pressable>
-                    <Pressable style={styles.cardDeleteBtn} onPress={() => handleDeleteNode(node)}>
-                      <Text style={styles.cardDeleteText}>🗑️ Xóa</Text>
-                    </Pressable>
-                  </View>
                 </View>
               </View>
             );
@@ -703,7 +688,7 @@ export default function NodesDetailScreen() {
               <Text style={styles.emptyTitle}>Chưa có thực thể phù hợp</Text>
               <Text style={styles.emptyDesc}>
                 {nodes.length === 0
-                  ? 'Dự án này chưa có node nào. Hãy nhấn nút "+ Thêm node" ở góc trên để tạo mới.'
+                  ? 'Dự án này chưa có node nào. Hãy thêm thực thể trên bản Web Studio.'
                   : 'Không tìm thấy node nào khớp với bộ lọc hiện tại.'}
               </Text>
             </View>

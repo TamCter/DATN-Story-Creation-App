@@ -80,6 +80,8 @@ export interface StoryNode {
   charactersInvolved?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
+  x?: number;
+  y?: number;
 }
 
 export interface StoryLink {
@@ -88,6 +90,8 @@ export interface StoryLink {
   target: string;
   label?: string;
   category?: string;
+  type?: 'solid' | 'dashed';
+  tone?: string;
 }
 
 export interface ChapterAnalysisIssue {
@@ -193,7 +197,7 @@ export interface DailyGoalState {
   history: Record<string, number>;
 }
 
-export type WorkspaceMode = 'outline' | 'draft' | 'manuscript';
+export type WorkspaceMode = 'outline' | 'draft' | 'manuscript' | 'world';
 
 export interface OutlineScene {
   id: string;

@@ -6,6 +6,7 @@ import {
   LogIn,
   LogOut,
   Plus,
+  Settings,
   Target,
   Trash2,
   X,
@@ -23,6 +24,11 @@ interface LeftSidebarProps {
   dailyGoal: DailyGoalState;
   onSelectProject: (projectId: string) => void;
   onCreateProject: (title: string) => Promise<void>;
+  onUpdateProject: (
+    projectId: string,
+    patch: { title: string; genre?: string; summary?: string }
+  ) => Promise<void>;
+  onDeleteProject: (projectId: string) => Promise<void>;
   onSelectChapter: (chapterId: string) => void;
   onCreateChapter: () => Promise<void>;
   onDeleteChapter: (chapterId: string) => Promise<void>;
@@ -42,6 +48,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   dailyGoal,
   onSelectProject,
   onCreateProject,
+  onUpdateProject,
+  onDeleteProject,
   onSelectChapter,
   onCreateChapter,
   onDeleteChapter,
@@ -54,6 +62,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const [creatingProject, setCreatingProject] = useState(false);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState('');
+  const [editingProject, setEditingProject] = useState(false);
+  const [isSavingProject, setIsSavingProject] = useState(false);
+  const [editProjectTitle, setEditProjectTitle] = useState('');
+  const [editProjectGenre, setEditProjectGenre] = useState('');
+  const [editProjectSummary, setEditProjectSummary] = useState('');
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(dailyGoal.targetWords));
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -74,6 +87,49 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       setCreatingProject(false);
     } finally {
       setIsCreatingProject(false);
+    }
+  };
+
+  const openEditProject = () => {
+    if (!activeProject) return;
+    setEditProjectTitle(activeProject.title || '');
+    setEditProjectGenre(activeProject.genre || '');
+    setEditProjectSummary(activeProject.summary || '');
+    setCreatingProject(false);
+    setEditingProject((v) => !v);
+  };
+
+  const handleSaveProjectEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject || !editProjectTitle.trim() || isSavingProject) return;
+    setIsSavingProject(true);
+    try {
+      await onUpdateProject(activeProject.id, {
+        title: editProjectTitle.trim(),
+        genre: editProjectGenre.trim() || 'Tự do',
+        summary: editProjectSummary.trim(),
+      });
+      setEditingProject(false);
+    } finally {
+      setIsSavingProject(false);
+    }
+  };
+
+  const handleDeleteCurrentProject = async () => {
+    if (!activeProject || isSavingProject) return;
+    if (
+      !window.confirm(
+        `Xóa toàn bộ dự án "${activeProject.title}" (bao gồm chương, nhân vật và liên kết)? Hành động này không thể hoàn tác.`
+      )
+    ) {
+      return;
+    }
+    setIsSavingProject(true);
+    try {
+      await onDeleteProject(activeProject.id);
+      setEditingProject(false);
+    } finally {
+      setIsSavingProject(false);
     }
   };
 
@@ -127,9 +183,21 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           <button
             type="button"
             className="icon-btn bordered"
+            title="Cài đặt / Sửa / Xóa dự án"
+            disabled={locked || !activeProject}
+            onClick={openEditProject}
+          >
+            <Settings size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn bordered"
             title="Tạo dự án mới"
             disabled={locked}
-            onClick={() => setCreatingProject((v) => !v)}
+            onClick={() => {
+              setEditingProject(false);
+              setCreatingProject((v) => !v);
+            }}
           >
             <Plus size={15} />
           </button>
@@ -153,6 +221,69 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             >
               {isCreatingProject ? '...' : 'Tạo'}
             </button>
+          </form>
+        )}
+
+        {editingProject && activeProject && (
+          <form
+            onSubmit={handleSaveProjectEdit}
+            className="card"
+            style={{ marginTop: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent)' }}>
+              Cài đặt dự án
+            </div>
+            <input
+              className="text-input"
+              style={{ height: 30, fontSize: 12.5 }}
+              placeholder="Tên truyện..."
+              value={editProjectTitle}
+              onChange={(e) => setEditProjectTitle(e.target.value)}
+            />
+            <input
+              className="text-input"
+              style={{ height: 30, fontSize: 12 }}
+              placeholder="Thể loại (VD: Tiên hiệp, Trinh thám...)"
+              value={editProjectGenre}
+              onChange={(e) => setEditProjectGenre(e.target.value)}
+            />
+            <textarea
+              className="text-input"
+              rows={2}
+              style={{ height: 'auto', padding: '6px 8px', fontSize: 12, resize: 'vertical' }}
+              placeholder="Tóm tắt ngắn về truyện..."
+              value={editProjectSummary}
+              onChange={(e) => setEditProjectSummary(e.target.value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, marginTop: 2 }}>
+              <button
+                type="button"
+                className="icon-btn bordered"
+                style={{ height: 28, fontSize: 11.5, color: 'var(--danger)' }}
+                disabled={isSavingProject}
+                onClick={() => void handleDeleteCurrentProject()}
+              >
+                <Trash2 size={12} /> Xóa dự án
+              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ height: 28, fontSize: 11.5 }}
+                  onClick={() => setEditingProject(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  style={{ height: 28, fontSize: 11.5, padding: '0 10px' }}
+                  disabled={isSavingProject || !editProjectTitle.trim()}
+                >
+                  {isSavingProject ? '...' : 'Lưu'}
+                </button>
+              </div>
+            </div>
           </form>
         )}
       </div>

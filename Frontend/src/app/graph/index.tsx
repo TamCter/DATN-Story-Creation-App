@@ -1283,9 +1283,7 @@ export default function GraphScreen() {
         </View>
 
         <View style={styles.topBarRight}>
-          <Pressable style={styles.addNodeBtn} onPress={() => handleOpenAddModal('character')}>
-            <Text style={styles.addNodeBtnText}>+</Text>
-          </Pressable>
+          <View style={{ width: 38 }} />
         </View>
       </View>
 
@@ -1407,13 +1405,8 @@ export default function GraphScreen() {
               </View>
               <Text style={styles.emptyCanvasTitle}>Dự án chưa có thực thể nào</Text>
               <Text style={styles.emptyCanvasDesc}>
-                Đây là dự án mới của bạn. Hãy bắt đầu phát triển câu chuyện bằng cách thêm nhân vật, vật phẩm hoặc địa điểm đầu tiên!
+                Hãy thêm nhân vật, địa điểm, vật phẩm và mối liên kết trên bản Web Studio, sau đó quay lại đây để xem đồ thị trực quan.
               </Text>
-              <Pressable
-                style={styles.emptyCanvasBtn}
-                onPress={() => handleOpenAddModal('character')}>
-                <Text style={styles.emptyCanvasBtnText}>+ Thêm nhân vật đầu tiên</Text>
-              </Pressable>
             </View>
           )}
 
@@ -1514,19 +1507,9 @@ export default function GraphScreen() {
                 onPress={() => setDetailModalOpen(true)}>
                 <Text style={styles.viewDetailText}>Xem chi tiết →</Text>
               </Pressable>
-
-              <View style={styles.cardActionBtns}>
-                <Pressable
-                  style={styles.editActionBtn}
-                  onPress={() => handleOpenEditModal(selectedNode)}>
-                  <Text style={styles.editActionText}>✏️ Sửa</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.deleteActionBtn}
-                  onPress={() => handleDeleteNode(selectedNode)}>
-                  <Text style={styles.deleteActionText}>🗑️ Xóa</Text>
-                </Pressable>
-              </View>
+              <Text style={{ color: '#8f887b', fontSize: 11 }}>
+                Chỉnh sửa trên Web Studio
+              </Text>
             </View>
           </View>
         )}
@@ -3415,19 +3398,7 @@ export default function GraphScreen() {
                 {/* Bottom Actions */}
                 <View style={styles.detailModalFooter}>
                   <Pressable
-                    style={styles.modalEditBtn}
-                    onPress={() => handleOpenEditModal(selectedNode)}>
-                    <Text style={styles.modalEditText}>✏️ Sửa thông tin</Text>
-                  </Pressable>
-
-                  <Pressable
-                    style={styles.modalDeleteBtn}
-                    onPress={() => handleDeleteNode(selectedNode)}>
-                    <Text style={styles.modalDeleteText}>🗑️ Xóa</Text>
-                  </Pressable>
-
-                  <Pressable
-                    style={styles.modalConfirmBtn}
+                    style={[styles.modalConfirmBtn, { flex: 1 }]}
                     onPress={() => setDetailModalOpen(false)}>
                     <Text style={styles.modalConfirmText}>Đóng</Text>
                   </Pressable>
@@ -3438,9 +3409,10 @@ export default function GraphScreen() {
         )
       }
 
-      {/* AI Assistant Chat Panel */}
+      {/* AI Assistant Chat Panel (Q&A Viewer Mode) */}
       <AIChatPanel
         visible={aiChatOpen}
+        readOnly
         onClose={() => setAiChatOpen(false)}
         onCreateNode={handleCreateNodeFromAI}
         onCreateNodes={handleCreateNodesFromAI}
@@ -3451,34 +3423,16 @@ export default function GraphScreen() {
         existingLinks={currentProject.id === projectId ? visibleLinks : []}
       />
 
-      {/* AI Story Generator Modal */}
-      <AIStoryGeneratorModal
-        visible={aiStoryModalOpen}
-        onClose={() => setAiStoryModalOpen(false)}
-        project={currentProject}
-        onSuccess={async () => {
-          await refreshGraphData(null);
-        }}
-      />
-
-      {/* Floating AI Action Buttons - Góc dưới bên phải (ẩn khi đang mở AI Chat hoặc AI Tạo truyện) */}
-      {!aiChatOpen && !aiStoryModalOpen && (
+      {/* Floating AI Q&A Button */}
+      {!aiChatOpen && (
         <View style={[styles.aiFabContainer, selectedNode && styles.aiFabContainerShifted]}>
           <Pressable
-            style={styles.aiFabBtnSecondary}
+            style={styles.aiFabBtn}
             onPress={() => setAiChatOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel="Mở AI Chat">
+            accessibilityLabel="Mở AI Hỏi đáp">
             <Text style={styles.aiFabIcon}>💬</Text>
-            <Text style={styles.aiFabTextSecondary}>AI Chat</Text>
-          </Pressable>
-          <Pressable
-            style={styles.aiFabBtn}
-            onPress={() => setAiStoryModalOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Mở AI tạo truyện">
-            <Text style={styles.aiFabIcon}>✨</Text>
-            <Text style={styles.aiFabText}>AI Tạo truyện</Text>
+            <Text style={styles.aiFabText}>Hỏi AI</Text>
           </Pressable>
         </View>
       )}

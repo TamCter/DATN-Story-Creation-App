@@ -249,14 +249,19 @@ export default function ProjectsScreen() {
         {/* Section Header */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Các dự án truyện</Text>
-          <Pressable
-            style={({ pressed }) => [
-              styles.addBtn,
-              pressed && styles.addBtnPressed,
-            ]}
-            onPress={() => setModalVisible(true)}>
-            <Text style={styles.addBtnText}>+ Dự án mới</Text>
-          </Pressable>
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: '#362e20',
+              backgroundColor: 'rgba(229,169,60,0.08)',
+            }}>
+            <Text style={{ color: '#b5a88f', fontSize: 11, fontFamily: AppFonts.sans }}>
+              Chế độ xem · Quản lý trên Web
+            </Text>
+          </View>
         </View>
 
         {/* Projects List or Loading or Empty State */}
@@ -287,22 +292,8 @@ export default function ProjectsScreen() {
             </Svg>
             <Text style={styles.emptyTitle}>Chưa có dự án nào</Text>
             <Text style={styles.emptyDesc}>
-              Không gian sáng tác của tài khoản <Text style={{ color: ThemeColors.gold }}>{displayName}</Text> hoàn toàn riêng biệt.
+              Không gian sáng tác của tài khoản <Text style={{ color: ThemeColors.gold }}>{displayName}</Text> hiện chưa có truyện nào. Hãy tạo và quản lý dự án trên bản Web Studio, sau đó mở App để xem đồ thị và đọc chương.
             </Text>
-
-            <Pressable
-              style={styles.emptyCreateBtn}
-              onPress={() => setModalVisible(true)}>
-              <Text style={styles.emptyCreateBtnText}>+ Bắt đầu tạo dự án đầu tiên</Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.emptySampleBtn}
-              onPress={handleLoadSampleProject}>
-              <Text style={styles.emptySampleBtnText}>
-                Hoặc nạp mẫu "Hồ Sơ Hoàng Hôn"
-              </Text>
-            </Pressable>
           </View>
         ) : (
           <View style={styles.listContainer}>
@@ -353,42 +344,6 @@ export default function ProjectsScreen() {
                 <View style={styles.cardContent}>
                   <View style={styles.cardTopRow}>
                     <Text style={styles.cardNum}>{project.number || `№ 0${index + 1}`}</Text>
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.deleteProjectBtn,
-                        pressed && styles.deleteProjectBtnPressed,
-                      ]}
-                      hitSlop={8}
-                      accessibilityLabel={`Xóa dự án ${project.title}`}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        setProjectToDelete(project);
-                      }}>
-                      <Svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-                        <Path
-                          d="M3 6h18"
-                          stroke="#e07a5f"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                        />
-                        <Path
-                          d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                          stroke="#e07a5f"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <Path
-                          d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
-                          stroke="#e07a5f"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <Line x1="10" y1="11" x2="10" y2="17" stroke="#e07a5f" strokeWidth="2" strokeLinecap="round" />
-                        <Line x1="14" y1="11" x2="14" y2="17" stroke="#e07a5f" strokeWidth="2" strokeLinecap="round" />
-                      </Svg>
-                    </Pressable>
                   </View>
                   <Text style={styles.cardTitle}>{project.title}</Text>
                   <Text style={styles.cardGenre}>{project.genre}</Text>

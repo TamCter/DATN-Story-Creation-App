@@ -137,6 +137,26 @@ class WebApiClient {
     });
   }
 
+  async updateProject(
+    projectId: string,
+    payload: { title?: string; genre?: string; summary?: string }
+  ) {
+    return this.request<{ success: boolean; data: StoryProject }>(
+      `/projects/${encodeURIComponent(projectId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async deleteProject(projectId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/projects/${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
   async getProjectGraph(projectId: string) {
     return this.request<{
       success: boolean;
@@ -162,6 +182,35 @@ class WebApiClient {
         method: 'PUT',
         body: JSON.stringify(payload),
       }
+    );
+  }
+
+  async deleteNode(nodeId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/nodes/${encodeURIComponent(nodeId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  // Links
+  async createLink(payload: {
+    source: string;
+    target: string;
+    label: string;
+    type?: 'solid' | 'dashed';
+    tone?: string;
+    category?: string;
+  }) {
+    return this.request<{ success: boolean; data: StoryLink; message?: string }>('/links', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteLink(linkId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/links/${encodeURIComponent(linkId)}`,
+      { method: 'DELETE' }
     );
   }
 

@@ -461,6 +461,7 @@ class ApiService {
   async chatWithAI(payload: {
     messages: { role: 'user' | 'assistant'; content: string }[];
     projectContext?: { projectId?: string; nodes?: any[]; projectTitle?: string };
+    mode?: 'web_writing';
   }): Promise<{
     success: boolean;
     data: {

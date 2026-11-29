@@ -250,15 +250,7 @@ export default function FactionsScreen() {
           </View>
         </View>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.addHeaderBtn,
-            pressed && styles.addHeaderBtnPressed,
-          ]}
-          onPress={() => setAddModalOpen(true)}>
-          <Text style={styles.addHeaderBtnPlus}>+</Text>
-          <Text style={styles.addHeaderBtnText}>Thêm</Text>
-        </Pressable>
+        <Text style={{ color: '#8f887b', fontSize: 11 }}>Chế độ xem</Text>
       </View>
 
       <ScrollView
