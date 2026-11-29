@@ -203,6 +203,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [form, setForm] = useState<NodeFormState>(EMPTY_FORM);
   const [savingNode, setSavingNode] = useState(false);
+  const activeProjectIdRef = useRef<string | null>(project?.id || null);
+  activeProjectIdRef.current = project?.id || null;
+  const modalSessionRef = useRef(0);
 
   // Link creation state
   const [linkSource, setLinkSource] = useState('');
@@ -214,6 +217,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
   // Reset link endpoints, node modal & chapter filter when switching projects
   useEffect(() => {
+    modalSessionRef.current += 1;
     setLinkSource('');
     setLinkTarget('');
     setLinkLabel('');
@@ -221,6 +225,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setSelectedNodeId(null);
     setNodeModalOpen(false);
     setEditingNodeId(null);
+    setSavingNode(false);
     setForm(EMPTY_FORM);
   }, [project?.id]);
 
@@ -445,7 +450,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       onOpenAuth();
       return;
     }
+    modalSessionRef.current += 1;
     setEditingNodeId(null);
+    setSavingNode(false);
     setForm({ ...EMPTY_FORM, type: defaultType });
     setNodeModalOpen(true);
   };
@@ -455,7 +462,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       onOpenAuth();
       return;
     }
+    modalSessionRef.current += 1;
     setEditingNodeId(node.id);
+    setSavingNode(false);
     setForm({
       ...EMPTY_FORM,
       type: node.type,
@@ -506,6 +515,8 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
 
+    const originProjectId = project.id;
+    const originModalSession = modalSessionRef.current;
     setSavingNode(true);
     try {
       const payload: Record<string, unknown> = {
@@ -558,15 +569,24 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         await webApi.updateNode(editingNodeId, payload);
         onNotify(`Đã cập nhật "${form.name.trim()}".`);
       } else {
-        await webApi.createNode(project.id, payload);
+        await webApi.createNode(originProjectId, payload);
         onNotify(`Đã tạo thực thể "${form.name.trim()}".`);
       }
-      setNodeModalOpen(false);
-      await onRefreshGraph();
+      if (
+        activeProjectIdRef.current === originProjectId &&
+        modalSessionRef.current === originModalSession
+      ) {
+        setNodeModalOpen(false);
+        await onRefreshGraph();
+      } else if (activeProjectIdRef.current === originProjectId) {
+        await onRefreshGraph();
+      }
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể lưu thực thể.');
     } finally {
-      setSavingNode(false);
+      if (modalSessionRef.current === originModalSession) {
+        setSavingNode(false);
+      }
     }
   };
 

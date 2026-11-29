@@ -231,6 +231,7 @@ export interface DraftRevisionNote {
   note: string;
   start?: number;
   end?: number;
+  invalidated?: boolean;
   createdAt: number;
 }
 

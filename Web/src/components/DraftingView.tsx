@@ -60,42 +60,74 @@ interface ResolvedSpan {
   end: number;
 }
 
+interface TextEditHint {
+  prevStart: number;
+  prevEnd: number;
+  nextEnd: number;
+}
+
 function rebaseAnnotationsForEdit(
   prevContent: string,
   nextContent: string,
-  annotations: DraftRevisionNote[]
+  annotations: DraftRevisionNote[],
+  editHint?: TextEditHint | null
 ): DraftRevisionNote[] {
   if (!annotations.length || prevContent === nextContent) return annotations;
 
-  // Compute common prefix & suffix to isolate the edited range [editStart, prevEditEnd] -> [editStart, nextEditEnd]
-  let prefix = 0;
-  const minLen = Math.min(prevContent.length, nextContent.length);
-  while (prefix < minLen && prevContent.charCodeAt(prefix) === nextContent.charCodeAt(prefix)) {
-    prefix += 1;
-  }
-
-  let suffix = 0;
-  while (
-    suffix < minLen - prefix &&
-    prevContent.charCodeAt(prevContent.length - 1 - suffix) ===
-      nextContent.charCodeAt(nextContent.length - 1 - suffix)
-  ) {
-    suffix += 1;
-  }
-
-  const editStart = prefix;
-  const prevEditEnd = prevContent.length - suffix;
   const delta = nextContent.length - prevContent.length;
+  let editStart: number;
+  let prevEditEnd: number;
+  let hasExactRange = false;
+
+  if (
+    editHint &&
+    editHint.prevStart >= 0 &&
+    editHint.prevEnd >= editHint.prevStart &&
+    editHint.prevEnd <= prevContent.length &&
+    editHint.nextEnd >= editHint.prevStart &&
+    editHint.nextEnd <= nextContent.length &&
+    prevContent.slice(0, editHint.prevStart) === nextContent.slice(0, editHint.prevStart) &&
+    prevContent.slice(editHint.prevEnd) === nextContent.slice(editHint.nextEnd)
+  ) {
+    editStart = editHint.prevStart;
+    prevEditEnd = editHint.prevEnd;
+    hasExactRange = true;
+  } else {
+    // Fallback for undo/redo or programmatic edits: compute conservative common prefix/suffix
+    let prefix = 0;
+    const minLen = Math.min(prevContent.length, nextContent.length);
+    while (prefix < minLen && prevContent.charCodeAt(prefix) === nextContent.charCodeAt(prefix)) {
+      prefix += 1;
+    }
+    let suffix = 0;
+    while (
+      suffix < minLen - prefix &&
+      prevContent.charCodeAt(prevContent.length - 1 - suffix) ===
+        nextContent.charCodeAt(nextContent.length - 1 - suffix)
+    ) {
+      suffix += 1;
+    }
+    editStart = prefix;
+    prevEditEnd = prevContent.length - suffix;
+  }
 
   return annotations.map((ann) => {
-    if (typeof ann.start !== 'number' || typeof ann.end !== 'number') {
+    if (ann.invalidated || typeof ann.start !== 'number' || typeof ann.end !== 'number') {
       return ann;
+    }
+    // Without an exact textarea replacement range, if the edit boundary touches or could shift
+    // ambiguously across repeated characters, invalidate rather than attaching to another occurrence.
+    if (!hasExactRange && editStart === prevEditEnd) {
+      const inserted = nextContent.slice(editStart, editStart + Math.max(0, delta));
+      if (inserted && ann.quote.includes(inserted)) {
+        return { ...ann, start: undefined, end: undefined, invalidated: true };
+      }
     }
     // Edit strictly after annotation
     if (editStart >= ann.end) {
       return nextContent.slice(ann.start, ann.end) === ann.quote
         ? ann
-        : { ...ann, start: undefined, end: undefined };
+        : { ...ann, start: undefined, end: undefined, invalidated: true };
     }
     // Edit strictly before annotation
     if (prevEditEnd <= ann.start) {
@@ -108,10 +140,10 @@ function rebaseAnnotationsForEdit(
       ) {
         return { ...ann, start: nextStart, end: nextEnd };
       }
-      return { ...ann, start: undefined, end: undefined };
+      return { ...ann, start: undefined, end: undefined, invalidated: true };
     }
-    // Edit touched inside annotation range -> mark unresolved so it doesn't silently attach elsewhere
-    return { ...ann, start: undefined, end: undefined };
+    // Edit touched inside annotation range -> explicitly invalidate so quote-only fallback never re-attaches it
+    return { ...ann, start: undefined, end: undefined, invalidated: true };
   });
 }
 
@@ -123,7 +155,7 @@ function resolveAnnotationSpans(
   const unresolvedIds = new Set<string>();
 
   annotations.forEach((ann, idx) => {
-    if (!ann.quote) {
+    if (!ann.quote || ann.invalidated) {
       unresolvedIds.add(ann.id);
       return;
     }
@@ -139,7 +171,7 @@ function resolveAnnotationSpans(
       start = ann.start;
       end = ann.end;
     } else if (ann.start === undefined && ann.end === undefined) {
-      // Only attach when quote occurs uniquely in content
+      // Legacy annotations that never had offsets: only attach when quote occurs uniquely in content
       const first = content.indexOf(ann.quote);
       if (first >= 0 && content.indexOf(ann.quote, first + 1) === -1) {
         start = first;
@@ -290,6 +322,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   activeChapterIdRef.current = chapterId;
   const draftTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const readSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const lastTextareaSelRef = useRef<{ start: number; end: number } | null>(null);
 
   // Load saved versions for current chapter (resuming at latest version automatically)
   useEffect(() => {
@@ -654,8 +687,21 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   };
 
   // Auto-save edits directly to the currently opened version, rebasing annotation offsets
-  const handleEditActiveVersion = (nextContent: string) => {
+  const handleEditActiveVersion = (nextContent: string, nextSelectionEnd?: number | null) => {
     if (!chapter || !activeVersion || locked) return;
+    // Clear any pending selection popover so it cannot save stale offsets after text edits
+    if (selectionPopover) {
+      setSelectionPopover(null);
+      setPopoverNote('');
+    }
+    const prevSel = lastTextareaSelRef.current;
+    const editHint: TextEditHint | null =
+      prevSel && typeof nextSelectionEnd === 'number'
+        ? { prevStart: prevSel.start, prevEnd: prevSel.end, nextEnd: nextSelectionEnd }
+        : null;
+    if (typeof nextSelectionEnd === 'number') {
+      lastTextareaSelRef.current = { start: nextSelectionEnd, end: nextSelectionEnd };
+    }
     const baseVersions = mergeStoredWithMemory(chapter.id, draftStore.versions);
     const now = Date.now();
     const nextStore: ChapterDraftStore = {
@@ -666,7 +712,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
               ...v,
               content: nextContent,
               annotations: Array.isArray(v.annotations)
-                ? rebaseAnnotationsForEdit(v.content, nextContent, v.annotations)
+                ? rebaseAnnotationsForEdit(v.content, nextContent, v.annotations, editHint)
                 : v.annotations,
               updatedAt: now,
             }
@@ -1377,8 +1423,34 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 }}
                 readOnly={locked || generating}
                 value={activeVersion.content}
-                onChange={(e) => handleEditActiveVersion(e.target.value)}
-                onMouseUp={handleTextareaSelection}
+                onSelect={(e) => {
+                  lastTextareaSelRef.current = {
+                    start: e.currentTarget.selectionStart ?? 0,
+                    end: e.currentTarget.selectionEnd ?? 0,
+                  };
+                }}
+                onKeyDown={(e) => {
+                  lastTextareaSelRef.current = {
+                    start: e.currentTarget.selectionStart ?? 0,
+                    end: e.currentTarget.selectionEnd ?? 0,
+                  };
+                }}
+                onBeforeInput={(e) => {
+                  lastTextareaSelRef.current = {
+                    start: e.currentTarget.selectionStart ?? 0,
+                    end: e.currentTarget.selectionEnd ?? 0,
+                  };
+                }}
+                onChange={(e) =>
+                  handleEditActiveVersion(e.target.value, e.currentTarget.selectionEnd)
+                }
+                onMouseUp={(e) => {
+                  lastTextareaSelRef.current = {
+                    start: e.currentTarget.selectionStart ?? 0,
+                    end: e.currentTarget.selectionEnd ?? 0,
+                  };
+                  handleTextareaSelection(e);
+                }}
                 placeholder="Chỉnh sửa trực tiếp bản nháp tại đây. Bôi đen bất kỳ đoạn nào để gắn ghi chú sửa cho AI..."
                 spellCheck
               />
