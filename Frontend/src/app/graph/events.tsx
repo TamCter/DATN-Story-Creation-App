@@ -630,10 +630,6 @@ export default function ChapterDetailScreen() {
           setReadingChapter(null);
         }}
         chapter={readingChapter}
-        onRewriteWithAI={(ch) => {
-          setAiTargetChapter(ch);
-          setAiStoryModalOpen(true);
-        }}
       />
       <GraphSidebar
         visible={sidebarVisible}

@@ -210,6 +210,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   const [draftSaveError, setDraftSaveError] = useState(false);
   const [paperMode, setPaperMode] = useState<'edit' | 'review'>('edit');
   const [selectionPopover, setSelectionPopover] = useState<{
+    sourceVersionId: string;
     quote: string;
     start?: number;
     end?: number;
@@ -285,16 +286,24 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     [activeVersion, activeAnnotations]
   );
 
-  const updateActiveVersionAnnotations = (
+  // Clear pending selection popover whenever active version changes
+  useEffect(() => {
+    setSelectionPopover(null);
+    setPopoverNote('');
+  }, [activeVersion?.id]);
+
+  const updateVersionAnnotations = (
+    targetVersionId: string,
     updater: (prev: DraftRevisionNote[]) => DraftRevisionNote[]
   ) => {
-    if (!chapter || !activeVersion || locked) return;
+    if (!chapter || locked) return;
     const baseVersions = mergeStoredWithMemory(chapter.id, draftStore.versions);
+    if (!baseVersions.some((v) => v.id === targetVersionId)) return;
     const now = Date.now();
     const nextStore: ChapterDraftStore = {
-      activeVersionId: activeVersion.id,
+      activeVersionId: draftStore.activeVersionId,
       versions: baseVersions.map((v) =>
-        v.id === activeVersion.id
+        v.id === targetVersionId
           ? {
               ...v,
               annotations: updater(Array.isArray(v.annotations) ? v.annotations : []),
@@ -306,6 +315,13 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     persistStore(chapter.id, nextStore);
   };
 
+  const updateActiveVersionAnnotations = (
+    updater: (prev: DraftRevisionNote[]) => DraftRevisionNote[]
+  ) => {
+    if (!activeVersion) return;
+    updateVersionAnnotations(activeVersion.id, updater);
+  };
+
   const clampPopoverCoords = (rawLeft: number, rawTop: number) => {
     const popWidth = Math.min(350, window.innerWidth - 24);
     const popHeight = 230;
@@ -315,6 +331,56 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         ? Math.max(12, rawTop - popHeight - 16)
         : Math.max(12, rawTop + 12);
     return { left, top };
+  };
+
+  const getRangeOffsetsInSurface = (
+    root: HTMLElement,
+    range: Range
+  ): { start: number; end: number } | null => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (parent && parent.closest('[data-ignore-selection="true"]')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+
+    const isBeforePoint = (node: Text, targetContainer: Node, targetOffset: number): number => {
+      if (node === targetContainer) return Math.min(targetOffset, node.length);
+      const cmp = document.createRange();
+      cmp.setStart(node, 0);
+      cmp.setEnd(node, 0);
+      const targetRange = document.createRange();
+      targetRange.setStart(targetContainer, targetOffset);
+      targetRange.setEnd(targetContainer, targetOffset);
+      const startCmp = cmp.compareBoundaryPoints(Range.START_TO_START, targetRange);
+      if (startCmp >= 0) return 0;
+      cmp.setStart(node, node.length);
+      cmp.setEnd(node, node.length);
+      const endCmp = cmp.compareBoundaryPoints(Range.START_TO_START, targetRange);
+      if (endCmp <= 0) return node.length;
+      return node.length;
+    };
+
+    let offset = 0;
+    let startOffset = 0;
+    let endOffset = 0;
+    let foundAny = false;
+    let current = walker.nextNode() as Text | null;
+    while (current) {
+      foundAny = true;
+      startOffset += isBeforePoint(current, range.startContainer, range.startOffset);
+      endOffset += isBeforePoint(current, range.endContainer, range.endOffset);
+      offset += current.length;
+      current = walker.nextNode() as Text | null;
+    }
+
+    if (!foundAny) return null;
+    const clampedStart = Math.max(0, Math.min(startOffset, offset));
+    const clampedEnd = Math.max(clampedStart, Math.min(endOffset, offset));
+    return clampedEnd > clampedStart ? { start: clampedStart, end: clampedEnd } : null;
   };
 
   const handleTextareaSelection = (e: React.MouseEvent<HTMLTextAreaElement>) => {
@@ -331,6 +397,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     const coords = clampPopoverCoords(e.clientX - 40, e.clientY);
     setPopoverNote('');
     setSelectionPopover({
+      sourceVersionId: activeVersion.id,
       quote,
       start: finalStart,
       end: finalEnd,
@@ -342,25 +409,32 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   const handleReadSurfaceSelection = (e: React.MouseEvent<HTMLDivElement>) => {
     if (locked || generating || !activeVersion) return;
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return;
-    const quote = sel.toString().trim();
-    if (quote.length < 2) return;
-    // Ignore selections outside readSurfaceRef
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     const root = readSurfaceRef.current;
-    if (root && (!root.contains(sel.anchorNode) || !root.contains(sel.focusNode))) return;
+    if (!root || !root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) return;
 
     const range = sel.getRangeAt(0);
+    const offsets = getRangeOffsetsInSurface(root, range);
+    if (!offsets) return;
+
+    const rawSlice = activeVersion.content.slice(offsets.start, offsets.end);
+    const quote = rawSlice.trim();
+    if (quote.length < 2) return;
+    const leadingWs = rawSlice.indexOf(quote);
+    const finalStart = offsets.start + (leadingWs >= 0 ? leadingWs : 0);
+    const finalEnd = finalStart + quote.length;
+
     const rect = range.getBoundingClientRect();
-    const foundIdx = activeVersion.content.indexOf(quote);
     const coords = clampPopoverCoords(
-      rect.left || e.clientX - 40,
-      rect.bottom || e.clientY
+      rect.width > 0 ? rect.left : e.clientX - 40,
+      rect.height > 0 ? rect.bottom : e.clientY
     );
     setPopoverNote('');
     setSelectionPopover({
+      sourceVersionId: activeVersion.id,
       quote,
-      start: foundIdx >= 0 ? foundIdx : undefined,
-      end: foundIdx >= 0 ? foundIdx + quote.length : undefined,
+      start: finalStart,
+      end: finalEnd,
       top: coords.top,
       left: coords.left,
     });
@@ -369,14 +443,21 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   const handleSavePopoverAnnotation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectionPopover) return;
+    if (!activeVersion || selectionPopover.sourceVersionId !== activeVersion.id) {
+      setSelectionPopover(null);
+      setPopoverNote('');
+      onNotify('Phiên bản nháp đã thay đổi, vui lòng đánh dấu lại trên phiên bản hiện tại.');
+      return;
+    }
     const note = popoverNote.trim();
     if (!note) {
       onNotify('Hãy nhập ghi chú muốn AI sửa đoạn này như thế nào.');
       return;
     }
 
+    const targetVersionId = selectionPopover.sourceVersionId;
     if (selectionPopover.editingId) {
-      updateActiveVersionAnnotations((prev) =>
+      updateVersionAnnotations(targetVersionId, (prev) =>
         prev.map((a) => (a.id === selectionPopover.editingId ? { ...a, note } : a))
       );
       onNotify('Đã cập nhật ghi chú chỉnh sửa.');
@@ -389,7 +470,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         end: selectionPopover.end,
         createdAt: Date.now(),
       };
-      updateActiveVersionAnnotations((prev) => [...prev, createdNote]);
+      updateVersionAnnotations(targetVersionId, (prev) => [...prev, createdNote]);
       onNotify('Đã đánh dấu đoạn văn & lưu ghi chú cho AI.');
     }
 
@@ -1158,6 +1239,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                           const coords = clampPopoverCoords(e.clientX - 40, e.clientY);
                           setPopoverNote(sp.annotation.note);
                           setSelectionPopover({
+                            sourceVersionId: activeVersion.id,
                             quote: sp.annotation.quote,
                             start: sp.start,
                             end: sp.end,
@@ -1168,7 +1250,9 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                         }}
                       >
                         {text.slice(sp.start, sp.end)}
-                        <span className="draft-highlight-num">#{sp.index}</span>
+                        <span className="draft-highlight-num" data-ignore-selection="true">
+                          #{sp.index}
+                        </span>
                       </mark>
                     );
                     cursor = sp.end;

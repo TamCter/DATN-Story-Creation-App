@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Download,
@@ -27,7 +27,7 @@ interface LeftSidebarProps {
   onUpdateProject: (
     projectId: string,
     patch: { title: string; genre?: string; summary?: string }
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onDeleteProject: (projectId: string) => Promise<void>;
   onSelectChapter: (chapterId: string) => void;
   onCreateChapter: () => Promise<void>;
@@ -63,10 +63,17 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState('');
   const [editingProject, setEditingProject] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [editProjectTitle, setEditProjectTitle] = useState('');
   const [editProjectGenre, setEditProjectGenre] = useState('');
   const [editProjectSummary, setEditProjectSummary] = useState('');
+
+  // Close & reset settings form whenever active project changes
+  useEffect(() => {
+    setEditingProject(false);
+    setEditingProjectId(null);
+  }, [activeProject?.id]);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(dailyGoal.targetWords));
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -92,24 +99,34 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
   const openEditProject = () => {
     if (!activeProject) return;
+    if (editingProject && editingProjectId === activeProject.id) {
+      setEditingProject(false);
+      setEditingProjectId(null);
+      return;
+    }
+    setEditingProjectId(activeProject.id);
     setEditProjectTitle(activeProject.title || '');
     setEditProjectGenre(activeProject.genre || '');
     setEditProjectSummary(activeProject.summary || '');
     setCreatingProject(false);
-    setEditingProject((v) => !v);
+    setEditingProject(true);
   };
 
   const handleSaveProjectEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProject || !editProjectTitle.trim() || isSavingProject) return;
+    const targetId = editingProjectId || activeProject?.id;
+    if (!targetId || !editProjectTitle.trim() || isSavingProject) return;
     setIsSavingProject(true);
     try {
-      await onUpdateProject(activeProject.id, {
+      const ok = await onUpdateProject(targetId, {
         title: editProjectTitle.trim(),
         genre: editProjectGenre.trim() || 'Tự do',
         summary: editProjectSummary.trim(),
       });
-      setEditingProject(false);
+      if (ok) {
+        setEditingProject(false);
+        setEditingProjectId(null);
+      }
     } finally {
       setIsSavingProject(false);
     }

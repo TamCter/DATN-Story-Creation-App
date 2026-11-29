@@ -212,6 +212,15 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const [linkTone, setLinkTone] = useState('loyalty');
   const [creatingLink, setCreatingLink] = useState(false);
 
+  // Reset link endpoints & chapter filter when switching projects
+  useEffect(() => {
+    setLinkSource('');
+    setLinkTarget('');
+    setLinkLabel('');
+    setChapterFilter('all');
+    setSelectedNodeId(null);
+  }, [project?.id]);
+
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   // Filtered nodes & links for Graph Canvas (supporting chapter filter)
@@ -227,10 +236,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               n.chapter === targetChapter.code ||
               n.chapter === `Chương ${targetChapter.chapterNumber}`)))
     );
-    const ids = new Set<string>(chEvents.map((e) => e.id));
+    const eventIds = new Set<string>(chEvents.map((e) => e.id));
+    const ids = new Set<string>(eventIds);
     links.forEach((l) => {
-      if (ids.has(l.source)) ids.add(l.target);
-      if (ids.has(l.target)) ids.add(l.source);
+      if (eventIds.has(l.source)) ids.add(l.target);
+      if (eventIds.has(l.target)) ids.add(l.source);
     });
     return nodes.filter((n) => ids.has(n.id));
   }, [chapterFilter, chapters, links, nodes]);
@@ -575,6 +585,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     if (!user || !project || project.isLocalOnly || creatingLink) return;
     if (!linkSource || !linkTarget || linkSource === linkTarget) {
       onNotify('Hãy chọn 2 thực thể nguồn và đích khác nhau.');
+      return;
+    }
+    if (!nodeById.has(linkSource) || !nodeById.has(linkTarget)) {
+      onNotify('Thực thể nguồn hoặc đích không còn tồn tại trong dự án hiện tại.');
       return;
     }
     if (!linkLabel.trim()) {

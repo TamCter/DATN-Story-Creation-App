@@ -183,7 +183,10 @@ export default function App() {
   const bootstrappedRef = useRef(false);
   const sessionGenRef = useRef(0);
   const projectLoadGenRef = useRef(0);
+  const loadingProjectIdRef = useRef<string | null>(null);
   const chapterEditRevRef = useRef<Record<string, number>>({});
+  const projectsRef = useRef<StoryProject[]>([]);
+  projectsRef.current = projects;
   const activeProjectIdRef = useRef<string | null>(null);
   activeProjectIdRef.current = activeProjectId;
   const chaptersRef = useRef<StoryChapter[]>([]);
@@ -283,6 +286,7 @@ export default function App() {
   const loadProjectData = useCallback(
     async (project: StoryProject, isLoggedIn: boolean, expectedSessionGen: number): Promise<boolean> => {
       const loadGen = ++projectLoadGenRef.current;
+      loadingProjectIdRef.current = project.id;
 
       if (!isLoggedIn || project.isLocalOnly) {
         if (sessionGenRef.current !== expectedSessionGen || projectLoadGenRef.current !== loadGen) {
@@ -910,36 +914,37 @@ export default function App() {
   const handleUpdateProject = async (
     projectId: string,
     patch: { title: string; genre?: string; summary?: string }
-  ) => {
+  ): Promise<boolean> => {
     if (isAnalyzingChapter) {
       notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
-      return;
+      return false;
     }
-    const target = projects.find((p) => p.id === projectId);
-    if (!target) return;
+    const target = projectsRef.current.find((p) => p.id === projectId);
+    if (!target) return false;
     const originSessionGen = sessionGenRef.current;
 
     if (user && !target.isLocalOnly) {
       try {
         const res = await webApi.updateProject(projectId, patch);
-        if (sessionGenRef.current !== originSessionGen) return;
+        if (sessionGenRef.current !== originSessionGen) return false;
         const updated = res.data || { ...target, ...patch, updatedAt: Date.now() };
         setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
         notify(`Đã cập nhật dự án "${updated.title}"`);
-        return;
+        return true;
       } catch (err: unknown) {
-        if (sessionGenRef.current !== originSessionGen) return;
+        if (sessionGenRef.current !== originSessionGen) return false;
         notify(err instanceof Error ? err.message : 'Không thể cập nhật dự án.');
-        return;
+        return false;
       }
     }
 
-    const nextProjects = projects.map((p) =>
+    const nextProjects = projectsRef.current.map((p) =>
       p.id === projectId ? { ...p, ...patch, updatedAt: Date.now() } : p
     );
-    const ok = webStorage.saveLocalProjects(nextProjects);
+    const ok = webStorage.saveLocalProjects(nextProjects.filter((p) => p.isLocalOnly));
     setProjects(nextProjects);
     notify(ok ? `Đã cập nhật "${patch.title}"` : 'Không thể lưu thay đổi dự án cục bộ.');
+    return ok;
   };
 
   const handleDeleteProject = async (projectId: string) => {
@@ -947,7 +952,7 @@ export default function App() {
       notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
       return;
     }
-    const target = projects.find((p) => p.id === projectId);
+    const target = projectsRef.current.find((p) => p.id === projectId);
     if (!target) return;
     const originSessionGen = sessionGenRef.current;
 
@@ -962,16 +967,25 @@ export default function App() {
       }
     }
 
-    const remaining = projects.filter((p) => p.id !== projectId);
+    // Invalidate any in-flight load for the deleted project
+    if (loadingProjectIdRef.current === projectId) {
+      projectLoadGenRef.current += 1;
+      loadingProjectIdRef.current = null;
+    }
+
+    const latestProjects = projectsRef.current;
+    const remaining = latestProjects.filter((p) => p.id !== projectId);
     if (!user || target.isLocalOnly) {
       webStorage.saveLocalProjects(remaining.filter((p) => p.isLocalOnly));
     }
-    setProjects(remaining);
-    if (activeProjectId === projectId) {
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+
+    if (activeProjectIdRef.current === projectId) {
       const nextProj = remaining[0] || null;
       if (nextProj) {
         await loadProjectData(nextProj, Boolean(user), originSessionGen);
       } else {
+        projectLoadGenRef.current += 1;
         setActiveProjectId(null);
         setChapters([]);
         setActiveChapterId(null);

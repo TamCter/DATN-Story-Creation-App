@@ -2023,7 +2023,9 @@ export default function AIChatPanel({
               isScopeClearing
                 ? 'Đang xóa lịch sử trò chuyện...'
                 : isScopeLoaded
-                  ? 'Mô tả thực thể muốn tạo...'
+                  ? readOnly
+                    ? 'Hỏi AI về nhân vật, cốt truyện, bối cảnh...'
+                    : 'Mô tả thực thể muốn tạo...'
                   : 'Đang tải lịch sử trò chuyện...'
             }
             placeholderTextColor="#6e6150"
@@ -2050,13 +2052,22 @@ export default function AIChatPanel({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.suggestionsRow}
           keyboardShouldPersistTaps="handled">
-          {[
-            'Tạo nhân vật chính',
-            'Thêm vật phẩm quan trọng',
-            'Thêm địa điểm bí ẩn',
-            'Tạo tổ chức đối lập',
-            'Thêm một sự kiện lớn',
-          ].map((s) => (
+          {(readOnly
+            ? [
+                'Tóm tắt các nhân vật chính',
+                'Mối quan hệ giữa các phe phái?',
+                'Các sự kiện quan trọng nhất?',
+                'Gợi ý nút thắt cho chương tới',
+                'Kiểm tra điểm cần lưu ý về bối cảnh',
+              ]
+            : [
+                'Tạo nhân vật chính',
+                'Thêm vật phẩm quan trọng',
+                'Thêm địa điểm bí ẩn',
+                'Tạo tổ chức đối lập',
+                'Thêm một sự kiện lớn',
+              ]
+          ).map((s) => (
             <Pressable key={s} style={styles.suggestionChip} onPress={() => setInputText(s)}>
               <Text style={styles.suggestionText}>{s}</Text>
             </Pressable>

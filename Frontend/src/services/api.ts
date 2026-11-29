@@ -540,6 +540,7 @@ class ApiService {
     const baseOverheadBytes = byteLength(
       JSON.stringify({
         messages: [],
+        ...(payload.mode ? { mode: payload.mode } : {}),
         ...(projectContextCopy ? { projectContext: projectContextCopy } : {}),
       })
     );
@@ -560,9 +561,11 @@ class ApiService {
 
     const boundedPayload: {
       messages: { role: 'user' | 'assistant'; content: string }[];
+      mode?: 'web_writing';
       projectContext?: { projectId?: string; nodes?: any[]; projectTitle?: string };
     } = {
       messages: boundedMessages,
+      ...(payload.mode ? { mode: payload.mode } : {}),
       ...(projectContextCopy ? { projectContext: projectContextCopy } : {}),
     };
 

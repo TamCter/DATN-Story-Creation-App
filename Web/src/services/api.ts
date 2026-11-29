@@ -123,31 +123,60 @@ class WebApiClient {
     }>('/auth/me', { method: 'GET' });
   }
 
+  private normalizeProject(p: StoryProject & { desc?: string }): StoryProject {
+    return {
+      ...p,
+      summary: typeof p.summary === 'string' ? p.summary : typeof p.desc === 'string' ? p.desc : '',
+    };
+  }
+
   // Projects
   async getProjects() {
-    return this.request<{ success: boolean; data: StoryProject[] }>('/projects', {
+    const res = await this.request<{ success: boolean; data: Array<StoryProject & { desc?: string }> }>('/projects', {
       method: 'GET',
     });
+    return {
+      ...res,
+      data: Array.isArray(res.data) ? res.data.map((p) => this.normalizeProject(p)) : [],
+    };
   }
 
   async createProject(payload: { title: string; genre?: string; summary?: string }) {
-    return this.request<{ success: boolean; data: StoryProject }>('/projects', {
+    const body: Record<string, unknown> = {
+      title: payload.title,
+      ...(payload.genre !== undefined ? { genre: payload.genre } : {}),
+      ...(payload.summary !== undefined ? { desc: payload.summary, summary: payload.summary } : {}),
+    };
+    const res = await this.request<{ success: boolean; data: StoryProject & { desc?: string } }>('/projects', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
+    return {
+      ...res,
+      data: res.data ? this.normalizeProject(res.data) : res.data,
+    };
   }
 
   async updateProject(
     projectId: string,
     payload: { title?: string; genre?: string; summary?: string }
   ) {
-    return this.request<{ success: boolean; data: StoryProject }>(
+    const body: Record<string, unknown> = {
+      ...(payload.title !== undefined ? { title: payload.title } : {}),
+      ...(payload.genre !== undefined ? { genre: payload.genre } : {}),
+      ...(payload.summary !== undefined ? { desc: payload.summary, summary: payload.summary } : {}),
+    };
+    const res = await this.request<{ success: boolean; data: StoryProject & { desc?: string } }>(
       `/projects/${encodeURIComponent(projectId)}`,
       {
         method: 'PUT',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       }
     );
+    return {
+      ...res,
+      data: res.data ? this.normalizeProject(res.data) : res.data,
+    };
   }
 
   async deleteProject(projectId: string) {

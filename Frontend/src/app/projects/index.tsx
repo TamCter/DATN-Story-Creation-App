@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -53,6 +54,14 @@ export default function ProjectsScreen() {
 
   useEffect(() => {
     void fetchUserProjects();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void fetchUserProjects();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
   }, [fetchUserProjects]);
 
   const handleLogout = async () => {

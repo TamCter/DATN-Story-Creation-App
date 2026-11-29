@@ -222,6 +222,15 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
         }
       }
 
+      var TONE_COLORS = {
+        loyalty: { active: '#f0b84c', muted: 'rgba(229, 169, 60, 0.48)', arrow: 'rgba(229, 169, 60, 0.75)' },
+        hostile: { active: '#e05a47', muted: 'rgba(224, 90, 71, 0.5)', arrow: 'rgba(224, 90, 71, 0.78)' },
+        possession: { active: '#42b883', muted: 'rgba(66, 184, 131, 0.48)', arrow: 'rgba(66, 184, 131, 0.75)' },
+        sect: { active: '#d95a38', muted: 'rgba(217, 90, 56, 0.48)', arrow: 'rgba(217, 90, 56, 0.75)' },
+        event: { active: '#5b8ec2', muted: 'rgba(91, 142, 194, 0.48)', arrow: 'rgba(91, 142, 194, 0.75)' },
+        location: { active: '#9f70cf', muted: 'rgba(159, 112, 207, 0.48)', arrow: 'rgba(159, 112, 207, 0.75)' }
+      };
+
       function initEdges(rawEdges) {
         edges = (rawEdges || []).map(function(e) {
           return {
@@ -229,7 +238,8 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             source: String(e.source),
             target: String(e.target),
             label: e.label || '',
-            type: e.type || 'solid'
+            type: e.type || 'solid',
+            tone: e.tone || 'loyalty'
           };
         });
       }
@@ -560,16 +570,18 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
           var p1 = worldToScreen(src.x, src.y);
           var p2 = worldToScreen(tgt.x, tgt.y);
 
+          var tonePalette = TONE_COLORS[edge.tone] || TONE_COLORS.loyalty;
+
           ctx.save();
           ctx.globalAlpha = isDimmed ? 0.14 : 1.0;
 
           ctx.beginPath();
           ctx.moveTo(p1.x, p1.y);
           ctx.lineTo(p2.x, p2.y);
-          ctx.strokeStyle = isEdgeConnected ? '#f0b84c' : 'rgba(229, 169, 60, 0.36)';
-          ctx.lineWidth = isEdgeConnected ? 2.2 : 1.25;
+          ctx.strokeStyle = isEdgeConnected ? tonePalette.active : tonePalette.muted;
+          ctx.lineWidth = isEdgeConnected ? 2.2 : 1.35;
 
-          if (edge.type === 'dashed' || !isEdgeConnected) {
+          if (edge.type === 'dashed') {
             ctx.setLineDash([4 * camera.zoom, 4 * camera.zoom]);
           } else {
             ctx.setLineDash([]);
@@ -595,7 +607,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             arrowY - arrowLen * Math.sin(angle + Math.PI / 6)
           );
           ctx.closePath();
-          ctx.fillStyle = isEdgeConnected ? '#f0b84c' : 'rgba(229, 169, 60, 0.6)';
+          ctx.fillStyle = isEdgeConnected ? tonePalette.active : tonePalette.arrow;
           ctx.fill();
 
           if (edge.label && activeFocusId && isEdgeConnected) {
@@ -697,9 +709,20 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
         return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
       }
 
+      function getEventCoords(e) {
+        var cx = typeof e.clientX === 'number'
+          ? e.clientX
+          : (e.touches && e.touches[0] && typeof e.touches[0].clientX === 'number' ? e.touches[0].clientX : 0);
+        var cy = typeof e.clientY === 'number'
+          ? e.clientY
+          : (e.touches && e.touches[0] && typeof e.touches[0].clientY === 'number' ? e.touches[0].clientY : 0);
+        return { x: cx, y: cy };
+      }
+
       function handlePointerDown(e) {
-        var clientX = e.clientX || (e.touches && e.touches[0].clientX);
-        var clientY = e.clientY || (e.touches && e.touches[0].clientY);
+        var coords = getEventCoords(e);
+        var clientX = coords.x;
+        var clientY = coords.y;
 
         if (e.touches && e.touches.length === 2) {
           initialPinchDistance = getTouchDistance(e.touches[0], e.touches[1]);
@@ -734,8 +757,9 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
           return;
         }
 
-        var clientX = e.clientX || (e.touches && e.touches[0].clientX);
-        var clientY = e.clientY || (e.touches && e.touches[0].clientY);
+        var moveCoords = getEventCoords(e);
+        var clientX = moveCoords.x;
+        var clientY = moveCoords.y;
 
         if (!isDraggingNode && !isPanning) {
           var hit = getNodeAt(clientX, clientY);

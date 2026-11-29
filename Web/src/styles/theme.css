@@ -1380,9 +1380,13 @@ button {
   color: var(--text-primary);
   font-size: 13px;
   line-height: 1.55;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.outline-textarea.auto-grow {
   resize: none;
   overflow-y: hidden;
-  box-sizing: border-box;
 }
 
 .outline-textarea:focus {
@@ -1693,6 +1697,8 @@ button {
   right: 16px;
   top: 16px;
   width: 290px;
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
   background: rgba(24, 21, 16, 0.94);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-gold);
@@ -1993,4 +1999,6 @@ button {
   font-weight: 700;
   line-height: 1.4;
   vertical-align: super;
+  user-select: none;
+  -webkit-user-select: none;
 }

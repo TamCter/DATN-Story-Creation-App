@@ -29,6 +29,7 @@ import type {
 const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({
   value,
   onChange,
+  className,
   ...rest
 }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
@@ -61,6 +62,7 @@ const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElemen
   return (
     <textarea
       ref={ref}
+      className={className ? `${className} auto-grow` : 'auto-grow'}
       value={value}
       onChange={(e) => {
         onChange?.(e);
