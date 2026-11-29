@@ -371,15 +371,7 @@ export default function LinksScreen() {
           </View>
         </View>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.addHeaderBtn,
-            pressed && styles.addHeaderBtnPressed,
-          ]}
-          onPress={handleOpenAddModal}>
-          <Text style={styles.addHeaderBtnPlus}>+</Text>
-          <Text style={styles.addHeaderBtnText}>Thêm</Text>
-        </Pressable>
+        <Text style={{ color: '#8f887b', fontSize: 11 }}>Chế độ xem</Text>
       </View>
 
       <ScrollView
@@ -587,16 +579,6 @@ export default function LinksScreen() {
                     <Text style={styles.viewOnGraphText}>
                       Xem trên đồ thị →
                     </Text>
-                  </Pressable>
-
-                  <Pressable
-                    hitSlop={8}
-                    style={({ pressed }) => [
-                      styles.deleteLinkBtn,
-                      pressed && { opacity: 0.6 },
-                    ]}
-                    onPress={() => handleDeleteLink(link.id)}>
-                    <Text style={styles.deleteLinkText}>🗑️ Xóa</Text>
                   </Pressable>
                 </View>
               </View>

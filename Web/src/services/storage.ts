@@ -209,7 +209,7 @@ export const webStorage = {
   // Guest / Offline local projects & chapters
   getLocalProjects(): StoryProject[] {
     const list = safeRead<StoryProject[] | null>(KEYS.LOCAL_PROJECTS, null);
-    if (Array.isArray(list) && list.length > 0) return list;
+    if (Array.isArray(list)) return list;
     const starterProject: StoryProject = {
       id: 'local-proj-default',
       title: 'Bản thảo đầu tiên',

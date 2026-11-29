@@ -460,7 +460,8 @@ class ApiService {
 
   async chatWithAI(payload: {
     messages: { role: 'user' | 'assistant'; content: string }[];
-    projectContext?: { projectId?: string; nodes?: any[]; projectTitle?: string };
+    projectContext?: { projectId?: string; nodes?: any[]; links?: any[]; projectTitle?: string };
+    mode?: 'web_writing';
   }): Promise<{
     success: boolean;
     data: {
@@ -497,6 +498,9 @@ class ApiService {
           nodes: Array.isArray(payload.projectContext.nodes)
             ? [...payload.projectContext.nodes]
             : undefined,
+          links: Array.isArray(payload.projectContext.links)
+            ? [...payload.projectContext.links]
+            : undefined,
         }
       : undefined;
 
@@ -505,12 +509,21 @@ class ApiService {
     const newestMessage = recentCandidates.length > 0 ? recentCandidates[recentCandidates.length - 1] : null;
 
     // 2. Xác định projectContext thực sự sẽ gửi trước khi tính ngân sách cho hội thoại:
-    // nếu bản thân context + tin nhắn mới nhất vượt ngân sách, cắt bớt nodes rồi rút gọn projectTitle
+    // nếu bản thân context + tin nhắn mới nhất vượt ngân sách, cắt bớt links/nodes rồi rút gọn projectTitle
     if (projectContextCopy) {
       const checkPayload = {
         messages: newestMessage ? [newestMessage] : [],
+        ...(payload.mode ? { mode: payload.mode } : {}),
         projectContext: projectContextCopy,
       };
+      if (projectContextCopy.links) {
+        while (
+          projectContextCopy.links.length > 0 &&
+          byteLength(JSON.stringify(checkPayload)) > MAX_CHAT_REQUEST_BYTES
+        ) {
+          projectContextCopy.links.pop();
+        }
+      }
       if (projectContextCopy.nodes) {
         while (
           projectContextCopy.nodes.length > 0 &&
@@ -539,6 +552,7 @@ class ApiService {
     const baseOverheadBytes = byteLength(
       JSON.stringify({
         messages: [],
+        ...(payload.mode ? { mode: payload.mode } : {}),
         ...(projectContextCopy ? { projectContext: projectContextCopy } : {}),
       })
     );
@@ -559,9 +573,11 @@ class ApiService {
 
     const boundedPayload: {
       messages: { role: 'user' | 'assistant'; content: string }[];
-      projectContext?: { projectId?: string; nodes?: any[]; projectTitle?: string };
+      mode?: 'web_writing';
+      projectContext?: { projectId?: string; nodes?: any[]; links?: any[]; projectTitle?: string };
     } = {
       messages: boundedMessages,
+      ...(payload.mode ? { mode: payload.mode } : {}),
       ...(projectContextCopy ? { projectContext: projectContextCopy } : {}),
     };
 

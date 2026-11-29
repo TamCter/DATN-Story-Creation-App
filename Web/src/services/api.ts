@@ -123,18 +123,67 @@ class WebApiClient {
     }>('/auth/me', { method: 'GET' });
   }
 
+  private normalizeProject(p: StoryProject & { desc?: string }): StoryProject {
+    return {
+      ...p,
+      summary: typeof p.summary === 'string' ? p.summary : typeof p.desc === 'string' ? p.desc : '',
+    };
+  }
+
   // Projects
   async getProjects() {
-    return this.request<{ success: boolean; data: StoryProject[] }>('/projects', {
+    const res = await this.request<{ success: boolean; data: Array<StoryProject & { desc?: string }> }>('/projects', {
       method: 'GET',
     });
+    return {
+      ...res,
+      data: Array.isArray(res.data) ? res.data.map((p) => this.normalizeProject(p)) : [],
+    };
   }
 
   async createProject(payload: { title: string; genre?: string; summary?: string }) {
-    return this.request<{ success: boolean; data: StoryProject }>('/projects', {
+    const body: Record<string, unknown> = {
+      title: payload.title,
+      ...(payload.genre !== undefined ? { genre: payload.genre } : {}),
+      ...(payload.summary !== undefined ? { desc: payload.summary, summary: payload.summary } : {}),
+    };
+    const res = await this.request<{ success: boolean; data: StoryProject & { desc?: string } }>('/projects', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
+    return {
+      ...res,
+      data: res.data ? this.normalizeProject(res.data) : res.data,
+    };
+  }
+
+  async updateProject(
+    projectId: string,
+    payload: { title?: string; genre?: string; summary?: string }
+  ) {
+    const body: Record<string, unknown> = {
+      ...(payload.title !== undefined ? { title: payload.title } : {}),
+      ...(payload.genre !== undefined ? { genre: payload.genre } : {}),
+      ...(payload.summary !== undefined ? { desc: payload.summary, summary: payload.summary } : {}),
+    };
+    const res = await this.request<{ success: boolean; data: StoryProject & { desc?: string } }>(
+      `/projects/${encodeURIComponent(projectId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }
+    );
+    return {
+      ...res,
+      data: res.data ? this.normalizeProject(res.data) : res.data,
+    };
+  }
+
+  async deleteProject(projectId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/projects/${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' }
+    );
   }
 
   async getProjectGraph(projectId: string) {
@@ -162,6 +211,35 @@ class WebApiClient {
         method: 'PUT',
         body: JSON.stringify(payload),
       }
+    );
+  }
+
+  async deleteNode(nodeId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/nodes/${encodeURIComponent(nodeId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  // Links
+  async createLink(payload: {
+    source: string;
+    target: string;
+    label: string;
+    type?: 'solid' | 'dashed';
+    tone?: string;
+    category?: string;
+  }) {
+    return this.request<{ success: boolean; data: StoryLink; message?: string }>('/links', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteLink(linkId: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/links/${encodeURIComponent(linkId)}`,
+      { method: 'DELETE' }
     );
   }
 

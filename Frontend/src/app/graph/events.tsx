@@ -245,28 +245,7 @@ export default function ChapterDetailScreen() {
         </View>
 
         <View style={styles.headerRightBox}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.aiStoryHeaderBtn,
-              pressed && styles.aiStoryHeaderBtnPressed,
-            ]}
-            onPress={() => {
-              setAiTargetChapter(null);
-              setAiStoryModalOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Mở AI tạo truyện">
-            <Text style={styles.aiStoryHeaderBtnText}>✨</Text>
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.addChapterBtn,
-              pressed && styles.addChapterBtnPressed,
-            ]}
-            onPress={handleOpenCreateModal}>
-            <Text style={styles.addChapterBtnText}>+ Tạo chương</Text>
-          </Pressable>
+          <Text style={{ color: '#8f887b', fontSize: 11 }}>Chế độ đọc</Text>
         </View>
       </View>
 
@@ -285,11 +264,8 @@ export default function ChapterDetailScreen() {
             <Text style={styles.emptyIcon}>📖</Text>
             <Text style={styles.emptyTitle}>Chưa có chương nào</Text>
             <Text style={styles.emptyDesc}>
-              Dự án này chưa có chương nào được tạo. Hãy nhấn nút "+ Tạo chương" để bắt đầu chia mạch truyện.
+              Dự án này chưa có chương nào. Hãy tạo và viết chương trên bản Web Studio, sau đó mở App để đọc và xem mạch sự kiện.
             </Text>
-            <Pressable style={styles.createFirstBtn} onPress={handleOpenCreateModal}>
-              <Text style={styles.createFirstBtnText}>+ Tạo chương đầu tiên</Text>
-            </Pressable>
           </View>
         )}
 
@@ -351,21 +327,6 @@ export default function ChapterDetailScreen() {
                       <View style={styles.eventTextColumn}>
                         <View style={styles.eventTitleRow}>
                           <Text style={styles.eventTitle}>{evt.title}</Text>
-                          <Pressable
-                            style={styles.removeEventBtn}
-                            onPress={() =>
-                              setPendingRemoval({
-                                kind: 'event',
-                                chapter,
-                                eventId: evt.id,
-                                eventTitle: evt.title,
-                                deleteEntity: false,
-                              })
-                            }
-                            accessibilityRole="button"
-                            accessibilityLabel={`Gỡ sự kiện ${evt.title} khỏi chương`}>
-                            <Text style={styles.removeEventBtnText}>✕</Text>
-                          </Pressable>
                         </View>
                         {Boolean(evt.desc) && (
                           <Text style={styles.eventDesc}>{evt.desc}</Text>
@@ -396,29 +357,6 @@ export default function ChapterDetailScreen() {
 
                 <Pressable
                   style={({ pressed }) => [
-                    styles.aiWriteChapterBtn,
-                    pressed && styles.aiWriteChapterBtnPressed,
-                  ]}
-                  onPress={() => {
-                    setAiTargetChapter(chapter);
-                    setAiStoryModalOpen(true);
-                  }}>
-                  <Text style={styles.aiWriteChapterBtnText}>
-                    {chapter.content ? '✨ AI Viết lại' : '✨ AI Viết truyện'}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.assignEventBtn,
-                    pressed && styles.assignEventBtnPressed,
-                  ]}
-                  onPress={() => handleOpenAssignModal(chapter)}>
-                  <Text style={styles.assignEventBtnText}>+ Gán sự kiện</Text>
-                </Pressable>
-
-                <Pressable
-                  style={({ pressed }) => [
                     styles.viewGraphBtn,
                     pressed && styles.viewGraphBtnPressed,
                   ]}
@@ -434,23 +372,6 @@ export default function ChapterDetailScreen() {
                   <Text style={styles.viewGraphBtnText}>
                     Đồ thị →
                   </Text>
-                </Pressable>
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.deleteChapterBtn,
-                    pressed && styles.deleteChapterBtnPressed,
-                  ]}
-                  onPress={() =>
-                    setPendingRemoval({
-                      kind: 'chapter',
-                      chapter,
-                      deleteEntity: false,
-                    })
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel={`Xóa chương ${chapter.chapterNumber}`}>
-                  <Text style={styles.deleteChapterBtnText}>🗑 Xóa chương</Text>
                 </Pressable>
               </View>
 
@@ -709,10 +630,6 @@ export default function ChapterDetailScreen() {
           setReadingChapter(null);
         }}
         chapter={readingChapter}
-        onRewriteWithAI={(ch) => {
-          setAiTargetChapter(ch);
-          setAiStoryModalOpen(true);
-        }}
       />
       <GraphSidebar
         visible={sidebarVisible}

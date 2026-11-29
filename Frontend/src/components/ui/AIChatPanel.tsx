@@ -211,6 +211,7 @@ export interface AIChatMessage {
 
 interface AIChatPanelProps {
   visible: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onCreateNode: (nodeData: Partial<StoryNode>) => void;
   onCreateNodes: (nodes: Partial<StoryNode>[]) => Promise<boolean>;
@@ -225,7 +226,7 @@ const WELCOME_MSG: AIChatMessage = {
   id: 'welcome',
   role: 'assistant',
   content:
-    '✨ Xin chào! Tôi là trợ lý AI sáng tác truyện.\n\nHãy mô tả nhân vật, vật phẩm, địa điểm, tổ chức hoặc sự kiện bạn muốn thêm vào câu chuyện – tôi sẽ gợi ý các chi tiết còn thiếu. Bạn có thể tạo cùng lúc tối đa 3 thực thể mỗi lượt (nếu cần nhiều hơn, tôi sẽ gợi ý prompt để bạn tạo tiếp).\n\nVí dụ: "Tạo một phóng viên điều tra có quá khứ bí ẩn" hoặc "Tạo một nhân vật, một vật phẩm và địa điểm họ gặp nhau"',
+    '✨ Xin chào! Tôi là trợ lý AI hỏi đáp về thế giới truyện của bạn.\n\nBạn có thể hỏi tôi về nhân vật, mối quan hệ, bối cảnh, cốt truyện hoặc ý tưởng phát triển tình tiết. (Việc tạo/sửa thực thể và viết chương được thực hiện trên bản Web Studio.)',
   timestamp: Date.now(),
 };
 
@@ -233,6 +234,7 @@ const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export default function AIChatPanel({
   visible,
+  readOnly = false,
   onClose,
   onCreateNode,
   onCreateNodes,
@@ -1364,10 +1366,12 @@ export default function AIChatPanel({
 
       const res = await api.chatWithAI({
         messages: apiMessages,
+        mode: readOnly ? 'web_writing' : undefined,
         projectContext: {
           projectId: capturedProjectId,
           projectTitle,
           nodes: existingNodes.slice(0, 30),
+          ...(readOnly ? { links: existingLinks.slice(0, 60) } : {}),
         },
       });
 
@@ -1384,13 +1388,19 @@ export default function AIChatPanel({
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: res.data.message,
-          nodeData: res.data.nodeData,
-          nodeDataList: res.data.nodeDataList?.length
-            ? res.data.nodeDataList
-            : res.data.nodeData
-              ? [res.data.nodeData]
+          nodeData: readOnly ? null : res.data.nodeData,
+          nodeDataList: readOnly
+            ? []
+            : res.data.nodeDataList?.length
+              ? res.data.nodeDataList
+              : res.data.nodeData
+                ? [res.data.nodeData]
+                : [],
+          linkDataList: readOnly
+            ? []
+            : res.data.linkDataList?.length
+              ? res.data.linkDataList
               : [],
-          linkDataList: res.data.linkDataList?.length ? res.data.linkDataList : [],
           suggestedPrompt: res.data.suggestedPrompt || null,
           timestamp: Date.now(),
         };
@@ -1980,6 +1990,7 @@ export default function AIChatPanel({
           <MessageBubble
             key={msg.id}
             message={msg}
+            readOnly={readOnly}
             existingFullNodeKeys={existingFullNodeKeys}
             existingLinkKeys={existingLinkKeys}
             onConfirmCreate={handleConfirmCreate}
@@ -2013,7 +2024,9 @@ export default function AIChatPanel({
               isScopeClearing
                 ? 'Đang xóa lịch sử trò chuyện...'
                 : isScopeLoaded
-                  ? 'Mô tả thực thể muốn tạo...'
+                  ? readOnly
+                    ? 'Hỏi AI về nhân vật, cốt truyện, bối cảnh...'
+                    : 'Mô tả thực thể muốn tạo...'
                   : 'Đang tải lịch sử trò chuyện...'
             }
             placeholderTextColor="#6e6150"
@@ -2040,13 +2053,22 @@ export default function AIChatPanel({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.suggestionsRow}
           keyboardShouldPersistTaps="handled">
-          {[
-            'Tạo nhân vật chính',
-            'Thêm vật phẩm quan trọng',
-            'Thêm địa điểm bí ẩn',
-            'Tạo tổ chức đối lập',
-            'Thêm một sự kiện lớn',
-          ].map((s) => (
+          {(readOnly
+            ? [
+                'Tóm tắt các nhân vật chính',
+                'Mối quan hệ giữa các phe phái?',
+                'Các sự kiện quan trọng nhất?',
+                'Gợi ý nút thắt cho chương tới',
+                'Kiểm tra điểm cần lưu ý về bối cảnh',
+              ]
+            : [
+                'Tạo nhân vật chính',
+                'Thêm vật phẩm quan trọng',
+                'Thêm địa điểm bí ẩn',
+                'Tạo tổ chức đối lập',
+                'Thêm một sự kiện lớn',
+              ]
+          ).map((s) => (
             <Pressable key={s} style={styles.suggestionChip} onPress={() => setInputText(s)}>
               <Text style={styles.suggestionText}>{s}</Text>
             </Pressable>
@@ -2059,6 +2081,7 @@ export default function AIChatPanel({
 
 function MessageBubble({
   message,
+  readOnly = false,
   existingFullNodeKeys,
   existingLinkKeys,
   onConfirmCreate,
@@ -2071,6 +2094,7 @@ function MessageBubble({
   isLoading,
 }: {
   message: AIChatMessage;
+  readOnly?: boolean;
   existingFullNodeKeys: Set<string>;
   existingLinkKeys: Set<string>;
   onConfirmCreate: (node: Partial<StoryNode>) => void;
@@ -2084,12 +2108,18 @@ function MessageBubble({
 }) {
   const isUser = message.role === 'user';
   const isSystem = message.role === 'system';
-  const nodeDataList = message.nodeDataList?.length
-    ? message.nodeDataList
-    : message.nodeData
-      ? [message.nodeData]
+  const nodeDataList = readOnly
+    ? []
+    : message.nodeDataList?.length
+      ? message.nodeDataList
+      : message.nodeData
+        ? [message.nodeData]
+        : [];
+  const linkDataList = readOnly
+    ? []
+    : message.linkDataList?.length
+      ? message.linkDataList
       : [];
-  const linkDataList = message.linkDataList?.length ? message.linkDataList : [];
   const allNodesAlreadyInGraph =
     nodeDataList.length > 0 &&
     nodeDataList.every((n) => {

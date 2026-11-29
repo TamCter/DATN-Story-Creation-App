@@ -77,9 +77,12 @@ export interface StoryNode {
   outcome?: string;
   consequences?: string;
   impact?: string;
+  characters?: string;
   charactersInvolved?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
+  x?: number;
+  y?: number;
 }
 
 export interface StoryLink {
@@ -88,6 +91,8 @@ export interface StoryLink {
   target: string;
   label?: string;
   category?: string;
+  type?: 'solid' | 'dashed';
+  tone?: string;
 }
 
 export interface ChapterAnalysisIssue {
@@ -193,7 +198,7 @@ export interface DailyGoalState {
   history: Record<string, number>;
 }
 
-export type WorkspaceMode = 'outline' | 'draft' | 'manuscript';
+export type WorkspaceMode = 'outline' | 'draft' | 'manuscript' | 'world';
 
 export interface OutlineScene {
   id: string;
@@ -221,12 +226,23 @@ export interface ProjectOutline {
   updatedAt?: number;
 }
 
+export interface DraftRevisionNote {
+  id: string;
+  quote: string;
+  note: string;
+  start?: number;
+  end?: number;
+  invalidated?: boolean;
+  createdAt: number;
+}
+
 export interface ChapterDraftVersion {
   id: string;
   versionNumber: number;
   label: string;
   source: 'ai' | 'ai-rewrite' | 'user';
   instruction?: string;
+  annotations?: DraftRevisionNote[];
   content: string;
   createdAt: number;
   updatedAt: number;

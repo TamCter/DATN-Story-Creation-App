@@ -13,6 +13,7 @@ import {
   Minimize2,
   Minus,
   Moon,
+  Network,
   PanelLeft,
   PanelRight,
   Plus,
@@ -26,6 +27,7 @@ import { DraftingView } from './components/DraftingView';
 import { LeftSidebar } from './components/LeftSidebar';
 import { OutlineView } from './components/OutlineView';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
+import { WorldManagerView } from './components/WorldManagerView';
 import { ApiError, webApi } from './services/api';
 import { EMPTY_CHAPTER_OUTLINE, EMPTY_PROJECT_OUTLINE, webStorage } from './services/storage';
 import type {
@@ -181,7 +183,10 @@ export default function App() {
   const bootstrappedRef = useRef(false);
   const sessionGenRef = useRef(0);
   const projectLoadGenRef = useRef(0);
+  const loadingProjectIdRef = useRef<string | null>(null);
   const chapterEditRevRef = useRef<Record<string, number>>({});
+  const projectsRef = useRef<StoryProject[]>([]);
+  projectsRef.current = projects;
   const activeProjectIdRef = useRef<string | null>(null);
   activeProjectIdRef.current = activeProjectId;
   const chaptersRef = useRef<StoryChapter[]>([]);
@@ -281,6 +286,7 @@ export default function App() {
   const loadProjectData = useCallback(
     async (project: StoryProject, isLoggedIn: boolean, expectedSessionGen: number): Promise<boolean> => {
       const loadGen = ++projectLoadGenRef.current;
+      loadingProjectIdRef.current = project.id;
 
       if (!isLoggedIn || project.isLocalOnly) {
         if (sessionGenRef.current !== expectedSessionGen || projectLoadGenRef.current !== loadGen) {
@@ -905,6 +911,96 @@ export default function App() {
     }
   };
 
+  const handleUpdateProject = async (
+    projectId: string,
+    patch: { title: string; genre?: string; summary?: string }
+  ): Promise<boolean> => {
+    if (isAnalyzingChapter) {
+      notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
+      return false;
+    }
+    const target = projectsRef.current.find((p) => p.id === projectId);
+    if (!target) return false;
+    const originSessionGen = sessionGenRef.current;
+
+    if (user && !target.isLocalOnly) {
+      try {
+        const res = await webApi.updateProject(projectId, patch);
+        if (sessionGenRef.current !== originSessionGen) return false;
+        const updated = res.data || { ...target, ...patch, updatedAt: Date.now() };
+        setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
+        notify(`Đã cập nhật dự án "${updated.title}"`);
+        return true;
+      } catch (err: unknown) {
+        if (sessionGenRef.current !== originSessionGen) return false;
+        notify(err instanceof Error ? err.message : 'Không thể cập nhật dự án.');
+        return false;
+      }
+    }
+
+    const nextProjects = projectsRef.current.map((p) =>
+      p.id === projectId ? { ...p, ...patch, updatedAt: Date.now() } : p
+    );
+    const ok = webStorage.saveLocalProjects(nextProjects.filter((p) => p.isLocalOnly));
+    setProjects(nextProjects);
+    notify(ok ? `Đã cập nhật "${patch.title}"` : 'Không thể lưu thay đổi dự án cục bộ.');
+    return ok;
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    if (isAnalyzingChapter) {
+      notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
+      return;
+    }
+    const target = projectsRef.current.find((p) => p.id === projectId);
+    if (!target) return;
+    const originSessionGen = sessionGenRef.current;
+
+    if (user && !target.isLocalOnly) {
+      try {
+        await webApi.deleteProject(projectId);
+        if (sessionGenRef.current !== originSessionGen) return;
+      } catch (err: unknown) {
+        if (sessionGenRef.current !== originSessionGen) return;
+        notify(err instanceof Error ? err.message : 'Không thể xóa dự án trên máy chủ.');
+        return;
+      }
+    }
+
+    const latestProjects = projectsRef.current;
+    const remaining = latestProjects.filter((p) => p.id !== projectId);
+    if (!user || target.isLocalOnly) {
+      const okLocal = webStorage.saveLocalProjects(remaining.filter((p) => p.isLocalOnly));
+      if (!okLocal) {
+        notify('Không thể lưu thay đổi khi xóa dự án cục bộ (bộ nhớ trình duyệt đầy hoặc bị chặn).');
+        return;
+      }
+    }
+
+    // Invalidate any in-flight load for the deleted project
+    if (loadingProjectIdRef.current === projectId) {
+      projectLoadGenRef.current += 1;
+      loadingProjectIdRef.current = null;
+    }
+
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+
+    if (activeProjectIdRef.current === projectId) {
+      projectLoadGenRef.current += 1;
+      setActiveProjectId(null);
+      setChapters([]);
+      setActiveChapterId(null);
+      setNodes([]);
+      setLinks([]);
+
+      const nextProj = remaining[0] || null;
+      if (nextProj) {
+        await loadProjectData(nextProj, Boolean(user), originSessionGen);
+      }
+    }
+    notify(`Đã xóa dự án "${target.title}"`);
+  };
+
   const handleCreateChapter = async () => {
     if (isAnalyzingChapter) {
       notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
@@ -1320,6 +1416,8 @@ export default function App() {
           dailyGoal={dailyGoal}
           onSelectProject={(id) => void handleSelectProject(id)}
           onCreateProject={handleCreateProject}
+          onUpdateProject={handleUpdateProject}
+          onDeleteProject={handleDeleteProject}
           onSelectChapter={(id) => {
             if (isAnalyzingChapter) {
               notify('Đang phân tích chương, vui lòng chờ hoàn tất trước khi chuyển chương.');
@@ -1387,6 +1485,16 @@ export default function App() {
                 onClick={() => setWorkspaceMode('manuscript')}
               >
                 <BookOpen size={13} /> Bản chính
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === 'world'}
+                className={`mode-btn ${workspaceMode === 'world' ? 'active' : ''}`}
+                disabled={isAnalyzingChapter}
+                onClick={() => setWorkspaceMode('world')}
+              >
+                <Network size={13} /> Thế giới
               </button>
             </div>
 
@@ -1578,6 +1686,17 @@ export default function App() {
             locked={isAnalyzingChapter}
             onPublishToManuscript={handlePublishDraftToManuscript}
             onOpenOutline={() => setWorkspaceMode('outline')}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onNotify={notify}
+          />
+        ) : workspaceMode === 'world' ? (
+          <WorldManagerView
+            user={user}
+            project={activeProject}
+            chapters={chapters}
+            nodes={nodes}
+            links={links}
+            onRefreshGraph={handleRefreshGraphOnly}
             onOpenAuth={() => setAuthModalOpen(true)}
             onNotify={notify}
           />
