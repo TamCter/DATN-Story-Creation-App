@@ -977,6 +977,8 @@ export class ProjectStore {
       weapon: nodeData.weapon?.trim() || '',
       sect: nodeData.sect?.trim() || '',
       personality: nodeData.personality?.trim() || '',
+      speechStyle: nodeData.speechStyle?.trim() || '',
+      goals: nodeData.goals?.trim() || '',
       rarity: nodeData.rarity?.trim() || '',
       origin: nodeData.origin?.trim() || '',
       element: nodeData.element?.trim() || '',

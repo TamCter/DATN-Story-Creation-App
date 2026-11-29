@@ -260,11 +260,18 @@ function stripRewriteMarkers(text: string): string {
   return text.replace(/<<<(?:SỬA|HẾT)\s*#\d+>>>/g, '').trim();
 }
 
+const AXIS_LABELS: Record<string, string> = {
+  time_space: 'Trục thời gian / không gian',
+  emotion_theme: 'Trục cảm xúc / chủ đề',
+  hidden_causality: 'Trục nhân quả ngầm',
+};
+
 function buildOutlineContextBlock(
   project: StoryProject,
   chapter: StoryChapter,
   projectOutline: ProjectOutline,
-  chapterOutline: ChapterOutline
+  chapterOutline: ChapterOutline,
+  options?: { maxRefChars?: number }
 ): string {
   const parts: string[] = [];
   parts.push(`Dự án: ${project.title}`);
@@ -272,34 +279,111 @@ function buildOutlineContextBlock(
   if (chapter.desc?.trim()) parts.push(`Tóm tắt chương: ${chapter.desc.trim()}`);
 
   const globalParts: string[] = [];
+  if (projectOutline.premise.trim())
+    globalParts.push(`- Ý tưởng & Tiền đề (Premise): ${projectOutline.premise.trim()}`);
   if (projectOutline.worldSetting.trim())
-    globalParts.push(`- Bối cảnh thế giới: ${projectOutline.worldSetting.trim()}`);
+    globalParts.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${projectOutline.worldSetting.trim()}`);
   if (projectOutline.writingStyle.trim())
-    globalParts.push(`- Văn phong chủ đạo: ${projectOutline.writingStyle.trim()}`);
-  if (projectOutline.storyFramework.trim())
-    globalParts.push(`- Khung cốt truyện: ${projectOutline.storyFramework.trim()}`);
+    globalParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${projectOutline.writingStyle.trim()}`);
   if (projectOutline.storyLogic.trim())
-    globalParts.push(`- Logic & quy tắc: ${projectOutline.storyLogic.trim()}`);
-  if (projectOutline.characterOverview.trim())
-    globalParts.push(`- Tuyến nhân vật: ${projectOutline.characterOverview.trim()}`);
+    globalParts.push(`- Luật lệ thế giới & Thuật ngữ: ${projectOutline.storyLogic.trim()}`);
+  if (Array.isArray(projectOutline.draftNodes) && projectOutline.draftNodes.length > 0) {
+    const dnLines = projectOutline.draftNodes
+      .filter((n) => n.name.trim())
+      .map((n) => {
+        const meta = [
+          n.role,
+          n.subType ? `Phân loại: ${n.subType}` : '',
+          n.personality,
+          n.speechStyle ? `Cách ăn nói: ${n.speechStyle}` : '',
+          n.goals ? `Mục tiêu: ${n.goals}` : '',
+          n.desc,
+        ].filter(Boolean);
+        return `  · ${n.name.trim()} (${n.type}): ${meta.join(' | ')}`;
+      })
+      .join('\n');
+    if (dnLines) globalParts.push(`- Node trọng tâm (nháp):\n${dnLines}`);
+  }
+  if (Array.isArray(projectOutline.draftLinks) && projectOutline.draftLinks.length > 0) {
+    const dlLines = projectOutline.draftLinks
+      .filter((l) => l.sourceName.trim() && l.targetName.trim())
+      .map((l) => `  · ${l.sourceName} —[${l.label}]→ ${l.targetName}`)
+      .join('\n');
+    if (dlLines) globalParts.push(`- Quan hệ trọng tâm (nháp):\n${dlLines}`);
+  }
+  if (projectOutline.characterProfiles.trim())
+    globalParts.push(`- Hồ sơ nhân vật & Vai trò: ${projectOutline.characterProfiles.trim()}`);
+  if (projectOutline.characterGoals.trim())
+    globalParts.push(`- Mục tiêu động nhân vật: ${projectOutline.characterGoals.trim()}`);
+  if (projectOutline.relationshipsAndFactions.trim())
+    globalParts.push(`- Sơ đồ mối quan hệ & Phe phái: ${projectOutline.relationshipsAndFactions.trim()}`);
+
+  const maxRefChars = options?.maxRefChars;
+  const includeRefs = maxRefChars === undefined || maxRefChars > 0;
+  if (includeRefs) {
+    const refEntries: string[] = [];
+    if (projectOutline.realWorldRefs.trim()) {
+      refEntries.push(`- Tham khảo ngoài đời: ${projectOutline.realWorldRefs.trim()}`);
+    }
+    if (projectOutline.inspirationRefs.trim()) {
+      refEntries.push(`- Ref phong cách/tác phẩm khác: ${projectOutline.inspirationRefs.trim()}`);
+    }
+    if (refEntries.length > 0) {
+      let remaining = maxRefChars ?? Number.POSITIVE_INFINITY;
+      for (const entry of refEntries) {
+        if (remaining <= 0) break;
+        const needed = entry.length + 1; // +1 for leading newline
+        if (needed <= remaining) {
+          globalParts.push(entry);
+          remaining -= needed;
+        } else if (remaining > 40) {
+          globalParts.push(`${entry.slice(0, remaining - 4).trimEnd()}...`);
+          remaining = 0;
+        } else {
+          break;
+        }
+      }
+    }
+  }
   if (globalParts.length > 0) {
-    parts.push(`\n[DÀN Ý TỔNG THỂ]\n${globalParts.join('\n')}`);
+    parts.push(`\n[DÀN Ý CHÍNH & THIẾT LẬP THẾ GIỚI]\n${globalParts.join('\n')}`);
   }
 
   const chParts: string[] = [];
+  if (chapterOutline.chapterAxis.trim() || chapterOutline.axisType) {
+    const axisTag = chapterOutline.axisType ? `${AXIS_LABELS[chapterOutline.axisType] || chapterOutline.axisType}: ` : '';
+    chParts.push(`- Trục liên kết chương: ${axisTag}${chapterOutline.chapterAxis.trim()}`);
+  }
   if (chapterOutline.setting.trim()) chParts.push(`- Bối cảnh chương: ${chapterOutline.setting.trim()}`);
   if (chapterOutline.style.trim()) chParts.push(`- Văn phong/nhịp điệu chương: ${chapterOutline.style.trim()}`);
   if (chapterOutline.characters.trim()) chParts.push(`- Nhân vật xuất hiện: ${chapterOutline.characters.trim()}`);
   if (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) {
     const scenesBlock = chapterOutline.scenes
-      .map(
-        (sc, idx) =>
-          `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sc.summary?.trim() ? `: ${sc.summary.trim()}` : ''}`
-      )
+      .map((sc, idx) => {
+        const sub: string[] = [];
+        const settingText = (sc.setting ?? '').trim();
+        const castList = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
+        const povText = (sc.povCharacter ?? '').trim();
+        if (settingText) {
+          sub.push(`Bối cảnh: ${settingText}`);
+        } else if (sc.settingAndCast?.trim() && castList.length === 0 && !povText) {
+          sub.push(`Bối cảnh & POV: ${sc.settingAndCast.trim()}`);
+        }
+        if (castList.length > 0) sub.push(`Nhân vật tham gia: ${castList.join(', ')}`);
+        if (povText) sub.push(`Góc nhìn POV: ${povText}`);
+        const ev = (sc.eventAndPurpose || sc.summary || '').trim();
+        if (ev) sub.push(`Sự kiện & Mục đích: ${ev}`);
+        if (sc.microResult?.trim()) sub.push(`Kết quả nhỏ: ${sc.microResult.trim()}`);
+        if (sc.transition?.trim()) sub.push(`Chuyển cảnh: ${sc.transition.trim()}`);
+        return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sub.length ? `\n     - ${sub.join('\n     - ')}` : ''}`;
+      })
       .join('\n');
-    chParts.push(`- Danh sách từng cảnh theo thứ tự:\n${scenesBlock}`);
+    chParts.push(`- Danh sách từng cảnh (Input → Output):\n${scenesBlock}`);
   } else if (chapterOutline.roughEvents.trim()) {
     chParts.push(`- Sự kiện thô / diễn biến:\n${chapterOutline.roughEvents.trim()}`);
+  }
+  if (chapterOutline.chapterSummary.trim()) {
+    chParts.push(`- Kết quả tổng cuối chương: ${chapterOutline.chapterSummary.trim()}`);
   }
   if (chapterOutline.logicNotes.trim()) chParts.push(`- Móc nối logic & mục tiêu: ${chapterOutline.logicNotes.trim()}`);
   if (chParts.length > 0) {
@@ -669,16 +753,30 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     [chapterId, outline.chapters]
   );
 
-  const hasOutline = Boolean(
-    chapterOutline.setting.trim() ||
-      chapterOutline.style.trim() ||
-      chapterOutline.characters.trim() ||
+  const axisDisplay = useMemo(() => {
+    const typeLabel = chapterOutline.axisType
+      ? AXIS_LABELS[chapterOutline.axisType] || chapterOutline.axisType
+      : '';
+    const text = chapterOutline.chapterAxis.trim();
+    if (typeLabel && text) return `${typeLabel}: ${text}`;
+    return text || typeLabel;
+  }, [chapterOutline.axisType, chapterOutline.chapterAxis]);
+
+  const hasChapterPreview = Boolean(
+    axisDisplay ||
       (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) ||
       chapterOutline.roughEvents.trim() ||
+      chapterOutline.setting.trim() ||
+      chapterOutline.style.trim() ||
+      chapterOutline.characters.trim() ||
       chapterOutline.logicNotes.trim() ||
-      outline.worldSetting.trim() ||
-      outline.storyFramework.trim()
+      chapterOutline.chapterSummary.trim()
   );
+
+  const fallbackPremisePreview =
+    outline.premise.trim() || outline.worldSetting.trim() || outline.storyFramework.trim();
+
+  const hasOutline = Boolean(hasChapterPreview || fallbackPremisePreview);
 
   // Create manual Version (empty, seeded from manuscript, or snapshot of current draft)
   const handleCreateManualVersion = (seedFromManuscript: boolean) => {
@@ -767,38 +865,57 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
 
-    const outlineBlock = buildOutlineContextBlock(project, chapter, outline, chapterOutline);
-    let promptText = '';
-    let savedInstructionSummary = instruction;
-
-    if (mode === 'generate_v1') {
-      promptText =
-        `${outlineBlock}\n\n` +
-        `YÊU CẦU: Hãy dựa vào dàn ý và hồ sơ thế giới ở trên để viết bản nháp hoàn chỉnh (Version ${nextVersionNumber}) cho chương này.` +
-        `${instruction ? `\nYêu cầu bổ sung của tác giả: ${instruction}` : ''}` +
-        `\nHãy viết thẳng nội dung truyện hoàn chỉnh bằng tiếng Việt mượt mà, không thêm lời bình luận mở đầu hay kết thúc.`;
-    } else if (baseAnnotations.length > 0) {
-      const { markedDraft, notesBlock } = buildAnnotatedDraftForAI(
-        baseVersion?.content || '',
-        baseAnnotations
-      );
-      promptText =
-        `${outlineBlock}\n\n` +
-        `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${markedDraft}\n"""\n\n` +
-        `[DANH SÁCH ĐOẠN ĐÁNH DẤU & GHI CHÚ SỬA (${baseAnnotations.length} đoạn)]\n${notesBlock}\n\n` +
-        `${instruction ? `[YÊU CẦU CHUNG BỔ SUNG TỪ TÁC GIẢ]\n${instruction}\n\n` : ''}` +
-        `YÊU CẦU: Hãy xem kỹ từng đoạn được đánh dấu <<<SỬA #i>>> ... <<<HẾT #i>>> cùng ghi chú chỉnh sửa tương ứng và viết lại thành phiên bản hoàn chỉnh mới. ` +
-        `Giữ nguyên các đoạn không bị đánh dấu (chỉ chỉnh nhẹ câu nối nếu cần cho mượt), xóa sạch mọi thẻ <<<SỬA #i>>> / <<<HẾT #i>>> và trả thẳng toàn văn bản truyện hoàn chỉnh.`;
-      savedInstructionSummary = instruction
-        ? `Sửa ${baseAnnotations.length} đoạn đánh dấu · ${instruction}`
-        : `Sửa ${baseAnnotations.length} đoạn đã đánh dấu`;
-    } else {
-      promptText =
-        `${outlineBlock}\n\n` +
+    const buildPromptWithOutline = (outlineText: string): string => {
+      if (mode === 'generate_v1') {
+        return (
+          `${outlineText}\n\n` +
+          `YÊU CẦU: Hãy dựa vào dàn ý và hồ sơ thế giới ở trên để viết bản nháp hoàn chỉnh (Version ${nextVersionNumber}) cho chương này.` +
+          `${instruction ? `\nYêu cầu bổ sung của tác giả: ${instruction}` : ''}` +
+          `\nHãy viết thẳng nội dung truyện hoàn chỉnh bằng tiếng Việt mượt mà, không thêm lời bình luận mở đầu hay kết thúc.`
+        );
+      }
+      if (baseAnnotations.length > 0) {
+        const { markedDraft, notesBlock } = buildAnnotatedDraftForAI(
+          baseVersion?.content || '',
+          baseAnnotations
+        );
+        return (
+          `${outlineText}\n\n` +
+          `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${markedDraft}\n"""\n\n` +
+          `[DANH SÁCH ĐOẠN ĐÁNH DẤU & GHI CHÚ SỬA (${baseAnnotations.length} đoạn)]\n${notesBlock}\n\n` +
+          `${instruction ? `[YÊU CẦU CHUNG BỔ SUNG TỪ TÁC GIẢ]\n${instruction}\n\n` : ''}` +
+          `YÊU CẦU: Hãy xem kỹ từng đoạn được đánh dấu <<<SỬA #i>>> ... <<<HẾT #i>>> cùng ghi chú chỉnh sửa tương ứng và viết lại thành phiên bản hoàn chỉnh mới. ` +
+          `Giữ nguyên các đoạn không bị đánh dấu (chỉ chỉnh nhẹ câu nối nếu cần cho mượt), xóa sạch mọi thẻ <<<SỬA #i>>> / <<<HẾT #i>>> và trả thẳng toàn văn bản truyện hoàn chỉnh.`
+        );
+      }
+      return (
+        `${outlineText}\n\n` +
         `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${baseVersion?.content || ''}\n"""\n\n` +
         `YÊU CẦU VIẾT LẠI TỪ TÁC GIẢ: ${instruction}\n` +
-        `Hãy viết lại toàn bộ bản nháp thành phiên bản mới hoàn chỉnh (giữ nguyên các đoạn đã ổn và sửa sâu những chỗ tác giả yêu cầu), trả thẳng nội dung chương truyện không rào đón.`;
-    }
+        `Hãy viết lại toàn bộ bản nháp thành phiên bản mới hoàn chỉnh (giữ nguyên các đoạn đã ổn và sửa sâu những chỗ tác giả yêu cầu), trả thẳng nội dung chương truyện không rào đón.`
+      );
+    };
+
+    const savedInstructionSummary =
+      mode === 'rewrite' && baseAnnotations.length > 0
+        ? instruction
+          ? `Sửa ${baseAnnotations.length} đoạn đánh dấu · ${instruction}`
+          : `Sửa ${baseAnnotations.length} đoạn đã đánh dấu`
+        : instruction;
+
+    // Reserve budget for current chapter, draft, and revision instructions before adding optional references
+    const coreOutlineBlock = buildOutlineContextBlock(project, chapter, outline, chapterOutline, {
+      maxRefChars: 0,
+    });
+    const basePrompt = buildPromptWithOutline(coreOutlineBlock);
+    const remainingRefBudget = Math.max(0, MAX_DRAFT_PROMPT_CHARS - basePrompt.length);
+    const fullOutlineBlock =
+      remainingRefBudget > 0
+        ? buildOutlineContextBlock(project, chapter, outline, chapterOutline, {
+            maxRefChars: remainingRefBudget,
+          })
+        : coreOutlineBlock;
+    const promptText = buildPromptWithOutline(fullOutlineBlock);
 
     if (promptText.length > MAX_DRAFT_PROMPT_CHARS) {
       onNotify(
@@ -956,46 +1073,58 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
             <div className="draft-outline-preview">
               {hasOutline ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  {chapterOutline.setting && (
-                    <div><strong>Bối cảnh:</strong> {chapterOutline.setting}</div>
+                  {axisDisplay && (
+                    <div><strong>Trục liên kết:</strong> {axisDisplay}</div>
                   )}
-                  {chapterOutline.style && (
-                    <div><strong>Văn phong:</strong> {chapterOutline.style}</div>
+                  {chapterOutline.setting.trim() && (
+                    <div><strong>Bối cảnh (cũ):</strong> {chapterOutline.setting.trim()}</div>
                   )}
-                  {chapterOutline.characters && (
-                    <div><strong>Nhân vật:</strong> {chapterOutline.characters}</div>
+                  {chapterOutline.style.trim() && (
+                    <div><strong>Văn phong (cũ):</strong> {chapterOutline.style.trim()}</div>
+                  )}
+                  {chapterOutline.characters.trim() && (
+                    <div><strong>Nhân vật (cũ):</strong> {chapterOutline.characters.trim()}</div>
                   )}
                   {Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0 ? (
                     <div>
                       <strong>Các cảnh ({chapterOutline.scenes.length}):</strong>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 3, paddingLeft: 8 }}>
-                        {chapterOutline.scenes.map((sc, i) => (
-                          <div key={sc.id}>
-                            {i + 1}. <strong>{sc.title || `Cảnh ${i + 1}`}</strong>
-                            {sc.summary ? ` — ${sc.summary}` : ''}
-                          </div>
-                        ))}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 3, paddingLeft: 8 }}>
+                        {chapterOutline.scenes.map((sc, i) => {
+                          const detail =
+                            sc.eventAndPurpose || sc.summary || sc.setting || sc.settingAndCast || '';
+                          const castList = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
+                          return (
+                            <div key={sc.id}>
+                              {i + 1}. <strong>{sc.title || `Cảnh ${i + 1}`}</strong>
+                              {sc.povCharacter ? ` [POV: ${sc.povCharacter}]` : ''}
+                              {castList.length > 0 ? ` (${castList.join(', ')})` : ''}
+                              {detail ? ` — ${detail}` : ''}
+                              {sc.microResult ? ` (Kết quả: ${sc.microResult})` : ''}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ) : (
-                    chapterOutline.roughEvents && (
+                    chapterOutline.roughEvents.trim() && (
                       <div style={{ whiteSpace: 'pre-wrap' }}>
-                        <strong>Sự kiện thô:</strong> {chapterOutline.roughEvents}
+                        <strong>Sự kiện thô:</strong> {chapterOutline.roughEvents.trim()}
                       </div>
                     )
                   )}
-                  {chapterOutline.logicNotes && (
-                    <div><strong>Logic:</strong> {chapterOutline.logicNotes}</div>
+                  {chapterOutline.chapterSummary.trim() && (
+                    <div><strong>Kết quả tổng cuối chương:</strong> {chapterOutline.chapterSummary.trim()}</div>
                   )}
-                  {!chapterOutline.setting &&
-                    !chapterOutline.roughEvents &&
-                    outline.storyFramework && (
-                      <div><strong>Khung truyện:</strong> {outline.storyFramework}</div>
-                    )}
+                  {chapterOutline.logicNotes.trim() && (
+                    <div><strong>Ghi chú logic (cũ):</strong> {chapterOutline.logicNotes.trim()}</div>
+                  )}
+                  {!hasChapterPreview && fallbackPremisePreview && (
+                    <div><strong>Tiền đề truyện:</strong> {fallbackPremisePreview}</div>
+                  )}
                 </div>
               ) : (
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  Chưa có dàn ý cho chương này. Bạn có thể bấm “Sửa dàn ý” để điền bối cảnh, văn phong và sự kiện thô trước khi nhờ AI viết Version 1.
+                  Chưa có dàn ý cho chương này. Bạn có thể bấm “Sửa dàn ý” để điền trục liên kết, danh sách cảnh và kết quả tổng của chương trước khi nhờ AI viết Version 1.
                 </div>
               )}
             </div>

@@ -17,6 +17,13 @@ import {
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { generateGraphHtml } from '../utils/generateGraphHtml';
+import {
+  createEmptyNodeForm,
+  formValuesToNodePayload,
+  NodeFormFields,
+  storyNodeToFormValues,
+  type NodeFormValues,
+} from './NodeFormFields';
 import type {
   AuthUser,
   StoryChapter,
@@ -81,124 +88,6 @@ const CHAPTER_HIDDEN_CATEGORIES = new Set([
   'SUB_FACTION_OF',
 ]);
 
-interface NodeFormState {
-  type: StoryNodeType;
-  name: string;
-  role: string;
-  desc: string;
-  status: string;
-  gender: string;
-  dob: string;
-  age: string;
-  birthplace: string;
-  weapon: string;
-  personality: string;
-  rarity: string;
-  origin: string;
-  element: string;
-  holderOrLocation: string;
-  region: string;
-  climate: string;
-  terrain: string;
-  dangerLevel: string;
-  ruler: string;
-  subType: string;
-  alignment: string;
-  leader: string;
-  seniorMembers: string;
-  members: string;
-  subFactions: string;
-  headquarters: string;
-  motto: string;
-  chapter: string;
-  time: string;
-  location: string;
-  eventType: string;
-  importance: string;
-  charactersInvolved: string;
-  cause: string;
-  outcome: string;
-}
-
-const EMPTY_FORM: NodeFormState = {
-  type: 'character',
-  name: '',
-  role: '',
-  desc: '',
-  status: '',
-  gender: '',
-  dob: '',
-  age: '',
-  birthplace: '',
-  weapon: '',
-  personality: '',
-  rarity: '',
-  origin: '',
-  element: '',
-  holderOrLocation: '',
-  region: '',
-  climate: '',
-  terrain: '',
-  dangerLevel: '',
-  ruler: '',
-  subType: '',
-  alignment: '',
-  leader: '',
-  seniorMembers: '',
-  members: '',
-  subFactions: '',
-  headquarters: '',
-  motto: '',
-  chapter: '',
-  time: '',
-  location: '',
-  eventType: '',
-  importance: '',
-  charactersInvolved: '',
-  cause: '',
-  outcome: '',
-};
-
-type ListFieldKey = 'weapon' | 'seniorMembers' | 'members' | 'subFactions' | 'charactersInvolved';
-
-function formatArrayOrText(raw?: string): string {
-  if (!raw) return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (Array.isArray(parsed)) {
-      const items = parsed.map((v) => String(v ?? '').trim()).filter(Boolean);
-      const hasComma = items.some((item) => item.includes(','));
-      return items.join(hasComma ? '; ' : ', ');
-    }
-  } catch {
-    // plain text
-  }
-  return trimmed;
-}
-
-function serializeListField(
-  currentValue: string,
-  original?: { raw: string; display: string }
-): string {
-  if (original && currentValue === original.display) {
-    return original.raw;
-  }
-  const trimmed = currentValue.trim();
-  if (!trimmed) return '';
-  const delimiter = /[\n;]/.test(trimmed) ? /[\n;]+/ : /,+/;
-  const items = trimmed
-    .split(delimiter)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (items.length === 0) return '';
-  if (items.length === 1 && !items[0].includes(',')) {
-    return items[0];
-  }
-  return JSON.stringify(items);
-}
-
 export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   user,
   project,
@@ -228,15 +117,12 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   // Node CRUD Modal state
   const [nodeModalOpen, setNodeModalOpen] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
-  const [form, setForm] = useState<NodeFormState>(EMPTY_FORM);
+  const [form, setForm] = useState<NodeFormValues>(() => createEmptyNodeForm('character'));
   const [savingNode, setSavingNode] = useState(false);
   const activeProjectIdRef = useRef<string | null>(project?.id || null);
   activeProjectIdRef.current = project?.id || null;
   const modalSessionRef = useRef(0);
   const inFlightNodeSavesRef = useRef<Set<string>>(new Set());
-  const originalListFieldsRef = useRef<
-    Partial<Record<ListFieldKey, { raw: string; display: string }>>
-  >({});
 
   // Link creation state
   const [linkSource, setLinkSource] = useState('');
@@ -257,7 +143,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setNodeModalOpen(false);
     setEditingNodeId(null);
     setSavingNode(false);
-    setForm(EMPTY_FORM);
+    setForm(createEmptyNodeForm('character'));
   }, [project?.id]);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -484,10 +370,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
     modalSessionRef.current += 1;
-    originalListFieldsRef.current = {};
     setEditingNodeId(null);
     setSavingNode(false);
-    setForm({ ...EMPTY_FORM, type: defaultType });
+    setForm(createEmptyNodeForm(defaultType));
     setNodeModalOpen(true);
   };
 
@@ -497,64 +382,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return;
     }
     modalSessionRef.current += 1;
-    const rawWeapon = node.weapon || '';
-    const rawSeniorMembers = node.seniorMembers || '';
-    const rawMembers = node.members || '';
-    const rawSubFactions = node.subFactions || '';
-    const rawCharactersInvolved = node.charactersInvolved || node.characters || '';
-    const displayWeapon = formatArrayOrText(rawWeapon);
-    const displaySeniorMembers = formatArrayOrText(rawSeniorMembers);
-    const displayMembers = formatArrayOrText(rawMembers);
-    const displaySubFactions = formatArrayOrText(rawSubFactions);
-    const displayCharactersInvolved = formatArrayOrText(rawCharactersInvolved);
-    originalListFieldsRef.current = {
-      weapon: { raw: rawWeapon, display: displayWeapon },
-      seniorMembers: { raw: rawSeniorMembers, display: displaySeniorMembers },
-      members: { raw: rawMembers, display: displayMembers },
-      subFactions: { raw: rawSubFactions, display: displaySubFactions },
-      charactersInvolved: { raw: rawCharactersInvolved, display: displayCharactersInvolved },
-    };
     setEditingNodeId(node.id);
     setSavingNode(inFlightNodeSavesRef.current.has(node.id));
-    setForm({
-      ...EMPTY_FORM,
-      type: node.type,
-      name: node.name || '',
-      role: node.role || '',
-      desc: node.desc || '',
-      status: node.status || '',
-      gender: node.gender || '',
-      dob: node.dob || '',
-      age: node.age || '',
-      birthplace: node.birthplace || '',
-      weapon: displayWeapon,
-      personality: node.personality || '',
-      rarity: node.rarity || '',
-      origin: node.origin || '',
-      element: node.element || '',
-      holderOrLocation: node.holderOrLocation || '',
-      region: node.region || '',
-      climate: node.climate || '',
-      terrain: node.terrain || '',
-      dangerLevel: node.dangerLevel || '',
-      ruler: node.ruler || '',
-      subType: node.subType || '',
-      alignment: node.alignment || '',
-      leader: node.leader || '',
-      seniorMembers: displaySeniorMembers,
-      members: displayMembers,
-      subFactions: displaySubFactions,
-      headquarters: node.headquarters || '',
-      motto: node.motto || '',
-      chapter: node.chapter || '',
-      time: node.time || '',
-      location: node.location || '',
-      eventType: node.eventType || '',
-      importance: node.importance || '',
-      charactersInvolved: displayCharactersInvolved,
-      cause: node.cause || '',
-      outcome: node.outcome || '',
-    });
+    setForm(storyNodeToFormValues(node));
     setNodeModalOpen(true);
   };
 
@@ -574,58 +404,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
     const originProjectId = project.id;
     const originModalSession = modalSessionRef.current;
-    const origLists = originalListFieldsRef.current;
     if (targetNodeId) inFlightNodeSavesRef.current.add(targetNodeId);
     setSavingNode(true);
     try {
-      const payload: Record<string, unknown> = {
-        name: form.name.trim(),
-        type: form.type,
-        role: form.role.trim(),
-        desc: form.desc.trim(),
-        status: form.status.trim(),
-      };
-
-      if (form.type === 'character') {
-        payload.gender = form.gender.trim();
-        payload.dob = form.dob.trim();
-        payload.age = form.age.trim();
-        payload.birthplace = form.birthplace.trim();
-        payload.weapon = serializeListField(form.weapon, origLists.weapon);
-        payload.personality = form.personality.trim();
-      } else if (form.type === 'item') {
-        payload.rarity = form.rarity.trim();
-        payload.origin = form.origin.trim();
-        payload.element = form.element.trim();
-        payload.holderOrLocation = form.holderOrLocation.trim();
-      } else if (form.type === 'location') {
-        payload.region = form.region.trim();
-        payload.climate = form.climate.trim();
-        payload.terrain = form.terrain.trim();
-        payload.dangerLevel = form.dangerLevel.trim();
-        payload.ruler = form.ruler.trim();
-      } else if (form.type === 'faction') {
-        payload.subType = form.subType.trim();
-        payload.alignment = form.alignment.trim();
-        payload.leader = form.leader.trim();
-        payload.seniorMembers = serializeListField(form.seniorMembers, origLists.seniorMembers);
-        payload.members = serializeListField(form.members, origLists.members);
-        payload.subFactions = serializeListField(form.subFactions, origLists.subFactions);
-        payload.headquarters = form.headquarters.trim();
-        payload.motto = form.motto.trim();
-      } else if (form.type === 'event') {
-        payload.chapter = form.chapter.trim();
-        payload.time = form.time.trim();
-        payload.location = form.location.trim();
-        payload.eventType = form.eventType.trim();
-        payload.importance = form.importance.trim();
-        payload.charactersInvolved = serializeListField(
-          form.charactersInvolved,
-          origLists.charactersInvolved
-        );
-        payload.cause = form.cause.trim();
-        payload.outcome = form.outcome.trim();
-      }
+      const payload = formValuesToNodePayload(form);
 
       if (targetNodeId) {
         await webApi.updateNode(targetNodeId, payload);
@@ -1230,209 +1012,35 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         <div className="modal-backdrop" onClick={() => setNodeModalOpen(false)}>
           <div
             className="modal-card"
-            style={{ maxWidth: 620, maxHeight: '88vh', overflowY: 'auto' }}
+            style={{ maxWidth: 720, maxHeight: '88vh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <strong style={{ fontSize: 16 }}>
-                {editingNodeId ? 'Chỉnh sửa thực thể' : 'Tạo thực thể mới'}
+                {editingNodeId ? 'Chỉnh sửa thực thể' : 'Thêm thực thể vào bản đồ'}
               </strong>
               <button type="button" className="icon-btn" onClick={() => setNodeModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveNode} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="outline-grid" style={{ marginTop: 0 }}>
-                <div className="outline-field">
-                  <label className="outline-label">Loại thực thể</label>
-                  <select
-                    className="select-input"
-                    value={form.type}
-                    onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as StoryNodeType }))}
-                  >
-                    {(Object.keys(NODE_TYPE_LABELS) as StoryNodeType[]).map((t) => (
-                      <option key={t} value={t}>
-                        {NODE_TYPE_LABELS[t]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="outline-field">
-                  <label className="outline-label">Tên thực thể *</label>
-                  <input
-                    className="text-input"
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                </div>
-                <div className="outline-field">
-                  <label className="outline-label">Vai trò</label>
-                  <input
-                    className="text-input"
-                    value={form.role}
-                    onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
-                  />
-                </div>
-                <div className="outline-field">
-                  <label className="outline-label">Trạng thái</label>
-                  <input
-                    className="text-input"
-                    value={form.status}
-                    onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
-                    placeholder="VD: Còn sống / Đang hoạt động"
-                  />
-                </div>
-                <div className="outline-field outline-field-full">
-                  <label className="outline-label">Mô tả</label>
-                  <textarea
-                    className="outline-textarea"
-                    rows={3}
-                    value={form.desc}
-                    onChange={(e) => setForm((f) => ({ ...f, desc: e.target.value }))}
-                  />
-                </div>
+            <form onSubmit={handleSaveNode} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <NodeFormFields
+                form={form}
+                onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+                allNodes={nodes}
+                chapters={chapters}
+                editingNodeId={editingNodeId}
+                allowTypeChange={!editingNodeId}
+                disabled={savingNode}
+              />
 
-                {form.type === 'character' && (
-                  <>
-                    <div className="outline-field">
-                      <label className="outline-label">Giới tính</label>
-                      <input className="text-input" value={form.gender} onChange={(e) => setForm((f) => ({ ...f, gender: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Ngày sinh (DD/MM/YYYY)</label>
-                      <input className="text-input" value={form.dob} onChange={(e) => setForm((f) => ({ ...f, dob: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Tuổi</label>
-                      <input className="text-input" value={form.age} onChange={(e) => setForm((f) => ({ ...f, age: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Nơi sinh</label>
-                      <input className="text-input" value={form.birthplace} onChange={(e) => setForm((f) => ({ ...f, birthplace: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Vật phẩm / Vũ khí (phân tách bằng dấu phẩy)</label>
-                      <input className="text-input" value={form.weapon} onChange={(e) => setForm((f) => ({ ...f, weapon: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Tính cách</label>
-                      <input className="text-input" value={form.personality} onChange={(e) => setForm((f) => ({ ...f, personality: e.target.value }))} />
-                    </div>
-                  </>
-                )}
-
-                {form.type === 'faction' && (
-                  <>
-                    <div className="outline-field">
-                      <label className="outline-label">Thủ lĩnh / Đại diện</label>
-                      <input className="text-input" value={form.leader} onChange={(e) => setForm((f) => ({ ...f, leader: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Trụ sở</label>
-                      <input className="text-input" value={form.headquarters} onChange={(e) => setForm((f) => ({ ...f, headquarters: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Thành viên cấp cao</label>
-                      <input className="text-input" value={form.seniorMembers} onChange={(e) => setForm((f) => ({ ...f, seniorMembers: e.target.value }))} placeholder="Phân tách bằng dấu phẩy" />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Thành viên</label>
-                      <input className="text-input" value={form.members} onChange={(e) => setForm((f) => ({ ...f, members: e.target.value }))} placeholder="Phân tách bằng dấu phẩy" />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Tổ chức trực thuộc</label>
-                      <input className="text-input" value={form.subFactions} onChange={(e) => setForm((f) => ({ ...f, subFactions: e.target.value }))} placeholder="Phân tách bằng dấu phẩy" />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Tôn chỉ / Khẩu hiệu</label>
-                      <input className="text-input" value={form.motto} onChange={(e) => setForm((f) => ({ ...f, motto: e.target.value }))} />
-                    </div>
-                  </>
-                )}
-
-                {form.type === 'location' && (
-                  <>
-                    <div className="outline-field">
-                      <label className="outline-label">Khu vực</label>
-                      <input className="text-input" value={form.region} onChange={(e) => setForm((f) => ({ ...f, region: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Thế lực cai quản</label>
-                      <input className="text-input" value={form.ruler} onChange={(e) => setForm((f) => ({ ...f, ruler: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Khí hậu</label>
-                      <input className="text-input" value={form.climate} onChange={(e) => setForm((f) => ({ ...f, climate: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Địa hình</label>
-                      <input className="text-input" value={form.terrain} onChange={(e) => setForm((f) => ({ ...f, terrain: e.target.value }))} />
-                    </div>
-                  </>
-                )}
-
-                {form.type === 'item' && (
-                  <>
-                    <div className="outline-field">
-                      <label className="outline-label">Độ hiếm</label>
-                      <input className="text-input" value={form.rarity} onChange={(e) => setForm((f) => ({ ...f, rarity: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Người nắm giữ</label>
-                      <input className="text-input" value={form.holderOrLocation} onChange={(e) => setForm((f) => ({ ...f, holderOrLocation: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Nguồn gốc</label>
-                      <input className="text-input" value={form.origin} onChange={(e) => setForm((f) => ({ ...f, origin: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Thuộc tính / Nguyên tố</label>
-                      <input className="text-input" value={form.element} onChange={(e) => setForm((f) => ({ ...f, element: e.target.value }))} />
-                    </div>
-                  </>
-                )}
-
-                {form.type === 'event' && (
-                  <>
-                    <div className="outline-field">
-                      <label className="outline-label">Chương</label>
-                      <select className="select-input" value={form.chapter} onChange={(e) => setForm((f) => ({ ...f, chapter: e.target.value }))}>
-                        <option value="">-- Không gắn chương --</option>
-                        {chapters.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title || `Chương ${c.chapterNumber}`}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Thời gian (DD/MM/YYYY)</label>
-                      <input className="text-input" value={form.time} onChange={(e) => setForm((f) => ({ ...f, time: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Địa điểm diễn ra</label>
-                      <input className="text-input" value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
-                    </div>
-                    <div className="outline-field">
-                      <label className="outline-label">Nhân vật tham gia</label>
-                      <input className="text-input" value={form.charactersInvolved} onChange={(e) => setForm((f) => ({ ...f, charactersInvolved: e.target.value }))} placeholder="Phân tách bằng dấu phẩy" />
-                    </div>
-                    <div className="outline-field outline-field-full">
-                      <label className="outline-label">Kết quả / Hệ quả</label>
-                      <input className="text-input" value={form.outcome} onChange={(e) => setForm((f) => ({ ...f, outcome: e.target.value }))} />
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                 <button type="button" className="icon-btn bordered" onClick={() => setNodeModalOpen(false)}>
                   Hủy
                 </button>
                 <button type="submit" className="primary-btn" disabled={savingNode}>
-                  {savingNode ? 'Đang lưu...' : editingNodeId ? 'Lưu thay đổi' : 'Tạo thực thể'}
+                  {savingNode ? 'Đang lưu...' : editingNodeId ? 'Lưu thay đổi' : 'Thêm Node'}
                 </button>
               </div>
             </form>

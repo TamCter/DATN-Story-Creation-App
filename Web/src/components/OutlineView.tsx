@@ -1,24 +1,40 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BookMarked,
   BookOpen,
   ChevronDown,
   ChevronRight,
   Clapperboard,
   Compass,
+  Database,
+  Eye,
   FileEdit,
   Layers,
+  Link2,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
+  Users,
+  X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
-import { EMPTY_CHAPTER_OUTLINE } from '../services/storage';
+import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
+import { parseStringList } from '../constants/nodeOptions';
+import {
+  createEmptyNodeForm,
+  formValuesToNodePayload,
+  NodeFormFields,
+  type NodeFormValues,
+} from './NodeFormFields';
 import type {
   AuthUser,
+  ChapterAxisType,
   ChapterOutline,
+  OutlineDraftLink,
+  OutlineDraftNode,
   OutlineScene,
   ProjectOutline,
   StoryChapter,
@@ -73,6 +89,104 @@ const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElemen
   );
 };
 
+const DRAFT_NODE_TYPE_META: Record<
+  OutlineDraftNode['type'],
+  { label: string; color: string; defaultRole: string }
+> = {
+  character: { label: 'Nhân vật', color: '#e5a93c', defaultRole: 'NHÂN VẬT CHÍNH' },
+  faction: { label: 'Phe phái / Tổ chức', color: '#d95a38', defaultRole: 'ĐỒNG MINH' },
+  location: { label: 'Địa điểm', color: '#9f70cf', defaultRole: 'ĐỊA DANH' },
+  item: { label: 'Vật phẩm', color: '#42b883', defaultRole: 'BẢO VẬT' },
+};
+
+function draftNodeToFormValues(dn: OutlineDraftNode): NodeFormValues {
+  return {
+    ...createEmptyNodeForm(dn.type),
+    type: dn.type,
+    name: dn.name || '',
+    role: dn.role || '',
+    subType: dn.subType || '',
+    status: dn.status || '',
+    statusEvent: dn.statusEvent || '',
+    desc: dn.desc || '',
+    goals: dn.goals || '',
+    speechStyle: dn.speechStyle || '',
+    gender: dn.gender || '',
+    dob: dn.dob || '',
+    age: dn.age || '',
+    birthplace: dn.birthplace || '',
+    weapons: parseStringList(dn.weapon),
+    personality: dn.personality || '',
+    alignment: dn.alignment || '',
+    leader: dn.leader || '',
+    headquarters: dn.headquarters || '',
+    seniorMembers: parseStringList(dn.seniorMembers),
+    members: parseStringList(dn.members),
+    subFactions: parseStringList(dn.subFactions),
+    motto: dn.motto || '',
+    region: dn.region || '',
+    ruler: dn.ruler || '',
+    climate: dn.climate || '',
+    terrain: dn.terrain || '',
+    dangerLevel: dn.dangerLevel || '',
+    rarity: dn.rarity || '',
+    holderOrLocation: dn.holderOrLocation || '',
+    origin: dn.origin || '',
+    element: dn.element || '',
+  };
+}
+
+function formPatchToDraftNodePatch(patch: Partial<NodeFormValues>): Partial<OutlineDraftNode> {
+  const out: Partial<OutlineDraftNode> = {};
+  if (
+    patch.type === 'character' ||
+    patch.type === 'faction' ||
+    patch.type === 'location' ||
+    patch.type === 'item'
+  ) {
+    out.type = patch.type;
+  }
+  if (patch.name !== undefined) out.name = patch.name;
+  if (patch.role !== undefined) out.role = patch.role;
+  if (patch.subType !== undefined) out.subType = patch.subType;
+  if (patch.status !== undefined) out.status = patch.status;
+  if (patch.statusEvent !== undefined) out.statusEvent = patch.statusEvent;
+  if (patch.desc !== undefined) out.desc = patch.desc;
+  if (patch.goals !== undefined) out.goals = patch.goals;
+  if (patch.speechStyle !== undefined) out.speechStyle = patch.speechStyle;
+  if (patch.gender !== undefined) out.gender = patch.gender;
+  if (patch.dob !== undefined) out.dob = patch.dob;
+  if (patch.age !== undefined) out.age = patch.age;
+  if (patch.birthplace !== undefined) out.birthplace = patch.birthplace;
+  if (patch.weapons !== undefined) {
+    out.weapon = patch.weapons.length > 0 ? JSON.stringify(patch.weapons) : '';
+  }
+  if (patch.personality !== undefined) out.personality = patch.personality;
+  if (patch.alignment !== undefined) out.alignment = patch.alignment;
+  if (patch.leader !== undefined) out.leader = patch.leader;
+  if (patch.headquarters !== undefined) out.headquarters = patch.headquarters;
+  if (patch.seniorMembers !== undefined) {
+    out.seniorMembers = patch.seniorMembers.length > 0 ? JSON.stringify(patch.seniorMembers) : '';
+  }
+  if (patch.members !== undefined) {
+    out.members = patch.members.length > 0 ? JSON.stringify(patch.members) : '';
+  }
+  if (patch.subFactions !== undefined) {
+    out.subFactions = patch.subFactions.length > 0 ? JSON.stringify(patch.subFactions) : '';
+  }
+  if (patch.motto !== undefined) out.motto = patch.motto;
+  if (patch.region !== undefined) out.region = patch.region;
+  if (patch.ruler !== undefined) out.ruler = patch.ruler;
+  if (patch.climate !== undefined) out.climate = patch.climate;
+  if (patch.terrain !== undefined) out.terrain = patch.terrain;
+  if (patch.dangerLevel !== undefined) out.dangerLevel = patch.dangerLevel;
+  if (patch.rarity !== undefined) out.rarity = patch.rarity;
+  if (patch.holderOrLocation !== undefined) out.holderOrLocation = patch.holderOrLocation;
+  if (patch.origin !== undefined) out.origin = patch.origin;
+  if (patch.element !== undefined) out.element = patch.element;
+  return out;
+}
+
 interface OutlineViewProps {
   user: AuthUser | null;
   project: StoryProject | null;
@@ -84,6 +198,15 @@ interface OutlineViewProps {
   onUpdateChapterOutline: (chapterId: string, patch: Partial<ChapterOutline>) => void;
   onRenameChapter: (chapterId: string, newTitle: string) => void;
   onCreateChapter: () => Promise<void>;
+  onReconcileCastSave: (
+    originProjectId: string,
+    acceptedNodeIds: string[],
+    acceptedLinkIds: string[],
+    draftIdToSavedId: Record<string, string>,
+    acceptedNodeSnapshots: Record<string, string>
+  ) => void;
+  onRefreshGraph: (explicitProjectId?: string) => Promise<boolean>;
+  graphRefreshError?: boolean;
   onOpenChapterDraft: (chapterId: string) => void;
   onOpenChapterManuscript: (chapterId: string) => void;
   onOpenAuth: () => void;
@@ -93,26 +216,282 @@ interface OutlineViewProps {
   locked?: boolean;
 }
 
-function parseJsonFromAI<T>(raw: string): T | null {
-  const cleaned = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(cleaned.slice(start, end + 1)) as T;
-      } catch {
-        return null;
-      }
+const MAX_OUTLINE_PROMPT_CHARS = 20000;
+
+const AXIS_OPTIONS: Array<{ value: ChapterAxisType; label: string; hint: string }> = [
+  { value: '', label: '-- Chọn kiểu trục liên kết --', hint: '' },
+  {
+    value: 'time_space',
+    label: 'Trục thời gian / không gian',
+    hint: 'VD: Một ngày bình thường ở căn cứ, Chuyến đi tàu kéo dài 12 tiếng...',
+  },
+  {
+    value: 'emotion_theme',
+    label: 'Trục cảm xúc / chủ đề',
+    hint: 'VD: Sự bất an âm thầm lớn dần, nỗi cô độc của nhân vật chính...',
+  },
+  {
+    value: 'hidden_causality',
+    label: 'Trục nhân quả ngầm',
+    hint: 'VD: Sự kiện 1, 2, 3 tưởng rời rạc nhưng đều là mảnh ghép dẫn đến biến cố cuối chương...',
+  },
+];
+
+function parseJsonObjectFromAI(raw: string): Record<string, unknown> | null {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const tryParse = (str: string) => {
+    try {
+      const parsed = JSON.parse(str);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
     }
-    return null;
+  };
+  const direct = tryParse(cleaned);
+  if (direct) return direct;
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return tryParse(cleaned.slice(firstBrace, lastBrace + 1));
   }
+  return null;
+}
+
+function composeSettingAndCast(setting: string, characters: string[], povCharacter: string): string {
+  const parts: string[] = [];
+  if (setting.trim()) parts.push(setting.trim());
+  if (characters.length > 0) parts.push(`Nhân vật: ${characters.join(', ')}`);
+  if (povCharacter.trim()) parts.push(`POV: ${povCharacter.trim()}`);
+  return parts.join(' | ');
+}
+
+interface SceneCastPickerProps {
+  selectedCharacters: string[];
+  povCharacter: string;
+  availableCharacters: string[];
+  disabled?: boolean;
+  onChangeCharacters: (nextChars: string[], nextPov?: string) => void;
+  onChangePov: (nextPov: string) => void;
+}
+
+const SceneCastPicker: React.FC<SceneCastPickerProps> = ({
+  selectedCharacters,
+  povCharacter,
+  availableCharacters,
+  disabled = false,
+  onChangeCharacters,
+  onChangePov,
+}) => {
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState('');
+  const selectedLower = new Set(selectedCharacters.map((c) => c.trim().toLowerCase()));
+  const unselectedOptions = availableCharacters.filter(
+    (name) => !selectedLower.has(name.trim().toLowerCase())
+  );
+
+  const handleAddName = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    if (selectedLower.has(trimmed.toLowerCase())) return;
+    onChangeCharacters([...selectedCharacters, trimmed]);
+  };
+
+  const handleRemoveName = (nameToRemove: string) => {
+    const nextChars = selectedCharacters.filter((c) => c !== nameToRemove);
+    const nextPov =
+      povCharacter.trim().toLowerCase() === nameToRemove.trim().toLowerCase() ? '' : povCharacter;
+    onChangeCharacters(nextChars, nextPov);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {selectedCharacters.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {selectedCharacters.map((charName) => {
+            const isPov =
+              Boolean(povCharacter.trim()) &&
+              povCharacter.trim().toLowerCase() === charName.trim().toLowerCase();
+            return (
+              <span
+                key={charName}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 8px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: isPov ? 700 : 500,
+                  background: isPov ? 'rgba(212, 175, 55, 0.18)' : 'var(--bg-surface)',
+                  border: `1px solid ${isPov ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
+                  color: isPov ? 'var(--accent)' : 'var(--text-primary)',
+                }}
+              >
+                <span>{charName}</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title={isPov ? 'Đang là POV (bấm để bỏ)' : 'Đặt làm nhân vật POV'}
+                  onClick={() => onChangePov(isPov ? '' : charName)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    border: 'none',
+                    background: isPov ? 'var(--accent)' : 'transparent',
+                    color: isPov ? '#121212' : 'var(--text-muted)',
+                    borderRadius: 999,
+                    padding: isPov ? '1px 5px' : '1px 2px',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: disabled ? 'default' : 'pointer',
+                  }}
+                >
+                  <Eye size={11} />
+                  {isPov && <span>POV</span>}
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title="Bỏ khỏi cảnh"
+                  onClick={() => handleRemoveName(charName)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--text-muted)',
+                    padding: 0,
+                    cursor: disabled ? 'default' : 'pointer',
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {!customOpen ? (
+        <select
+          className="select-input"
+          disabled={disabled}
+          value=""
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === '__custom__') {
+              setCustomOpen(true);
+              setCustomDraft('');
+            } else if (val) {
+              handleAddName(val);
+            }
+          }}
+        >
+          <option value="">
+            {unselectedOptions.length > 0
+              ? '+ Chọn nhân vật tham gia cảnh...'
+              : availableCharacters.length > 0
+                ? 'Đã chọn hết nhân vật có sẵn (hoặc tự nhập thêm)...'
+                : '+ Chưa có nhân vật trong Thế giới — chọn tự nhập hoặc tạo ở Phần 2...'}
+          </option>
+          {unselectedOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value="__custom__">✏️ Tự nhập tên nhân vật...</option>
+        </select>
+      ) : (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input
+            className="text-input"
+            style={{ flex: 1 }}
+            autoFocus
+            disabled={disabled}
+            value={customDraft}
+            onChange={(e) => setCustomDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (customDraft.trim()) {
+                  handleAddName(customDraft);
+                  setCustomDraft('');
+                  setCustomOpen(false);
+                }
+              } else if (e.key === 'Escape') {
+                setCustomOpen(false);
+              }
+            }}
+            placeholder="Nhập tên nhân vật rồi bấm Thêm..."
+          />
+          <button
+            type="button"
+            className="icon-btn bordered"
+            style={{ height: 38, padding: '0 12px' }}
+            disabled={disabled || !customDraft.trim()}
+            onClick={() => {
+              handleAddName(customDraft);
+              setCustomDraft('');
+              setCustomOpen(false);
+            }}
+          >
+            Thêm
+          </button>
+          <button
+            type="button"
+            className="icon-btn bordered"
+            style={{ height: 38, padding: '0 10px' }}
+            onClick={() => setCustomOpen(false)}
+          >
+            Hủy
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+function getChapterScenes(chOutline: ChapterOutline): OutlineScene[] {
+  if (Array.isArray(chOutline.scenes) && chOutline.scenes.length > 0) {
+    return chOutline.scenes;
+  }
+  const legacy = (chOutline.roughEvents || '').trim();
+  if (!legacy) return [];
+  const lines = legacy
+    .split(/\n+/)
+    .map((l) => l.replace(/^\s*(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
+    .filter(Boolean);
+  return lines.map((line, idx) => ({
+    id: `legacy-${idx}`,
+    title: `Cảnh ${idx + 1}`,
+    setting: '',
+    characters: [],
+    povCharacter: '',
+    settingAndCast: '',
+    eventAndPurpose: line,
+    microResult: '',
+    transition: '',
+    summary: line,
+  }));
+}
+
+function scenesToRoughEventsText(scenes: OutlineScene[]): string {
+  return scenes
+    .map((sc, idx) => {
+      const head = sc.title.trim() || `Cảnh ${idx + 1}`;
+      const body = (sc.eventAndPurpose || sc.summary || '').trim();
+      return body ? `- ${head}: ${body}` : `- ${head}`;
+    })
+    .join('\n');
+}
+
+function isDefaultChapterTitle(title: string, chapterNumber: number): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  return trimmed === `Chương ${chapterNumber}` || trimmed === `Chương ${chapterNumber}: Khởi đầu`;
 }
 
 export const OutlineView: React.FC<OutlineViewProps> = ({
@@ -126,6 +505,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   onUpdateChapterOutline,
   onRenameChapter,
   onCreateChapter,
+  onReconcileCastSave,
+  onRefreshGraph,
+  graphRefreshError = false,
   onOpenChapterDraft,
   onOpenChapterManuscript,
   onOpenAuth,
@@ -134,23 +516,91 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   onRetrySaveOutline,
   locked = false,
 }) => {
-  const [showMasterOutline, setShowMasterOutline] = useState(true);
+  // Collapsible section toggles
+  const [showSection1, setShowSection1] = useState(true);
+  const [showSection2, setShowSection2] = useState(true);
+  const [showSection4, setShowSection4] = useState(false);
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [collapsedDraftNodes, setCollapsedDraftNodes] = useState<Record<string, boolean>>({});
+
+  // AI prompts & loading states
   const [storyAiPrompt, setStoryAiPrompt] = useState('');
   const [generatingStoryOutline, setGeneratingStoryOutline] = useState(false);
+
+  const [castAiPrompt, setCastAiPrompt] = useState('');
+  const [generatingCast, setGeneratingCast] = useState(false);
+  const [savingCast, setSavingCast] = useState(false);
+
+  // Manual draft link creation inputs (Section 2 staging)
+  const [newDraftLinkSource, setNewDraftLinkSource] = useState('');
+  const [newDraftLinkTarget, setNewDraftLinkTarget] = useState('');
+  const [newDraftLinkLabel, setNewDraftLinkLabel] = useState('');
+  const [newDraftLinkTone, setNewDraftLinkTone] = useState('loyalty');
+
   const [chapterAiPrompts, setChapterAiPrompts] = useState<Record<string, string>>({});
   const [generatingChapterId, setGeneratingChapterId] = useState<string | null>(null);
 
-  const activeProjectIdRef = useRef<string | null>(project?.id || null);
-  activeProjectIdRef.current = project?.id || null;
-  const chaptersRef = useRef(chapters);
+  const activeProjectIdRef = useRef<string | null>(project?.id ?? null);
+  activeProjectIdRef.current = project?.id ?? null;
+  const chaptersRef = useRef<StoryChapter[]>(chapters);
   chaptersRef.current = chapters;
+  const nodesRef = useRef<StoryNode[]>(nodes);
+  nodesRef.current = nodes;
+  const draftNodesRef = useRef<OutlineDraftNode[]>(
+    Array.isArray(outline.draftNodes) ? outline.draftNodes : []
+  );
+  draftNodesRef.current = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+  const draftLinksRef = useRef<OutlineDraftLink[]>(
+    Array.isArray(outline.draftLinks) ? outline.draftLinks : []
+  );
+  draftLinksRef.current = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+  const castClearGenRef = useRef(0);
+  const sceneEditRevRef = useRef<Record<string, number>>({});
+  const summaryEditRevRef = useRef<Record<string, number>>({});
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Reset link builder inputs and invalidate in-flight cast clear gen when switching projects
+  useEffect(() => {
+    setNewDraftLinkSource('');
+    setNewDraftLinkTarget('');
+    setNewDraftLinkLabel('');
+    castClearGenRef.current += 1;
+  }, [project?.id]);
+
+  // All available character names from saved World nodes + Section 2 draft nodes (deduplicated)
+  const availableCharacterNames = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addIfValid = (raw?: string) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(trimmed);
+    };
+    nodes.forEach((n) => {
+      if (n.type === 'character') addIfValid(n.name);
+    });
+    const staged = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+    staged.forEach((dn) => {
+      if (dn.type === 'character') addIfValid(dn.name);
+    });
+    return list;
+  }, [nodes, outline.draftNodes]);
 
   if (!project) {
     return (
       <div className="editor-scroll-area">
         <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)' }}>
-          Chưa có dự án nào được chọn.
+          Chưa có dự án nào được chọn để lập dàn ý.
         </div>
       </div>
     );
@@ -160,33 +610,79 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
   };
 
-  const getChapterScenes = (chOutline: ChapterOutline): OutlineScene[] => {
-    if (Array.isArray(chOutline.scenes) && chOutline.scenes.length > 0) {
-      return chOutline.scenes;
-    }
-    return [];
+  const updateChapterScenes = (chapterId: string, nextScenes: OutlineScene[]) => {
+    sceneEditRevRef.current[chapterId] = (sceneEditRevRef.current[chapterId] || 0) + 1;
+    onUpdateChapterOutline(chapterId, {
+      scenes: nextScenes,
+      roughEvents: scenesToRoughEventsText(nextScenes),
+    });
   };
 
   const handleAddScene = (chapterId: string, chOutline: ChapterOutline) => {
     const current = getChapterScenes(chOutline);
-    const nextScene: OutlineScene = {
+    const nextNum = current.length + 1;
+    const newScene: OutlineScene = {
       id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: `Cảnh ${current.length + 1}`,
+      title: `Cảnh ${nextNum}`,
+      setting: '',
+      characters: [],
+      povCharacter: '',
+      settingAndCast: '',
+      eventAndPurpose: '',
+      microResult: '',
+      transition: '',
       summary: '',
     };
-    onUpdateChapterOutline(chapterId, { scenes: [...current, nextScene] });
+    updateChapterScenes(chapterId, [...current, newScene]);
   };
 
   const handleUpdateScene = (
     chapterId: string,
     chOutline: ChapterOutline,
     sceneId: string,
-    patch: Partial<Pick<OutlineScene, 'title' | 'summary'>>
+    patch: Partial<
+      Pick<
+        OutlineScene,
+        | 'title'
+        | 'setting'
+        | 'characters'
+        | 'povCharacter'
+        | 'settingAndCast'
+        | 'eventAndPurpose'
+        | 'microResult'
+        | 'transition'
+      >
+    >
   ) => {
     const current = getChapterScenes(chOutline);
-    onUpdateChapterOutline(chapterId, {
-      scenes: current.map((s) => (s.id === sceneId ? { ...s, ...patch } : s)),
+    const next = current.map((sc) => {
+      if (sc.id !== sceneId) return sc;
+      const merged: OutlineScene = {
+        ...sc,
+        ...patch,
+        ...(patch.eventAndPurpose !== undefined ? { summary: patch.eventAndPurpose } : {}),
+      };
+      if (
+        patch.setting !== undefined ||
+        patch.characters !== undefined ||
+        patch.povCharacter !== undefined
+      ) {
+        const nextSetting = merged.setting ?? '';
+        const nextChars = Array.isArray(merged.characters) ? merged.characters : [];
+        const nextPov = merged.povCharacter ?? '';
+        merged.settingAndCast = composeSettingAndCast(nextSetting, nextChars, nextPov);
+      }
+      return merged;
     });
+    updateChapterScenes(chapterId, next);
+  };
+
+  const handleDeleteScene = (chapterId: string, chOutline: ChapterOutline, sceneId: string) => {
+    const current = getChapterScenes(chOutline);
+    updateChapterScenes(
+      chapterId,
+      current.filter((sc) => sc.id !== sceneId)
+    );
   };
 
   const handleMoveScene = (
@@ -195,24 +691,230 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     index: number,
     direction: -1 | 1
   ) => {
-    const current = [...getChapterScenes(chOutline)];
+    const current = getChapterScenes(chOutline);
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= current.length) return;
-    [current[index], current[targetIdx]] = [current[targetIdx], current[index]];
-    onUpdateChapterOutline(chapterId, { scenes: current });
+    const next = [...current];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    updateChapterScenes(chapterId, next);
   };
 
-  const handleDeleteScene = (
-    chapterId: string,
-    chOutline: ChapterOutline,
-    sceneId: string
-  ) => {
-    const current = getChapterScenes(chOutline);
-    onUpdateChapterOutline(chapterId, {
-      scenes: current.filter((s) => s.id !== sceneId),
+  const draftNodes = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+  const draftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+
+  const handleAddDraftNode = (type: OutlineDraftNode['type']) => {
+    const meta = DRAFT_NODE_TYPE_META[type];
+    const nextNode: OutlineDraftNode = {
+      id: `dn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      name: '',
+      role: meta.defaultRole,
+      status: type === 'character' ? 'Còn sống' : type === 'faction' ? 'Đang hoạt động' : '',
+      desc: '',
+      goals: '',
+      speechStyle: '',
+      gender: '',
+      dob: '',
+      age: '',
+      birthplace: '',
+      weapon: '',
+      personality: '',
+      alignment: type === 'faction' ? 'TRUNG LẬP' : '',
+      leader: '',
+      headquarters: '',
+      seniorMembers: '',
+      members: '',
+      subFactions: '',
+      motto: '',
+      region: '',
+      ruler: '',
+      climate: '',
+      terrain: '',
+      dangerLevel: '',
+      rarity: '',
+      holderOrLocation: '',
+      origin: '',
+      element: '',
+    };
+    onUpdateProjectOutline({ draftNodes: [...draftNodes, nextNode] });
+  };
+
+  const handleUpdateDraftNode = (id: string, patch: Partial<OutlineDraftNode>) => {
+    const prevNode = draftNodes.find((n) => n.id === id);
+    const nextNodes = draftNodes.map((n) => (n.id === id ? { ...n, ...patch } : n));
+    if (patch.name !== undefined && prevNode && patch.name !== prevNode.name) {
+      const oldTrimmed = prevNode.name.trim();
+      const oldLower = oldTrimmed.toLowerCase();
+      const newName = patch.name.trim() || patch.name;
+      const oldNameCount =
+        oldTrimmed
+          ? draftNodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length +
+            nodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length
+          : 0;
+      const nextLinks = draftLinks.map((l) => {
+        let updated = l;
+        if (l.sourceDraftId === id) {
+          updated = { ...updated, sourceName: newName };
+        } else if (
+          !l.sourceDraftId &&
+          !l.sourceNodeId &&
+          oldNameCount === 1 &&
+          l.sourceName.trim().toLowerCase() === oldLower
+        ) {
+          updated = { ...updated, sourceDraftId: id, sourceName: newName };
+        }
+        if (l.targetDraftId === id) {
+          updated = { ...updated, targetName: newName };
+        } else if (
+          !l.targetDraftId &&
+          !l.targetNodeId &&
+          oldNameCount === 1 &&
+          l.targetName.trim().toLowerCase() === oldLower
+        ) {
+          updated = { ...updated, targetDraftId: id, targetName: newName };
+        }
+        return updated;
+      });
+      onUpdateProjectOutline({ draftNodes: nextNodes, draftLinks: nextLinks });
+      return;
+    }
+    onUpdateProjectOutline({ draftNodes: nextNodes });
+  };
+
+  const handleDeleteDraftNode = (id: string) => {
+    const removed = draftNodes.find((n) => n.id === id);
+    const removedNameLower = removed?.name.trim().toLowerCase();
+    const sameNameCount = removedNameLower
+      ? draftNodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length +
+        nodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length
+      : 0;
+    onUpdateProjectOutline({
+      draftNodes: draftNodes.filter((n) => n.id !== id),
+      draftLinks: draftLinks.filter((l) => {
+        if (l.sourceDraftId === id || l.targetDraftId === id) return false;
+        if (
+          removedNameLower &&
+          sameNameCount === 1 &&
+          !l.sourceDraftId &&
+          !l.sourceNodeId &&
+          l.sourceName.trim().toLowerCase() === removedNameLower
+        ) {
+          return false;
+        }
+        if (
+          removedNameLower &&
+          sameNameCount === 1 &&
+          !l.targetDraftId &&
+          !l.targetNodeId &&
+          l.targetName.trim().toLowerCase() === removedNameLower
+        ) {
+          return false;
+        }
+        return true;
+      }),
     });
   };
 
+  const handleAddDraftLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    const rawSrc = newDraftLinkSource.trim();
+    const rawTgt = newDraftLinkTarget.trim();
+    const lbl = newDraftLinkLabel.trim();
+    if (!rawSrc || !rawTgt || rawSrc === rawTgt) {
+      onNotify('Hãy chọn 2 thực thể nguồn và đích khác nhau.');
+      return;
+    }
+    if (!lbl) {
+      onNotify('Vui lòng nhập nhãn mối quan hệ.');
+      return;
+    }
+    const resolveEndpoint = (token: string) => {
+      if (token.startsWith('draft:')) {
+        const draftId = token.slice(6);
+        const found = draftNodes.find((n) => n.id === draftId);
+        return found ? { name: found.name.trim(), draftId } : null;
+      }
+      if (token.startsWith('node:')) {
+        const nodeId = token.slice(5);
+        const found = nodes.find((n) => n.id === nodeId);
+        return found ? { name: found.name.trim(), nodeId } : null;
+      }
+      return { name: token };
+    };
+    const src = resolveEndpoint(rawSrc);
+    const tgt = resolveEndpoint(rawTgt);
+    if (!src || !tgt || !src.name || !tgt.name) {
+      onNotify('Thực thể nguồn hoặc đích không còn tồn tại.');
+      return;
+    }
+    const nextLink: OutlineDraftLink = {
+      id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sourceName: src.name,
+      targetName: tgt.name,
+      ...(src.nodeId ? { sourceNodeId: src.nodeId } : {}),
+      ...(src.draftId ? { sourceDraftId: src.draftId } : {}),
+      ...(tgt.nodeId ? { targetNodeId: tgt.nodeId } : {}),
+      ...(tgt.draftId ? { targetDraftId: tgt.draftId } : {}),
+      label: lbl,
+      tone: newDraftLinkTone,
+      type: 'solid',
+    };
+    onUpdateProjectOutline({ draftLinks: [...draftLinks, nextLink] });
+    setNewDraftLinkLabel('');
+  };
+
+  const handleDeleteDraftLink = (id: string) => {
+    onUpdateProjectOutline({ draftLinks: draftLinks.filter((l) => l.id !== id) });
+  };
+
+  const buildMasterOutlineText = () => {
+    const lines: string[] = [];
+    if (outline.premise.trim()) lines.push(`- Ý tưởng & Tiền đề (Premise): ${outline.premise.trim()}`);
+    if (outline.worldSetting.trim())
+      lines.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${outline.worldSetting.trim()}`);
+    if (outline.writingStyle.trim())
+      lines.push(`- Giọng văn & Ngôi kể (Voice & POV): ${outline.writingStyle.trim()}`);
+    if (outline.storyLogic.trim())
+      lines.push(`- Luật lệ thế giới & Thuật ngữ: ${outline.storyLogic.trim()}`);
+    if (draftNodes.length > 0) {
+      const nodeLines = draftNodes
+        .filter((n) => n.name.trim())
+        .map((n) => {
+          const parts = [
+            n.role,
+            n.subType ? `Phân loại: ${n.subType}` : '',
+            n.personality ? `Tính cách: ${n.personality}` : '',
+            n.speechStyle ? `Cách ăn nói: ${n.speechStyle}` : '',
+            n.goals ? `Mục tiêu: ${n.goals}` : '',
+            n.desc,
+          ].filter(Boolean);
+          return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label}): ${parts.join(' | ')}`;
+        })
+        .join('\n');
+      if (nodeLines) lines.push(`- Các node trọng tâm (nháp):\n${nodeLines}`);
+    }
+    if (draftLinks.length > 0) {
+      const linkLines = draftLinks
+        .filter((l) => l.sourceName.trim() && l.targetName.trim())
+        .map((l) => `  · ${l.sourceName} —[${l.label}]→ ${l.targetName}`)
+        .join('\n');
+      if (linkLines) lines.push(`- Mối quan hệ trọng tâm (nháp):\n${linkLines}`);
+    }
+    if (outline.characterProfiles.trim())
+      lines.push(`- Hồ sơ nhân vật & Vai trò: ${outline.characterProfiles.trim()}`);
+    if (outline.characterGoals.trim())
+      lines.push(`- Mục tiêu động nhân vật: ${outline.characterGoals.trim()}`);
+    if (outline.relationshipsAndFactions.trim())
+      lines.push(`- Sơ đồ mối quan hệ & Phe phái: ${outline.relationshipsAndFactions.trim()}`);
+    if (outline.realWorldRefs.trim())
+      lines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
+    if (outline.inspirationRefs.trim())
+      lines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+    return lines.join('\n');
+  };
+
+  // AI 1: Generate/refine Story Core + World Rules + References ONLY (Sections 1 & 4)
   const handleGenerateStoryOutline = async () => {
     if (!user) {
       onOpenAuth();
@@ -220,38 +922,118 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
     if (generatingStoryOutline || locked) return;
     const originProjectId = project.id;
+    const coreLines: string[] = [];
+    if (outline.premise.trim()) coreLines.push(`- Ý tưởng & Tiền đề: ${outline.premise.trim()}`);
+    if (outline.worldSetting.trim()) coreLines.push(`- Bối cảnh & Phương hướng: ${outline.worldSetting.trim()}`);
+    if (outline.writingStyle.trim()) coreLines.push(`- Giọng văn & Ngôi kể: ${outline.writingStyle.trim()}`);
+    if (outline.storyLogic.trim()) coreLines.push(`- Luật lệ thế giới & Thuật ngữ: ${outline.storyLogic.trim()}`);
+    if (outline.realWorldRefs.trim()) coreLines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
+    if (outline.inspirationRefs.trim()) coreLines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+    const existingText = coreLines.join('\n');
+
+    const prompt =
+      `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
+      `${storyAiPrompt.trim() ? `Ý tưởng / yêu cầu của tác giả: ${storyAiPrompt.trim()}\n` : ''}` +
+      `${existingText ? `\n[KHUNG CỐT LÕI HIỆN CÓ — hãy giữ ý tốt và phát triển hoàn thiện hơn]\n${existingText}\n` : ''}` +
+      `\nHãy xây dựng đúng 6 mục của Phần 1 (Khung cốt lõi & Luật lệ thế giới) và Phần 4 (Tài liệu tham khảo) theo đúng cấu trúc JSON quy định. Không tạo nhân vật hay dàn ý chương.`;
+
+    if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+      onNotify(
+        `Nội dung gửi AI (${prompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự. Hãy rút gọn bớt trước khi gửi.`
+      );
+      return;
+    }
+
     setGeneratingStoryOutline(true);
     try {
-      const existingSummary = [
-        outline.worldSetting && `Bối cảnh hiện có: ${outline.worldSetting}`,
-        outline.writingStyle && `Văn phong hiện có: ${outline.writingStyle}`,
-        outline.storyFramework && `Khung cốt truyện hiện có: ${outline.storyFramework}`,
-        outline.storyLogic && `Logic hiện có: ${outline.storyLogic}`,
-        outline.characterOverview && `Nhân vật hiện có: ${outline.characterOverview}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const res = await webApi.chatWithAI({
+        mode: 'web_outline_story',
+        messages: [{ role: 'user', content: prompt }],
+        projectContext: {
+          projectId: project.isLocalOnly ? undefined : project.id,
+          projectTitle: project.title,
+          nodes: nodes.slice(0, 50),
+        },
+      });
+      if (activeProjectIdRef.current !== originProjectId) return;
 
-      const MAX_OUTLINE_PROMPT_CHARS = 20000;
-      const prompt = [
-        `Dự án truyện: "${project.title}"`,
-        existingSummary ? `\nThông tin dàn ý đã có:\n${existingSummary}` : '',
-        storyAiPrompt.trim()
-          ? `\nÝ tưởng / Yêu cầu của tác giả: ${storyAiPrompt.trim()}`
-          : '\nHãy dựa trên tên truyện và hồ sơ thế giới hiện có để xây dựng đầy đủ khung & logic tổng thể cho câu chuyện.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
-        onNotify(
-          `Nội dung dàn ý gửi AI (${prompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự. Hãy rút gọn bớt trước khi gửi.`
-        );
+      const parsed = parseJsonObjectFromAI(res.data?.message || '');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        onNotify('AI trả về định dạng chưa hợp lệ. Hãy thử bấm lại.');
         return;
       }
 
+      const pickStr = (key: string): string | null =>
+        typeof parsed[key] === 'string' && (parsed[key] as string).trim()
+          ? (parsed[key] as string).trim()
+          : null;
+
+      const patch: Partial<Omit<ProjectOutline, 'chapters'>> = {};
+      const nextPremise = pickStr('premise');
+      if (nextPremise) {
+        patch.premise = nextPremise;
+        patch.storyFramework = nextPremise;
+      }
+      const nextWorldSetting = pickStr('worldSetting');
+      if (nextWorldSetting) patch.worldSetting = nextWorldSetting;
+      const nextWritingStyle = pickStr('writingStyle');
+      if (nextWritingStyle) patch.writingStyle = nextWritingStyle;
+      const nextStoryLogic = pickStr('storyLogic');
+      if (nextStoryLogic) patch.storyLogic = nextStoryLogic;
+      const nextRealWorldRefs = pickStr('realWorldRefs');
+      if (nextRealWorldRefs) patch.realWorldRefs = nextRealWorldRefs;
+      const nextInspirationRefs = pickStr('inspirationRefs');
+      if (nextInspirationRefs) patch.inspirationRefs = nextInspirationRefs;
+
+      if (Object.keys(patch).length === 0) {
+        onNotify('AI chưa trả về trường nội dung hợp lệ nào cho khung truyện. Hãy thử lại.');
+        return;
+      }
+
+      onUpdateProjectOutline(patch);
+      setStoryAiPrompt('');
+      setShowSection1(true);
+      onNotify('AI đã lập xong Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo.');
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập khung truyện lúc này.');
+    } finally {
+      setGeneratingStoryOutline(false);
+    }
+  };
+
+  // AI 2: Generate structured core Nodes & Relationships into local staging (NOT saved to DB yet)
+  const handleGenerateWorldCast = async () => {
+    if (!user) {
+      onOpenAuth();
+      return;
+    }
+    if (generatingCast || locked) return;
+
+    const originProjectId = project.id;
+    const capturedClearGen = castClearGenRef.current;
+    const masterText = buildMasterOutlineText();
+    if (!masterText && !castAiPrompt.trim()) {
+      onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.');
+      return;
+    }
+
+    const prompt =
+      `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
+      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
+      `${castAiPrompt.trim() ? `\nYêu cầu bổ sung của tác giả: ${castAiPrompt.trim()}\n` : ''}` +
+      `\nHãy khởi tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức và Mối quan hệ giữa họ để làm bản nháp trước khi lưu vào database (không trùng tên với thực thể đã có).`;
+
+    if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+      onNotify(
+        `Nội dung gửi AI (${prompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
+      );
+      return;
+    }
+
+    setGeneratingCast(true);
+    try {
       const res = await webApi.chatWithAI({
-        mode: 'web_outline_story',
+        mode: 'web_outline_cast',
         messages: [{ role: 'user', content: prompt }],
         projectContext: {
           projectId: project.isLocalOnly ? undefined : project.id,
@@ -259,96 +1041,385 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           nodes: nodes.slice(0, 60),
         },
       });
-
-      if (activeProjectIdRef.current !== originProjectId) return;
-
-      const parsed = parseJsonFromAI<Record<string, unknown>>(res.data?.message || '');
-
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        onNotify('AI trả về định dạng chưa chuẩn JSON. Hãy thử bấm lại.');
+      if (
+        activeProjectIdRef.current !== originProjectId ||
+        castClearGenRef.current !== capturedClearGen
+      ) {
         return;
       }
 
-      const strVal = (v: unknown): string | undefined =>
-        typeof v === 'string' && v.trim() ? v.trim() : undefined;
+      const parsed = parseJsonObjectFromAI(res.data?.message || '');
+      if (!parsed) {
+        onNotify('AI trả về định dạng chưa hợp lệ. Vui lòng thử lại.');
+        return;
+      }
+
+      const currentNodes = nodesRef.current;
+      const currentDraftNodes = draftNodesRef.current;
+      const currentDraftLinks = draftLinksRef.current;
+      const existingNames = new Set([
+        ...currentNodes.map((n) => n.name.trim().toLowerCase()),
+        ...currentDraftNodes.map((n) => n.name.trim().toLowerCase()),
+      ]);
+      const now = Date.now();
+      const addedNodes: OutlineDraftNode[] = [];
+
+      const rawChars = Array.isArray(parsed.characters) ? parsed.characters : [];
+      rawChars.forEach((c, idx) => {
+        if (!c || typeof c !== 'object') return;
+        const obj = c as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        const rawWeapon = Array.isArray(obj.weapon)
+          ? obj.weapon.map((w) => String(w ?? '').trim()).filter(Boolean)
+          : typeof obj.weapon === 'string' && obj.weapon.trim()
+            ? obj.weapon
+                .split(',')
+                .map((w) => w.trim())
+                .filter(Boolean)
+            : [];
+        addedNodes.push({
+          id: `dn-ai-c-${now}-${idx}`,
+          type: 'character',
+          name,
+          role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'NHÂN VẬT PHỤ',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
+          gender: typeof obj.gender === 'string' ? obj.gender.trim() : '',
+          dob: typeof obj.dob === 'string' ? obj.dob.trim() : '',
+          age:
+            typeof obj.age === 'string'
+              ? obj.age.trim()
+              : typeof obj.age === 'number'
+                ? String(obj.age)
+                : '',
+          birthplace: typeof obj.birthplace === 'string' ? obj.birthplace.trim() : '',
+          weapon: rawWeapon.length > 0 ? JSON.stringify(rawWeapon) : '',
+          personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
+          speechStyle: typeof obj.speechStyle === 'string' ? obj.speechStyle.trim() : '',
+          goals: typeof obj.goals === 'string' ? obj.goals.trim() : '',
+          status: typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Còn sống',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+        });
+      });
+
+      const rawFactions = Array.isArray(parsed.factions) ? parsed.factions : [];
+      rawFactions.forEach((f, idx) => {
+        if (!f || typeof f !== 'object') return;
+        const obj = f as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        addedNodes.push({
+          id: `dn-ai-f-${now}-${idx}`,
+          type: 'faction',
+          name,
+          role:
+            typeof obj.alignment === 'string' && obj.alignment.trim()
+              ? obj.alignment.trim()
+              : typeof obj.subType === 'string' && obj.subType.trim()
+                ? obj.subType.trim()
+                : 'TRUNG LẬP',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
+          personality: typeof obj.motto === 'string' ? obj.motto.trim() : '',
+          goals: typeof obj.leader === 'string' && obj.leader.trim() ? `Thủ lĩnh: ${obj.leader.trim()}` : '',
+          alignment: typeof obj.alignment === 'string' && obj.alignment.trim() ? obj.alignment.trim() : 'TRUNG LẬP',
+          leader: typeof obj.leader === 'string' ? obj.leader.trim() : '',
+          headquarters: typeof obj.headquarters === 'string' ? obj.headquarters.trim() : '',
+          motto: typeof obj.motto === 'string' ? obj.motto.trim() : '',
+          status:
+            typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Đang hoạt động',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+        });
+      });
+
+      const mergedDraftNodes = [...currentDraftNodes, ...addedNodes];
+      const resolveAiEndpoint = (rawName: string) => {
+        const key = rawName.trim().toLowerCase();
+        if (!key) return {};
+        const draftMatches = mergedDraftNodes.filter((n) => n.name.trim().toLowerCase() === key);
+        const savedMatches = currentNodes.filter((n) => n.name.trim().toLowerCase() === key);
+        if (draftMatches.length + savedMatches.length === 1) {
+          if (draftMatches.length === 1) return { draftId: draftMatches[0].id };
+          return { nodeId: savedMatches[0].id };
+        }
+        return {};
+      };
+
+      const rawLinks = Array.isArray(parsed.links) ? parsed.links : [];
+      const addedLinks: OutlineDraftLink[] = rawLinks
+        .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
+        .map((l, idx) => {
+          const sourceName = typeof l.sourceName === 'string' ? l.sourceName.trim() : '';
+          const targetName = typeof l.targetName === 'string' ? l.targetName.trim() : '';
+          const srcRef = resolveAiEndpoint(sourceName);
+          const tgtRef = resolveAiEndpoint(targetName);
+          return {
+            id: `dl-ai-${now}-${idx}`,
+            sourceName,
+            targetName,
+            ...(srcRef.nodeId ? { sourceNodeId: srcRef.nodeId } : {}),
+            ...(srcRef.draftId ? { sourceDraftId: srcRef.draftId } : {}),
+            ...(tgtRef.nodeId ? { targetNodeId: tgtRef.nodeId } : {}),
+            ...(tgtRef.draftId ? { targetDraftId: tgtRef.draftId } : {}),
+            label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : 'Liên quan',
+            tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone.trim() : 'loyalty',
+            type: l.type === 'dashed' ? ('dashed' as const) : ('solid' as const),
+          };
+        })
+        .filter((l) => l.sourceName && l.targetName && l.sourceName !== l.targetName);
+
+      if (addedNodes.length === 0 && addedLinks.length === 0) {
+        onNotify('AI chưa tạo thêm được node mới nào (có thể các tên đã tồn tại).');
+        return;
+      }
 
       onUpdateProjectOutline({
-        ...(strVal(parsed.worldSetting) ? { worldSetting: strVal(parsed.worldSetting) } : {}),
-        ...(strVal(parsed.writingStyle) ? { writingStyle: strVal(parsed.writingStyle) } : {}),
-        ...(strVal(parsed.storyFramework) ? { storyFramework: strVal(parsed.storyFramework) } : {}),
-        ...(strVal(parsed.storyLogic) ? { storyLogic: strVal(parsed.storyLogic) } : {}),
-        ...(strVal(parsed.characterOverview)
-          ? { characterOverview: strVal(parsed.characterOverview) }
-          : {}),
+        draftNodes: mergedDraftNodes,
+        draftLinks: [...currentDraftLinks, ...addedLinks],
       });
-      setStoryAiPrompt('');
-      onNotify('AI đã lập xong khung & logic tổng thể câu chuyện.');
+      setCastAiPrompt('');
+      onNotify(
+        `AI đã tạo nháp ${addedNodes.length} node và ${addedLinks.length} quan hệ (chưa lưu DB). Bạn có thể sửa thoải mái rồi bấm "Lưu vào Database".`
+      );
     } catch (err: unknown) {
-      if (activeProjectIdRef.current !== originProjectId) return;
-      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập dàn ý tổng thể.');
+      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo node trọng tâm.');
     } finally {
-      setGeneratingStoryOutline(false);
+      setGeneratingCast(false);
     }
   };
 
+  // Persist all staged Draft Nodes & Links into Neo4j Database when user clicks "Lưu vào Database"
+  const handleCommitDraftCastToDB = async () => {
+    if (!user || !project || project.isLocalOnly) {
+      onOpenAuth();
+      return;
+    }
+    if (savingCast || generatingCast || locked) return;
+
+    const snapshotDraftNodes = [...draftNodesRef.current];
+    const snapshotDraftLinks = [...draftLinksRef.current];
+    const snapshotSavedNodes = [...nodesRef.current];
+
+    const validNodes = snapshotDraftNodes.filter((n) => n.name.trim());
+    const validLinks = snapshotDraftLinks.filter(
+      (l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim()
+    );
+    if (validNodes.length === 0 && validLinks.length === 0) {
+      onNotify('Chưa có node hoặc quan hệ nháp hợp lệ nào để lưu.');
+      return;
+    }
+
+    const originProjectId = project.id;
+    setSavingCast(true);
+    try {
+      const savedNodeIds = new Set<string>();
+      const nameToIds = new Map<string, string[]>();
+      const registerSavedNode = (name: string, id: string) => {
+        savedNodeIds.add(id);
+        const key = name.trim().toLowerCase();
+        if (!key) return;
+        const list = nameToIds.get(key) || [];
+        if (!list.includes(id)) list.push(id);
+        nameToIds.set(key, list);
+      };
+      snapshotSavedNodes.forEach((n) => registerSavedNode(n.name, n.id));
+
+      const draftIdToSavedId = new Map<string, string>();
+      const acceptedNodeIds: string[] = [];
+      const acceptedNodeSnapshots: Record<string, string> = {};
+      let conflictNodeCount = 0;
+      let failedNodeCount = 0;
+
+      // Create dependency entities (locations, items) before characters/factions that reference them
+      // so relationship fields link to the full staged entity rather than auto-creating empty stubs
+      const creationOrder: Record<OutlineDraftNode['type'], number> = {
+        location: 0,
+        item: 1,
+        character: 2,
+        faction: 3,
+      };
+      const orderedDraftNodes = [...snapshotDraftNodes].sort(
+        (a, b) => creationOrder[a.type] - creationOrder[b.type]
+      );
+
+      for (const dn of orderedDraftNodes) {
+        const trimmedName = dn.name.trim();
+        if (!trimmedName) {
+          failedNodeCount += 1;
+          continue;
+        }
+        const key = trimmedName.toLowerCase();
+        if (!dn.savedNodeId && nameToIds.has(key)) {
+          // Do not discard conflicting staged nodes or silently attach links to an existing node
+          conflictNodeCount += 1;
+          continue;
+        }
+        try {
+          const payload = formValuesToNodePayload(draftNodeToFormValues(dn));
+          const res = dn.savedNodeId
+            ? await webApi.updateNode(dn.savedNodeId, payload)
+            : await webApi.createNode(originProjectId, payload);
+          const resolvedId = res.data?.id || dn.savedNodeId;
+          if (resolvedId) {
+            draftIdToSavedId.set(dn.id, resolvedId);
+            registerSavedNode(trimmedName, resolvedId);
+            acceptedNodeIds.push(dn.id);
+            acceptedNodeSnapshots[dn.id] = serializeDraftNodeCanonical(dn);
+          } else {
+            failedNodeCount += 1;
+          }
+        } catch {
+          failedNodeCount += 1;
+        }
+      }
+
+      const resolveLinkEndpoint = (
+        nodeId?: string,
+        draftId?: string,
+        fallbackName?: string
+      ): string | null => {
+        if (nodeId) {
+          return savedNodeIds.has(nodeId) ? nodeId : null;
+        }
+        if (draftId) {
+          return draftIdToSavedId.get(draftId) || null;
+        }
+        const key = (fallbackName || '').trim().toLowerCase();
+        if (!key) return null;
+        const matches = nameToIds.get(key) || [];
+        return matches.length === 1 ? matches[0] : null;
+      };
+
+      const acceptedLinkIds: string[] = [];
+      let failedLinkCount = 0;
+
+      for (const dl of snapshotDraftLinks) {
+        const srcId = resolveLinkEndpoint(dl.sourceNodeId, dl.sourceDraftId, dl.sourceName);
+        const tgtId = resolveLinkEndpoint(dl.targetNodeId, dl.targetDraftId, dl.targetName);
+        if (!srcId || !tgtId || srcId === tgtId || !dl.label.trim()) {
+          failedLinkCount += 1;
+          continue;
+        }
+        try {
+          await webApi.createLink({
+            id: dl.id,
+            source: srcId,
+            target: tgtId,
+            label: dl.label.trim(),
+            tone: dl.tone || 'loyalty',
+            type: dl.type || 'solid',
+            category: 'RELATED',
+          });
+          acceptedLinkIds.push(dl.id);
+        } catch {
+          failedLinkCount += 1;
+        }
+      }
+
+      // Always reconcile accepted saves against the originating project (handled safely in App)
+      onReconcileCastSave(
+        originProjectId,
+        acceptedNodeIds,
+        acceptedLinkIds,
+        Object.fromEntries(draftIdToSavedId),
+        acceptedNodeSnapshots
+      );
+
+      const savedNodeCount = acceptedNodeIds.length;
+      const savedLinkCount = acceptedLinkIds.length;
+      const refreshed =
+        savedNodeCount > 0 || savedLinkCount > 0
+          ? await onRefreshGraph(originProjectId)
+          : true;
+
+      const parts: string[] = [];
+      if (savedNodeCount > 0 || savedLinkCount > 0) {
+        parts.push(`Đã lưu ${savedNodeCount} node và ${savedLinkCount} quan hệ vào Database.`);
+      }
+      if (conflictNodeCount > 0) {
+        parts.push(
+          `Giữ lại ${conflictNodeCount} node nháp bị trùng tên với thực thể đã có (hãy đổi tên hoặc xóa bản nháp trùng).`
+        );
+      }
+      if (failedNodeCount + failedLinkCount > 0) {
+        parts.push(`Còn ${failedNodeCount + failedLinkCount} mục chưa lưu được, vẫn giữ trong nháp.`);
+      }
+      if (!refreshed) {
+        parts.push('Không thể làm mới đồ thị ngay lúc này — bạn có thể bấm "Tải lại đồ thị".');
+      }
+      onNotify(parts.join(' ') || 'Chưa có mục nào được lưu.');
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Không thể lưu các node nháp vào Database.');
+    } finally {
+      setSavingCast(false);
+    }
+  };
+
+  // AI 3: Generate Chapter Axis + Input→Output Scenes + Chapter Summary
   const handleGenerateChapterOutline = async (ch: StoryChapter) => {
     if (!user) {
       onOpenAuth();
       return;
     }
     if (generatingChapterId || locked) return;
+
     const originProjectId = project.id;
-    const initialTitle = (ch.title || '').trim();
+    const capturedTitle = ch.title;
+    const capturedSceneRev = sceneEditRevRef.current[ch.id] || 0;
+    const capturedSummaryRev = summaryEditRevRef.current[ch.id] || 0;
+    const userNote = (chapterAiPrompts[ch.id] || '').trim();
+    const masterText = buildMasterOutlineText();
+
+    const buildChapterPrompt = (summariesBlock: string) =>
+      `Dự án: "${project.title}"\n` +
+      `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
+      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
+      `${summariesBlock ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${summariesBlock}\n` : ''}` +
+      `${userNote ? `\nYêu cầu cụ thể của tác giả cho chương này: ${userNote}\n` : ''}` +
+      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+
+    const basePrompt = buildChapterPrompt('');
+    if (basePrompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+      onNotify(
+        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
+      );
+      return;
+    }
+
+    // Reserve budget for required instructions & current chapter, then fit prior summaries into remaining space
+    const summaryHeaderOverhead = '\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n\n'.length;
+    let remainingSummaryBudget = MAX_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead;
+    const prevSummaryLines = chapters
+      .filter((c) => c.chapterNumber < ch.chapterNumber)
+      .sort((a, b) => a.chapterNumber - b.chapterNumber)
+      .map((c) => {
+        const co = outline.chapters[c.id];
+        const sum = co?.chapterSummary?.trim() || c.desc?.trim();
+        return sum ? `- Chương ${c.chapterNumber} (${c.title}): ${sum}` : null;
+      })
+      .filter((line): line is string => Boolean(line));
+
+    const fittedSummaries: string[] = [];
+    for (let i = prevSummaryLines.length - 1; i >= 0; i -= 1) {
+      if (remainingSummaryBudget <= 0) break;
+      const line = prevSummaryLines[i];
+      const cost = line.length + (fittedSummaries.length > 0 ? 1 : 0);
+      if (cost <= remainingSummaryBudget) {
+        fittedSummaries.unshift(line);
+        remainingSummaryBudget -= cost;
+      } else if (remainingSummaryBudget > 40) {
+        const sep = fittedSummaries.length > 0 ? 1 : 0;
+        fittedSummaries.unshift(`${line.slice(0, remainingSummaryBudget - sep - 3).trimEnd()}...`);
+        remainingSummaryBudget = 0;
+      } else {
+        break;
+      }
+    }
+    const prompt = buildChapterPrompt(fittedSummaries.join('\n'));
+
     setGeneratingChapterId(ch.id);
     try {
-      const chOutline: ChapterOutline = {
-        ...EMPTY_CHAPTER_OUTLINE,
-        ...(outline.chapters[ch.id] || {}),
-      };
-      const prevChaptersSummary = chapters
-        .filter((c) => c.chapterNumber < ch.chapterNumber)
-        .slice(-3)
-        .map((c) => {
-          const prevOut = outline.chapters[c.id];
-          const prevScenes = (prevOut?.scenes || [])
-            .map((s) => s.title)
-            .filter(Boolean)
-            .join(' → ');
-          return `- ${c.title || `Chương ${c.chapterNumber}`}${prevScenes ? `: ${prevScenes}` : ''}`;
-        })
-        .join('\n');
-
-      const masterBlock = [
-        outline.worldSetting && `Bối cảnh thế giới: ${outline.worldSetting}`,
-        outline.writingStyle && `Văn phong chủ đạo: ${outline.writingStyle}`,
-        outline.storyFramework && `Khung cốt truyện: ${outline.storyFramework}`,
-        outline.storyLogic && `Logic & quy tắc: ${outline.storyLogic}`,
-        outline.characterOverview && `Nhân vật chính: ${outline.characterOverview}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const MAX_OUTLINE_PROMPT_CHARS = 20000;
-      const customNote = (chapterAiPrompts[ch.id] || '').trim();
-      const prompt = [
-        `Hãy lập khung dàn ý và chia từng cảnh cho ${ch.title || `Chương ${ch.chapterNumber}`} (Chương số ${ch.chapterNumber}).`,
-        masterBlock ? `\n[Dàn ý tổng thể]\n${masterBlock}` : '',
-        prevChaptersSummary ? `\n[Các chương trước]\n${prevChaptersSummary}` : '',
-        chOutline.setting ? `\nBối cảnh chương tác giả đã ghi: ${chOutline.setting}` : '',
-        customNote
-          ? `\nÝ tưởng / Yêu cầu riêng cho chương này: ${customNote}`
-          : '\nHãy đề xuất bối cảnh, văn phong, nhân vật, móc nối logic và chia thành 3–5 cảnh cụ thể.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
-        onNotify(
-          `Nội dung dàn ý chương gửi AI (${prompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự. Hãy rút gọn bớt trước khi gửi.`
-        );
-        return;
-      }
-
       const res = await webApi.chatWithAI({
         mode: 'web_outline_chapter',
         messages: [{ role: 'user', content: prompt }],
@@ -360,66 +1431,138 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           nodes: nodes.slice(0, 60),
         },
       });
+      if (!isMountedRef.current || activeProjectIdRef.current !== originProjectId) return;
 
-      if (activeProjectIdRef.current !== originProjectId) return;
-
-      const parsed = parseJsonFromAI<Record<string, unknown>>(res.data?.message || '');
-
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        onNotify('AI trả về định dạng chưa chuẩn JSON. Hãy thử bấm lại.');
+      const parsed = parseJsonObjectFromAI(res.data?.message || '');
+      if (!parsed) {
+        onNotify('AI trả về định dạng chưa hợp lệ. Hãy thử bấm lại.');
         return;
       }
 
-      const strVal = (v: unknown): string | undefined =>
-        typeof v === 'string' && v.trim() ? v.trim() : undefined;
+      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+      const mappedScenes: OutlineScene[] = rawScenes
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .map((s, idx) => {
+          const eventAndPurpose =
+            typeof s.eventAndPurpose === 'string'
+              ? s.eventAndPurpose.trim()
+              : typeof s.summary === 'string'
+                ? s.summary.trim()
+                : '';
+          const legacySettingAndCast =
+            typeof s.settingAndCast === 'string' ? s.settingAndCast.trim() : '';
+          const setting =
+            typeof s.setting === 'string' && s.setting.trim()
+              ? s.setting.trim()
+              : legacySettingAndCast;
+          const rawChars = Array.isArray(s.characters)
+            ? s.characters.map((c) => String(c ?? '').trim()).filter(Boolean)
+            : typeof s.characters === 'string' && s.characters.trim()
+              ? s.characters
+                  .split(',')
+                  .map((c) => c.trim())
+                  .filter(Boolean)
+              : [];
+          const rawPov = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
+          const matchedCastPov = rawPov
+            ? rawChars.find((c) => c.toLowerCase() === rawPov.toLowerCase())
+            : undefined;
+          const povCharacter = matchedCastPov ?? rawPov;
+          const dedupChars = [...rawChars];
+          if (povCharacter && !matchedCastPov) {
+            dedupChars.unshift(povCharacter);
+          }
+          return {
+            id: `sc-${Date.now()}-${idx}`,
+            title: typeof s.title === 'string' && s.title.trim() ? s.title.trim() : `Cảnh ${idx + 1}`,
+            setting,
+            characters: dedupChars,
+            povCharacter,
+            settingAndCast:
+              composeSettingAndCast(setting, dedupChars, povCharacter) || legacySettingAndCast,
+            eventAndPurpose,
+            microResult: typeof s.microResult === 'string' ? s.microResult.trim() : '',
+            transition: typeof s.transition === 'string' ? s.transition.trim() : '',
+            summary: eventAndPurpose,
+          };
+        })
+        .filter((s) => Boolean(s.eventAndPurpose || s.setting || s.settingAndCast || s.microResult));
 
-      const parsedScenes: OutlineScene[] = Array.isArray(parsed.scenes)
-        ? parsed.scenes
-            .filter(
-              (s): s is Record<string, unknown> =>
-                Boolean(s && typeof s === 'object' && !Array.isArray(s)) &&
-                ((typeof (s as Record<string, unknown>).title === 'string' &&
-                  ((s as Record<string, unknown>).title as string).trim().length > 0) ||
-                  (typeof (s as Record<string, unknown>).summary === 'string' &&
-                    ((s as Record<string, unknown>).summary as string).trim().length > 0))
-            )
-            .map((s, idx) => ({
-              id: `sc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-              title: (typeof s.title === 'string' && s.title.trim()) || `Cảnh ${idx + 1}`,
-              summary: typeof s.summary === 'string' ? s.summary.trim() : '',
-            }))
-        : [];
-      onUpdateChapterOutline(ch.id, {
-        ...(strVal(parsed.setting) ? { setting: strVal(parsed.setting) } : {}),
-        ...(strVal(parsed.style) ? { style: strVal(parsed.style) } : {}),
-        ...(strVal(parsed.characters) ? { characters: strVal(parsed.characters) } : {}),
-        ...(strVal(parsed.logicNotes) ? { logicNotes: strVal(parsed.logicNotes) } : {}),
-        ...(parsedScenes.length > 0 ? { scenes: parsedScenes } : {}),
-      });
+      const validAxis: ChapterAxisType | undefined =
+        parsed.axisType === 'time_space' ||
+        parsed.axisType === 'emotion_theme' ||
+        parsed.axisType === 'hidden_causality'
+          ? parsed.axisType
+          : undefined;
 
-      // Chỉ đổi tên gợi ý từ AI khi tên chương hiện tại vẫn khớp tên ban đầu và vẫn là tên mặc định ("Chương X")
-      const suggestedTitle = strVal(parsed.title);
-      const latestChapter = chaptersRef.current.find((c) => c.id === ch.id);
-      const latestTitle = (latestChapter?.title || '').trim();
+      const patch: Partial<ChapterOutline> = {};
+      if (validAxis) patch.axisType = validAxis;
+      if (typeof parsed.chapterAxis === 'string' && parsed.chapterAxis.trim()) {
+        patch.chapterAxis = parsed.chapterAxis.trim();
+      }
+      const scenesUnchangedWhilePending =
+        (sceneEditRevRef.current[ch.id] || 0) === capturedSceneRev;
+      const summaryUnchangedWhilePending =
+        (summaryEditRevRef.current[ch.id] || 0) === capturedSummaryRev;
+      const scenesAndSummaryUnchanged =
+        scenesUnchangedWhilePending && summaryUnchangedWhilePending;
+      if (mappedScenes.length > 0 && scenesAndSummaryUnchanged) {
+        patch.scenes = mappedScenes;
+        patch.roughEvents = scenesToRoughEventsText(mappedScenes);
+      }
       if (
-        suggestedTitle &&
-        latestTitle === initialTitle &&
-        /^chương\s*\d+\s*$/i.test(latestTitle)
+        scenesAndSummaryUnchanged &&
+        typeof parsed.chapterSummary === 'string' &&
+        parsed.chapterSummary.trim()
       ) {
-        onRenameChapter(ch.id, suggestedTitle);
+        patch.chapterSummary = parsed.chapterSummary.trim();
+      }
+
+      const skippedScenesDueToEdits =
+        (mappedScenes.length > 0 ||
+          (typeof parsed.chapterSummary === 'string' && Boolean(parsed.chapterSummary.trim()))) &&
+        !scenesAndSummaryUnchanged;
+      if (Object.keys(patch).length === 0) {
+        onNotify(
+          skippedScenesDueToEdits
+            ? `Đã giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa cho Chương ${ch.chapterNumber}.`
+            : 'AI chưa trả về nội dung dàn ý chương hợp lệ. Dàn ý hiện tại vẫn được giữ nguyên.'
+        );
+        return;
+      }
+
+      onUpdateChapterOutline(ch.id, patch);
+
+      // Rename chapter only if latest title still matches default title captured when generation started
+      const latestChapter = chaptersRef.current.find((c) => c.id === ch.id);
+      if (
+        typeof parsed.title === 'string' &&
+        parsed.title.trim() &&
+        latestChapter &&
+        latestChapter.title === capturedTitle &&
+        isDefaultChapterTitle(latestChapter.title, ch.chapterNumber)
+      ) {
+        onRenameChapter(ch.id, parsed.title.trim());
       }
 
       setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: '' }));
+      setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+      const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
       onNotify(
-        parsedScenes.length > 0
-          ? `AI đã lập dàn ý và chia ${parsedScenes.length} cảnh cho chương.`
-          : 'AI đã cập nhật dàn ý chương (giữ nguyên danh sách cảnh hiện có).'
+        skippedScenesDueToEdits
+          ? `AI đã cập nhật trục liên kết Chương ${ch.chapterNumber}; giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa.`
+          : appliedSceneCount > 0
+            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}.`
+            : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}.`
       );
     } catch (err: unknown) {
-      if (activeProjectIdRef.current !== originProjectId) return;
-      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập dàn ý chương.');
+      if (isMountedRef.current) {
+        onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập dàn ý chương lúc này.');
+      }
     } finally {
-      setGeneratingChapterId(null);
+      if (isMountedRef.current) {
+        setGeneratingChapterId(null);
+      }
     }
   };
 
@@ -427,12 +1570,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     <div className="editor-scroll-area">
       <div className="outline-container">
         {outlineSaveError && (
-          <div
-            className="auth-error"
-            style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 0 }}
-          >
+          <div className="auth-error" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <span>
-              Không thể lưu dàn ý vào bộ nhớ trình duyệt (bộ nhớ đầy hoặc bị chặn). Thay đổi vẫn được giữ tạm thời.
+              Không thể lưu dàn ý vào bộ nhớ trình duyệt (bộ nhớ đầy hoặc bị chặn). Các chỉnh sửa vẫn được giữ tạm.
             </span>
             {onRetrySaveOutline && (
               <button
@@ -447,37 +1587,57 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           </div>
         )}
 
-        {/* MASTER STORY OUTLINE & LOGIC */}
+        {graphRefreshError && (
+          <div className="auth-error" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>
+              Dữ liệu đã được lưu nhưng không thể làm mới đồ thị thế giới từ máy chủ lúc này.
+            </span>
+            <button
+              type="button"
+              className="icon-btn bordered"
+              style={{ height: 28, fontSize: 12, flexShrink: 0 }}
+              onClick={async () => {
+                const ok = await onRefreshGraph();
+                onNotify(
+                  ok
+                    ? 'Đã làm mới đồ thị thế giới.'
+                    : 'Vẫn không thể tải lại đồ thị. Vui lòng thử lại sau.'
+                );
+              }}
+            >
+              Tải lại đồ thị
+            </button>
+          </div>
+        )}
+
+        {/* ============================================================ */}
+        {/* SECTION 1: KHUNG CỐT LÕI & THIẾT LẬP THẾ GIỚI                 */}
+        {/* ============================================================ */}
         <section className="outline-section-card">
           <button
             type="button"
             className="outline-section-header"
-            onClick={() => setShowMasterOutline((v) => !v)}
+            onClick={() => setShowSection1((v) => !v)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Compass size={17} color="var(--accent)" />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Khung & Logic toàn bộ câu chuyện — {project.title}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Bối cảnh tổng thể, văn phong chủ đạo, tuyến nhân vật và hệ thống logic xuyên suốt
-                </div>
-              </div>
+              <Compass size={16} color="var(--accent)" />
+              <span style={{ fontSize: 14.5, fontWeight: 700 }}>
+                1. Khung cốt lõi & Thiết lập thế giới — {project.title}
+              </span>
             </div>
-            {showMasterOutline ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            {showSection1 ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
 
-          {showMasterOutline && (
+          {showSection1 && (
             <>
               <div className="ai-outline-bar">
                 <input
                   className="text-input"
-                  style={{ flex: 1, minWidth: 200 }}
+                  style={{ flex: 1, minWidth: 220 }}
                   value={storyAiPrompt}
                   disabled={generatingStoryOutline || locked}
                   onChange={(e) => setStoryAiPrompt(e.target.value)}
-                  placeholder="Nhập ý tưởng cốt lõi để AI lập khung & logic toàn truyện (tùy chọn)..."
+                  placeholder="Nhập ý tưởng cốt lõi để AI lập Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo..."
                 />
                 <button
                   type="button"
@@ -487,74 +1647,69 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 >
                   {generatingStoryOutline ? (
                     <>
-                      <Loader2 size={14} className="spin" /> Đang lập khung...
+                      <Loader2 size={14} className="spin" /> Đang lập dàn ý...
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> AI lập khung truyện
+                      <Sparkles size={14} /> AI lập dàn ý chính
                     </>
                   )}
                 </button>
               </div>
 
               <div className="outline-grid">
+                <div className="outline-field outline-field-full">
+                  <label className="outline-label">Ý tưởng & Tiền đề (Premise)</label>
+                  <AutoGrowTextarea
+                    className="outline-textarea"
+                    rows={3}
+                    readOnly={locked}
+                    value={outline.premise}
+                    onChange={(e) =>
+                      onUpdateProjectOutline({
+                        premise: e.target.value,
+                        storyFramework: e.target.value,
+                      })
+                    }
+                    placeholder="Nêu bật mâu thuẫn chính, câu hỏi trung tâm hoặc 'cú móc' (hook) hấp dẫn nhất của câu chuyện..."
+                  />
+                </div>
+
                 <div className="outline-field">
-                  <label className="outline-label">Bối cảnh thế giới</label>
+                  <label className="outline-label">Bối cảnh & Phương hướng (Setting & Tone)</label>
                   <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
                     value={outline.worldSetting}
                     onChange={(e) => onUpdateProjectOutline({ worldSetting: e.target.value })}
-                    placeholder="Thời đại, không gian, quy luật xã hội/phép thuật/công nghệ, bầu không khí chung của truyện..."
+                    placeholder="Không gian, thời gian và bầu không khí chủ đạo (đen tối, trong sáng, bình thường, thăng trầm, hài hước châm biếm...)"
                   />
                 </div>
 
                 <div className="outline-field">
-                  <label className="outline-label">Văn phong & Giọng kể</label>
+                  <label className="outline-label">Giọng văn & Ngôi kể (Voice & POV)</label>
                   <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
                     value={outline.writingStyle}
                     onChange={(e) => onUpdateProjectOutline({ writingStyle: e.target.value })}
-                    placeholder="VD: Ngôi thứ ba hạn tri, giọng văn trầm lắng, giàu chi tiết giác quan, nhịp đối thoại sắc gọn..."
-                  />
-                </div>
-
-                <div className="outline-field">
-                  <label className="outline-label">Khung cốt truyện chính (3 hồi / tuyến truyện)</label>
-                  <AutoGrowTextarea
-                    className="outline-textarea"
-                    rows={4}
-                    readOnly={locked}
-                    value={outline.storyFramework}
-                    onChange={(e) => onUpdateProjectOutline({ storyFramework: e.target.value })}
-                    placeholder="Mở đầu — Xung đột chính — Cao trào — Nút thắt — Hướng kết cục của toàn truyện..."
-                  />
-                </div>
-
-                <div className="outline-field">
-                  <label className="outline-label">Logic & Quy tắc bất biến</label>
-                  <AutoGrowTextarea
-                    className="outline-textarea"
-                    rows={4}
-                    readOnly={locked}
-                    value={outline.storyLogic}
-                    onChange={(e) => onUpdateProjectOutline({ storyLogic: e.target.value })}
-                    placeholder="Các quy tắc nhân quả, giới hạn sức mạnh, mốc thời gian quan trọng không được mâu thuẫn..."
+                    placeholder="Ngôi thứ nhất, ngôi thứ ba giới hạn hay toàn tri; nhịp điệu văn phong (gấp gáp, chậm rãi, thiên về nội tâm hay hành động)..."
                   />
                 </div>
 
                 <div className="outline-field outline-field-full">
-                  <label className="outline-label">Ghi chú tuyến nhân vật tổng quan</label>
+                  <label className="outline-label">
+                    Luật lệ thế giới & Thuật ngữ (Quy tắc bất di bất dịch)
+                  </label>
                   <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
-                    value={outline.characterOverview}
-                    onChange={(e) => onUpdateProjectOutline({ characterOverview: e.target.value })}
-                    placeholder="Nhân vật chính, đối trọng, động cơ cốt lõi và hướng phát triển tâm lý qua các hồi..."
+                    value={outline.storyLogic}
+                    onChange={(e) => onUpdateProjectOutline({ storyLogic: e.target.value })}
+                    placeholder="Hệ thống sức mạnh, luật pháp, công nghệ, địa lý và GIỚI HẠN của chúng — giúp AI không tự bịa thêm sức mạnh hay phá vỡ logic thế giới..."
                   />
                 </div>
               </div>
@@ -562,12 +1717,418 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           )}
         </section>
 
-        {/* CHAPTER OUTLINE FRAMES */}
+        {/* ============================================================ */}
+        {/* SECTION 2: KHỞI TẠO NODE TRỌNG TÂM & QUAN HỆ (NHÁP CHƯA LƯU) */}
+        {/* ============================================================ */}
+        <section className="outline-section-card">
+          <button
+            type="button"
+            className="outline-section-header"
+            onClick={() => setShowSection2((v) => !v)}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Users size={16} color="var(--accent)" />
+              <span style={{ fontSize: 14.5, fontWeight: 700 }}>
+                2. Tạo Node trọng tâm & Mối quan hệ (Bản nháp)
+              </span>
+              <span className="brand-badge">
+                {draftNodes.length} node nháp · {draftLinks.length} quan hệ nháp
+              </span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                ({nodes.length} đã lưu DB)
+              </span>
+            </div>
+            {showSection2 ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </button>
+
+          {showSection2 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+              {/* AI Generate into Staging */}
+              <div className="ai-outline-bar" style={{ marginTop: 0 }}>
+                <input
+                  className="text-input"
+                  style={{ flex: 1, minWidth: 220 }}
+                  value={castAiPrompt}
+                  disabled={generatingCast || savingCast || locked}
+                  onChange={(e) => setCastAiPrompt(e.target.value)}
+                  placeholder="Gợi ý cho AI (tùy chọn) — VD: Tạo 4 nhân vật chính/phản diện, 2 phe phái đối lập và các quan hệ..."
+                />
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={generatingCast || savingCast || locked}
+                  onClick={() => void handleGenerateWorldCast()}
+                  title="AI tạo bản nháp Nhân vật, Phe phái và Quan hệ (chưa lưu vào Database)"
+                >
+                  {generatingCast ? (
+                    <>
+                      <Loader2 size={14} className="spin" /> Đang tạo nháp...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} /> AI tạo Node nháp
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Manual Add Draft Node Buttons */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="outline-label" style={{ marginRight: 4 }}>Tự thêm node nháp:</span>
+                  {(['character', 'faction', 'location', 'item'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="icon-btn bordered"
+                      style={{ height: 28, fontSize: 12, borderColor: `${DRAFT_NODE_TYPE_META[t].color}55` }}
+                      disabled={locked || savingCast}
+                      onClick={() => handleAddDraftNode(t)}
+                    >
+                      <Plus size={12} color={DRAFT_NODE_TYPE_META[t].color} />
+                      <span>{DRAFT_NODE_TYPE_META[t].label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Staged Draft Nodes List (Full App-Parity NodeFormFields) */}
+              {draftNodes.length === 0 ? (
+                <div className="scene-empty-box">
+                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa chi tiết đầy đủ chuẩn App trước khi lưu vào Database.
+                </div>
+              ) : (
+                (() => {
+                  const combinedNodesForPicker: StoryNode[] = [
+                    ...nodes,
+                    ...draftNodes
+                      .filter((d) => d.name.trim())
+                      .map((d) => ({
+                        id: d.id,
+                        name: d.name.trim(),
+                        type: d.type,
+                        role: d.role,
+                        desc: d.desc,
+                        region: d.region,
+                        alignment: d.alignment,
+                      })),
+                  ];
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {draftNodes.map((dn, idx) => {
+                        const meta = DRAFT_NODE_TYPE_META[dn.type];
+                        const isNodeCollapsed = Boolean(collapsedDraftNodes[dn.id]);
+                        return (
+                          <div
+                            key={dn.id}
+                            className="scene-card"
+                            style={{ borderLeft: `3px solid ${meta.color}` }}
+                          >
+                            <div className="scene-card-head" style={{ flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ height: 24, padding: '0 4px' }}
+                                onClick={() =>
+                                  setCollapsedDraftNodes((prev) => ({
+                                    ...prev,
+                                    [dn.id]: !prev[dn.id],
+                                  }))
+                                }
+                                aria-label={isNodeCollapsed ? 'Mở rộng node nháp' : 'Thu gọn node nháp'}
+                              >
+                                {isNodeCollapsed ? (
+                                  <ChevronRight size={14} />
+                                ) : (
+                                  <ChevronDown size={14} />
+                                )}
+                              </button>
+                              <span
+                                className="scene-index-badge"
+                                style={{ color: meta.color, borderColor: `${meta.color}55` }}
+                              >
+                                #{idx + 1} · {meta.label}
+                              </span>
+                              <strong style={{ fontSize: 13.5, flex: 1, minWidth: 120 }}>
+                                {dn.name.trim() || `(Chưa đặt tên ${meta.label.toLowerCase()})`}
+                              </strong>
+                              {dn.role && (
+                                <span className="brand-badge" style={{ fontSize: 11 }}>
+                                  {dn.role}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ height: 26, padding: '0 6px', color: 'var(--danger)' }}
+                                disabled={locked || savingCast}
+                                title="Xóa node nháp này"
+                                onClick={() => handleDeleteDraftNode(dn.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+
+                            {!isNodeCollapsed && (
+                              <div style={{ marginTop: 10 }}>
+                                <NodeFormFields
+                                  form={draftNodeToFormValues(dn)}
+                                  onChange={(patch) =>
+                                    handleUpdateDraftNode(dn.id, formPatchToDraftNodePatch(patch))
+                                  }
+                                  allNodes={combinedNodesForPicker}
+                                  chapters={chapters}
+                                  editingNodeId={dn.id}
+                                  allowTypeChange
+                                  allowedTypes={['character', 'faction', 'location', 'item']}
+                                  outlineMode
+                                  disabled={locked || savingCast}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
+              )}
+
+              {/* Staged Draft Links Builder */}
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div className="outline-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Link2 size={12} color="var(--accent)" />
+                  Mối quan hệ nháp ({draftLinks.length})
+                </div>
+
+                {(() => {
+                  const savedTypeLabels: Record<StoryNode['type'], string> = {
+                    character: 'Nhân vật',
+                    faction: 'Tổ chức',
+                    location: 'Địa điểm',
+                    item: 'Vật phẩm',
+                    event: 'Sự kiện',
+                  };
+                  const rawEndpoints = [
+                    ...draftNodes
+                      .filter((n) => n.name.trim())
+                      .map((n) => ({
+                        value: `draft:${n.id}`,
+                        id: n.id,
+                        name: n.name.trim(),
+                        type: n.type,
+                        typeLabel: DRAFT_NODE_TYPE_META[n.type].label,
+                        isDraft: true,
+                      })),
+                    ...nodes
+                      .filter((n) => n.name.trim())
+                      .map((n) => ({
+                        value: `node:${n.id}`,
+                        id: n.id,
+                        name: n.name.trim(),
+                        type: n.type,
+                        typeLabel: savedTypeLabels[n.type] || n.type,
+                        isDraft: false,
+                      })),
+                  ];
+                  const nameTypeCounts = new Map<string, number>();
+                  rawEndpoints.forEach((ep) => {
+                    const key = `${ep.name.toLowerCase()}::${ep.type}`;
+                    nameTypeCounts.set(key, (nameTypeCounts.get(key) || 0) + 1);
+                  });
+                  const selectableEndpoints = rawEndpoints.map((ep) => {
+                    const key = `${ep.name.toLowerCase()}::${ep.type}`;
+                    const duplicate = (nameTypeCounts.get(key) || 0) > 1;
+                    const suffix = [
+                      ep.typeLabel,
+                      ep.isDraft ? 'nháp' : '',
+                      duplicate ? `#${ep.id.slice(-4)}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return {
+                      value: ep.value,
+                      label: `${ep.name} (${suffix})`,
+                    };
+                  });
+                  return (
+                    <form
+                      onSubmit={handleAddDraftLink}
+                      style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+                    >
+                      <select
+                        className="select-input"
+                        style={{ flex: 1, minWidth: 140, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkSource}
+                        onChange={(e) => setNewDraftLinkSource(e.target.value)}
+                      >
+                        <option value="">-- Nguồn --</option>
+                        {selectableEndpoints.map((ep) => (
+                          <option key={`src-${ep.value}`} value={ep.value}>
+                            {ep.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="text-input"
+                        style={{ flex: 1, minWidth: 150, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkLabel}
+                        onChange={(e) => setNewDraftLinkLabel(e.target.value)}
+                        placeholder="Quan hệ (Đồng minh, Kẻ thù...)"
+                      />
+                      <select
+                        className="select-input"
+                        style={{ width: 120, height: 32, fontSize: 12 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkTone}
+                        onChange={(e) => setNewDraftLinkTone(e.target.value)}
+                      >
+                        <option value="loyalty">Vàng (Gắn kết)</option>
+                        <option value="hostile">Đỏ (Đối địch)</option>
+                        <option value="sect">Cam (Phe phái)</option>
+                        <option value="possession">Xanh lá (Sở hữu)</option>
+                        <option value="location">Tím (Địa điểm)</option>
+                      </select>
+                      <select
+                        className="select-input"
+                        style={{ flex: 1, minWidth: 140, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkTarget}
+                        onChange={(e) => setNewDraftLinkTarget(e.target.value)}
+                      >
+                        <option value="">-- Đích --</option>
+                        {selectableEndpoints.map((ep) => (
+                          <option key={`tgt-${ep.value}`} value={ep.value}>
+                            {ep.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        className="icon-btn bordered"
+                        style={{ height: 32, fontSize: 12 }}
+                        disabled={locked || savingCast}
+                      >
+                        <Plus size={13} /> Thêm
+                      </button>
+                    </form>
+                  );
+                })()}
+
+                {draftLinks.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {draftLinks.map((dl) => (
+                      <div
+                        key={dl.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '6px 10px',
+                          borderRadius: 8,
+                          background: 'var(--bg-paper)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span>
+                          <strong>{dl.sourceName}</strong>{' '}
+                          <span className="brand-badge">— {dl.label} →</span>{' '}
+                          <strong>{dl.targetName}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ height: 22, padding: '0 4px', color: 'var(--danger)' }}
+                          disabled={locked || savingCast}
+                          onClick={() => handleDeleteDraftLink(dl.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Commit to Database Action Bar */}
+              {(draftNodes.length > 0 || draftLinks.length > 0) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--border-gold)',
+                  }}
+                >
+                  <span style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+                    <strong>Chưa lưu vào Database:</strong> {draftNodes.length} node nháp ·{' '}
+                    {draftLinks.length} quan hệ nháp
+                  </span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="icon-btn bordered"
+                      style={{ color: 'var(--danger)' }}
+                      disabled={savingCast || locked}
+                      onClick={() => {
+                        if (window.confirm('Xóa toàn bộ node và quan hệ nháp chưa lưu?')) {
+                          castClearGenRef.current += 1;
+                          onUpdateProjectOutline({ draftNodes: [], draftLinks: [] });
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} /> Xóa nháp
+                    </button>
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      disabled={savingCast || generatingCast || locked}
+                      onClick={() => void handleCommitDraftCastToDB()}
+                    >
+                      {savingCast ? (
+                        <>
+                          <Loader2 size={14} className="spin" /> Đang lưu vào Database...
+                        </>
+                      ) : (
+                        <>
+                          <Database size={14} /> Lưu vào Database ({draftNodes.length} node · {draftLinks.length} quan hệ)
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* ============================================================ */}
+        {/* SECTION 3: CẤU TRÚC CHƯƠNG & KIỂM SOÁT MẠCH TRUYỆN           */}
+        {/* ============================================================ */}
         <div className="outline-chapters-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Layers size={16} color="var(--accent)" />
-            <span style={{ fontSize: 14, fontWeight: 700 }}>
-              Khung dàn ý theo từng chương ({chapters.length})
+            <span style={{ fontSize: 14.5, fontWeight: 700 }}>
+              3. Cấu trúc chương & Kiểm soát mạch truyện ({chapters.length} chương)
             </span>
           </div>
           <button
@@ -590,6 +2151,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             const isCollapsed = Boolean(collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
+            const selectedAxisMeta = AXIS_OPTIONS.find((a) => a.value === chOutline.axisType);
 
             return (
               <article
@@ -658,7 +2220,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         onChange={(e) =>
                           setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: e.target.value }))
                         }
-                        placeholder="Ý tưởng nhanh cho chương này để AI lập dàn ý & chia cảnh..."
+                        placeholder="Ý tưởng cho chương này để AI đặt Trục liên kết, chia Cảnh (Input→Output) & Kết quả tổng..."
                       />
                       <button
                         type="button"
@@ -673,79 +2235,63 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           </>
                         ) : (
                           <>
-                            <Sparkles size={13} /> AI lập dàn ý & chia cảnh
+                            <Sparkles size={13} /> AI lập trục & chia cảnh
                           </>
                         )}
                       </button>
                     </div>
 
+                    {/* 3.1 Trục liên kết cho cả chương */}
                     <div className="outline-grid" style={{ marginTop: 12 }}>
                       <div className="outline-field">
-                        <label className="outline-label">Bối cảnh chương</label>
-                        <AutoGrowTextarea
-                          className="outline-textarea"
-                          rows={2}
-                          readOnly={locked}
-                          value={chOutline.setting}
+                        <label className="outline-label">3.1 Kiểu trục liên kết chương</label>
+                        <select
+                          className="select-input"
+                          disabled={locked}
+                          value={chOutline.axisType}
                           onChange={(e) =>
-                            onUpdateChapterOutline(ch.id, { setting: e.target.value })
+                            onUpdateChapterOutline(ch.id, {
+                              axisType: e.target.value as ChapterAxisType,
+                            })
                           }
-                          placeholder="Thời điểm, địa điểm, thời tiết, không khí mở màn chương..."
-                        />
+                        >
+                          {AXIS_OPTIONS.map((opt) => (
+                            <option key={opt.value || 'none'} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div className="outline-field">
-                        <label className="outline-label">Văn phong / Nhịp điệu chương</label>
+                        <label className="outline-label">Sợi dây liên kết của chương</label>
                         <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
                           readOnly={locked}
-                          value={chOutline.style}
-                          onChange={(e) => onUpdateChapterOutline(ch.id, { style: e.target.value })}
-                          placeholder="VD: Căng thẳng dồn dập, hoặc chậm rãi sâu lắng, tập trung nội tâm..."
-                        />
-                      </div>
-
-                      <div className="outline-field">
-                        <label className="outline-label">Nhân vật xuất hiện</label>
-                        <AutoGrowTextarea
-                          className="outline-textarea"
-                          rows={2}
-                          readOnly={locked}
-                          value={chOutline.characters}
+                          value={chOutline.chapterAxis}
                           onChange={(e) =>
-                            onUpdateChapterOutline(ch.id, { characters: e.target.value })
+                            onUpdateChapterOutline(ch.id, { chapterAxis: e.target.value })
                           }
-                          placeholder="Danh sách nhân vật xuất hiện và vai trò/tâm trạng của họ trong chương..."
+                          placeholder={
+                            selectedAxisMeta?.hint ||
+                            'Gom các sự kiện nhỏ thành một khối thống nhất (VD: Chuyến đi tàu 12 tiếng, sự bất an lớn dần...)'
+                          }
                         />
                       </div>
 
-                      <div className="outline-field">
-                        <label className="outline-label">Móc nối logic & Mục tiêu chương</label>
-                        <AutoGrowTextarea
-                          className="outline-textarea"
-                          rows={2}
-                          readOnly={locked}
-                          value={chOutline.logicNotes}
-                          onChange={(e) =>
-                            onUpdateChapterOutline(ch.id, { logicNotes: e.target.value })
-                          }
-                          placeholder="Chi tiết cần gieo (foreshadowing), manh mối nối sang chương sau..."
-                        />
-                      </div>
-
-                      {/* PER-SCENE BUILDER */}
+                      {/* 3.2 Cấu trúc Input -> Output cấp Cảnh (Scene) */}
                       <div className="outline-field outline-field-full">
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                           <label className="outline-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                             <Clapperboard size={13} color="var(--accent)" />
-                            Sự kiện thô theo từng cảnh ({scenes.length})
+                            3.2 Danh sách Cảnh — Công thức Input → Output ({scenes.length} cảnh)
                           </label>
                           <button
                             type="button"
                             className="icon-btn bordered"
                             style={{ height: 26, fontSize: 12 }}
-                            disabled={locked}
+                            disabled={locked || isGeneratingThis}
                             onClick={() => handleAddScene(ch.id, chOutline)}
                           >
                             <Plus size={12} /> Thêm cảnh
@@ -755,7 +2301,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         {scenes.length === 0 ? (
                           <div className="scene-empty-box">
                             Chưa có cảnh nào. Bấm <strong>+ Thêm cảnh</strong> hoặc dùng{' '}
-                            <strong>AI lập dàn ý & chia cảnh</strong> ở trên để tạo từng cảnh cho chương.
+                            <strong>AI lập trục & chia cảnh</strong> ở trên để tách chương thành các cảnh Input → Output.
                           </div>
                         ) : (
                           <div className="scene-list">
@@ -807,22 +2353,188 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     </button>
                                   </div>
                                 </div>
-                                <AutoGrowTextarea
-                                  className="outline-textarea"
-                                  rows={2}
-                                  readOnly={locked}
-                                  value={scene.summary}
-                                  onChange={(e) =>
-                                    handleUpdateScene(ch.id, chOutline, scene.id, {
-                                      summary: e.target.value,
-                                    })
-                                  }
-                                  placeholder="Diễn biến, hành động, xung đột và kết quả của cảnh này..."
-                                />
+
+                                <div className="outline-grid" style={{ marginTop: 4 }}>
+                                  <div className="outline-field">
+                                    <label className="outline-label">Bối cảnh (Địa điểm, thời điểm, không khí)</label>
+                                    <AutoGrowTextarea
+                                      className="outline-textarea"
+                                      rows={2}
+                                      readOnly={locked}
+                                      value={scene.setting ?? scene.settingAndCast ?? ''}
+                                      onChange={(e) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          setting: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Diễn ra ở đâu, lúc nào, bầu không khí thế nào?"
+                                    />
+                                  </div>
+
+                                  <div className="outline-field">
+                                    <label className="outline-label">Góc nhìn (POV)</label>
+                                    {(() => {
+                                      const sceneChars = Array.isArray(scene.characters)
+                                        ? scene.characters
+                                        : [];
+                                      const pov = scene.povCharacter || '';
+                                      const inSceneLower = new Set(
+                                        sceneChars.map((c) => c.trim().toLowerCase())
+                                      );
+                                      const otherChars = availableCharacterNames.filter(
+                                        (name) => !inSceneLower.has(name.trim().toLowerCase())
+                                      );
+                                      const povKnown =
+                                        !pov ||
+                                        inSceneLower.has(pov.trim().toLowerCase()) ||
+                                        availableCharacterNames.some(
+                                          (n) => n.trim().toLowerCase() === pov.trim().toLowerCase()
+                                        );
+                                      return (
+                                        <select
+                                          className="select-input"
+                                          disabled={locked}
+                                          value={pov}
+                                          onChange={(e) => {
+                                            const chosen = e.target.value;
+                                            if (
+                                              chosen &&
+                                              !inSceneLower.has(chosen.trim().toLowerCase())
+                                            ) {
+                                              handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                povCharacter: chosen,
+                                                characters: [...sceneChars, chosen],
+                                              });
+                                            } else {
+                                              handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                povCharacter: chosen,
+                                              });
+                                            }
+                                          }}
+                                        >
+                                          <option value="">-- Toàn tri / Không cố định POV --</option>
+                                          {sceneChars.length > 0 && (
+                                            <optgroup label="Nhân vật trong cảnh">
+                                              {sceneChars.map((c) => (
+                                                <option key={`in-${c}`} value={c}>
+                                                  {c}
+                                                </option>
+                                              ))}
+                                            </optgroup>
+                                          )}
+                                          {otherChars.length > 0 && (
+                                            <optgroup label="Nhân vật khác (sẽ tự thêm vào cảnh)">
+                                              {otherChars.map((c) => (
+                                                <option key={`other-${c}`} value={c}>
+                                                  {c}
+                                                </option>
+                                              ))}
+                                            </optgroup>
+                                          )}
+                                          {!povKnown && (
+                                            <option value={pov}>{pov}</option>
+                                          )}
+                                        </select>
+                                      );
+                                    })()}
+                                  </div>
+
+                                  <div className="outline-field outline-field-full">
+                                    <label className="outline-label">
+                                      Nhân vật tham gia cảnh (bấm biểu tượng mắt để chọn nhanh POV)
+                                    </label>
+                                    <SceneCastPicker
+                                      selectedCharacters={
+                                        Array.isArray(scene.characters) ? scene.characters : []
+                                      }
+                                      povCharacter={scene.povCharacter || ''}
+                                      availableCharacters={availableCharacterNames}
+                                      disabled={locked}
+                                      onChangeCharacters={(nextChars, nextPov) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          characters: nextChars,
+                                          ...(nextPov !== undefined ? { povCharacter: nextPov } : {}),
+                                        })
+                                      }
+                                      onChangePov={(nextPov) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          povCharacter: nextPov,
+                                        })
+                                      }
+                                    />
+                                  </div>
+
+                                  <div className="outline-field">
+                                    <label className="outline-label">Sự kiện & Mục đích cảnh</label>
+                                    <AutoGrowTextarea
+                                      className="outline-textarea"
+                                      rows={2}
+                                      readOnly={locked}
+                                      value={scene.eventAndPurpose}
+                                      onChange={(e) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          eventAndPurpose: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Chuyện gì xảy ra? Hé lộ tính cách, gieo manh mối hay tạo xung đột nhỏ?"
+                                    />
+                                  </div>
+
+                                  <div className="outline-field">
+                                    <label className="outline-label">Kết quả nhỏ (Micro-result)</label>
+                                    <AutoGrowTextarea
+                                      className="outline-textarea"
+                                      rows={2}
+                                      readOnly={locked}
+                                      value={scene.microResult}
+                                      onChange={(e) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          microResult: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Nhân vật thu được thông tin gì, tâm trạng thay đổi ra sao sau cảnh này?"
+                                    />
+                                  </div>
+
+                                  <div className="outline-field">
+                                    <label className="outline-label">Cách chuyển cảnh (Transition)</label>
+                                    <AutoGrowTextarea
+                                      className="outline-textarea"
+                                      rows={2}
+                                      readOnly={locked}
+                                      value={scene.transition}
+                                      onChange={(e) =>
+                                        handleUpdateScene(ch.id, chOutline, scene.id, {
+                                          transition: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Chuyển sang cảnh sau bằng cách nào (nhảy thời gian, đổi POV, chi tiết bắc cầu)?"
+                                    />
+                                  </div>
+                                </div>
                               </div>
                             ))}
                           </div>
                         )}
+                      </div>
+
+                      {/* 3.3 Kết quả tổng của Chương (Chapter Summary) */}
+                      <div className="outline-field outline-field-full">
+                        <label className="outline-label">
+                          3.3 Kết quả tổng cuối chương (Chapter Summary — nạp cho AI ở các chương sau)
+                        </label>
+                        <AutoGrowTextarea
+                          className="outline-textarea"
+                          rows={2}
+                          readOnly={locked}
+                          value={chOutline.chapterSummary}
+                          onChange={(e) => {
+                            summaryEditRevRef.current[ch.id] =
+                              (summaryEditRevRef.current[ch.id] || 0) + 1;
+                            onUpdateChapterOutline(ch.id, { chapterSummary: e.target.value });
+                          }}
+                          placeholder="Tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt)..."
+                        />
                       </div>
                     </div>
                   </>
@@ -838,6 +2550,53 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* ============================================================ */}
+        {/* SECTION 4: TÀI LIỆU THAM KHẢO (REFERENCES)                   */}
+        {/* ============================================================ */}
+        <section className="outline-section-card" style={{ marginTop: 4 }}>
+          <button
+            type="button"
+            className="outline-section-header"
+            onClick={() => setShowSection4((v) => !v)}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <BookMarked size={16} color="var(--accent)" />
+              <span style={{ fontSize: 14.5, fontWeight: 700 }}>
+                4. Tài liệu tham khảo (References)
+              </span>
+            </div>
+            {showSection4 ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </button>
+
+          {showSection4 && (
+            <div className="outline-grid">
+              <div className="outline-field">
+                <label className="outline-label">Sự kiện / Kiến thức ngoài đời</label>
+                <AutoGrowTextarea
+                  className="outline-textarea"
+                  rows={3}
+                  readOnly={locked}
+                  value={outline.realWorldRefs}
+                  onChange={(e) => onUpdateProjectOutline({ realWorldRefs: e.target.value })}
+                  placeholder="Ghi chú nguồn lịch sử, khoa học, văn hóa được mượn và mức độ áp dụng (bám sát thực tế 100% hay chỉ lấy cảm hứng)..."
+                />
+              </div>
+
+              <div className="outline-field">
+                <label className="outline-label">Ref từ tác phẩm khác</label>
+                <AutoGrowTextarea
+                  className="outline-textarea"
+                  rows={3}
+                  readOnly={locked}
+                  value={outline.inspirationRefs}
+                  onChange={(e) => onUpdateProjectOutline({ inspirationRefs: e.target.value })}
+                  placeholder="Ghi rõ bạn mượn yếu tố nào (cấu trúc, không khí, mô-típ nhân vật, góc quay/cách miêu tả) để giữ đúng 'vibe' mà không trùng lặp ý tưởng..."
+                />
+              </div>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

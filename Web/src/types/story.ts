@@ -48,6 +48,8 @@ export interface StoryNode {
   weapon?: string;
   sect?: string;
   personality?: string;
+  speechStyle?: string;
+  goals?: string;
   statusEvent?: string;
   rarity?: string;
   origin?: string;
@@ -72,6 +74,7 @@ export interface StoryNode {
   eventType?: string;
   importance?: string;
   arcName?: string;
+  sequenceOrder?: string;
   cause?: string;
   conflict?: string;
   outcome?: string;
@@ -79,6 +82,7 @@ export interface StoryNode {
   impact?: string;
   characters?: string;
   charactersInvolved?: string;
+  characterRoles?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
   x?: number;
@@ -200,27 +204,114 @@ export interface DailyGoalState {
 
 export type WorkspaceMode = 'outline' | 'draft' | 'manuscript' | 'world';
 
+export type ChapterAxisType = '' | 'time_space' | 'emotion_theme' | 'hidden_causality';
+
 export interface OutlineScene {
   id: string;
   title: string;
-  summary: string;
+  /** Bối cảnh diễn ra cảnh (địa điểm, thời điểm, bầu không khí) */
+  setting?: string;
+  /** Danh sách tên nhân vật tham gia cảnh */
+  characters?: string[];
+  /** Tên nhân vật giữ góc nhìn POV (rỗng = toàn tri / không cố định) */
+  povCharacter?: string;
+  /** Legacy combined field kept for backward compatibility */
+  settingAndCast: string;
+  eventAndPurpose: string;
+  microResult: string;
+  transition: string;
+  /** Legacy field kept for backward compatibility */
+  summary?: string;
 }
 
 export interface ChapterOutline {
+  axisType: ChapterAxisType;
+  chapterAxis: string;
+  scenes: OutlineScene[];
+  chapterSummary: string;
+  /** Legacy fields kept for backward compatibility */
   setting: string;
   style: string;
   characters: string;
   roughEvents: string;
-  scenes: OutlineScene[];
   logicNotes: string;
   updatedAt?: number;
 }
 
+export interface OutlineDraftNode {
+  id: string;
+  /** Database node ID retained if this draft was edited while an initial save was in flight */
+  savedNodeId?: string;
+  type: 'character' | 'faction' | 'location' | 'item';
+  name: string;
+  role: string;
+  subType?: string;
+  status: string;
+  statusEvent?: string;
+  desc: string;
+  /** Biến mới cho dàn ý: Mục tiêu động (dài hạn & ngắn hạn) */
+  goals: string;
+  /** Biến mới cho nhân vật: Cách ăn nói, khẩu ngữ, thái độ, xưng hô */
+  speechStyle?: string;
+  /** Character fields (matching World Graph) */
+  gender?: string;
+  dob?: string;
+  age?: string;
+  birthplace?: string;
+  weapon?: string;
+  personality: string;
+  /** Faction fields (matching World Graph) */
+  alignment?: string;
+  leader?: string;
+  headquarters?: string;
+  seniorMembers?: string;
+  members?: string;
+  subFactions?: string;
+  motto?: string;
+  /** Location fields (matching World Graph) */
+  region?: string;
+  ruler?: string;
+  climate?: string;
+  terrain?: string;
+  dangerLevel?: string;
+  /** Item fields (matching World Graph) */
+  rarity?: string;
+  holderOrLocation?: string;
+  origin?: string;
+  element?: string;
+}
+
+export interface OutlineDraftLink {
+  id: string;
+  sourceName: string;
+  targetName: string;
+  sourceNodeId?: string;
+  sourceDraftId?: string;
+  targetNodeId?: string;
+  targetDraftId?: string;
+  label: string;
+  tone: string;
+  type: 'solid' | 'dashed';
+}
+
 export interface ProjectOutline {
+  /** 1. Khung cốt lõi & Thiết lập thế giới */
+  premise: string;
   worldSetting: string;
   writingStyle: string;
-  storyFramework: string;
   storyLogic: string;
+  /** 2. Khởi tạo Node trọng tâm & Mối quan hệ (nháp trước khi lưu DB) */
+  draftNodes: OutlineDraftNode[];
+  draftLinks: OutlineDraftLink[];
+  /** Legacy / optional text notes for Section 2 */
+  characterProfiles: string;
+  characterGoals: string;
+  relationshipsAndFactions: string;
+  /** 4. Tài liệu tham khảo */
+  realWorldRefs: string;
+  inspirationRefs: string;
+  /** Legacy fields kept for backward compatibility */
+  storyFramework: string;
   characterOverview: string;
   chapters: Record<string, ChapterOutline>;
   updatedAt?: number;

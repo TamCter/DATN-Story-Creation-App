@@ -204,14 +204,29 @@ class WebApiClient {
     );
   }
 
+  private pendingNodeUpdates = new Map<string, Promise<unknown>>();
+
   async updateNode(nodeId: string, payload: Record<string, unknown>) {
-    return this.request<{ success: boolean; data: StoryNode; message?: string }>(
-      `/nodes/${encodeURIComponent(nodeId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
+    const prev = this.pendingNodeUpdates.get(nodeId) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(() =>
+        this.request<{ success: boolean; data: StoryNode; message?: string }>(
+          `/nodes/${encodeURIComponent(nodeId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        )
+      );
+    this.pendingNodeUpdates.set(nodeId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.pendingNodeUpdates.get(nodeId) === run) {
+        this.pendingNodeUpdates.delete(nodeId);
       }
-    );
+    }
   }
 
   async deleteNode(nodeId: string) {
@@ -223,6 +238,7 @@ class WebApiClient {
 
   // Links
   async createLink(payload: {
+    id?: string;
     source: string;
     target: string;
     label: string;
@@ -313,6 +329,7 @@ class WebApiClient {
     mode?:
       | 'web_writing'
       | 'web_outline_story'
+      | 'web_outline_cast'
       | 'web_outline_chapter'
       | 'web_draft_write'
       | 'web_draft_rewrite';
@@ -339,7 +356,7 @@ class WebApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      120000
+      payload.mode === 'web_outline_cast' ? 180000 : 120000
     );
   }
 }

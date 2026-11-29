@@ -23,20 +23,103 @@ const KEYS = {
   LAST_CHAPTER_ID: 'story_web_last_chapter_id',
 };
 
+export function serializeDraftNodeCanonical(n: {
+  id?: string;
+  savedNodeId?: string;
+  type?: string;
+  name?: string;
+  role?: string;
+  subType?: string;
+  status?: string;
+  statusEvent?: string;
+  desc?: string;
+  goals?: string;
+  speechStyle?: string;
+  gender?: string;
+  dob?: string;
+  age?: string;
+  birthplace?: string;
+  weapon?: string;
+  personality?: string;
+  alignment?: string;
+  leader?: string;
+  headquarters?: string;
+  seniorMembers?: string;
+  members?: string;
+  subFactions?: string;
+  motto?: string;
+  region?: string;
+  ruler?: string;
+  climate?: string;
+  terrain?: string;
+  dangerLevel?: string;
+  rarity?: string;
+  holderOrLocation?: string;
+  origin?: string;
+  element?: string;
+}): string {
+  return JSON.stringify({
+    id: n.id ?? '',
+    savedNodeId: n.savedNodeId ?? '',
+    type: n.type ?? 'character',
+    name: n.name ?? '',
+    role: n.role ?? '',
+    subType: n.subType ?? '',
+    status: n.status ?? '',
+    statusEvent: n.statusEvent ?? '',
+    desc: n.desc ?? '',
+    goals: n.goals ?? '',
+    speechStyle: n.speechStyle ?? '',
+    gender: n.gender ?? '',
+    dob: n.dob ?? '',
+    age: n.age ?? '',
+    birthplace: n.birthplace ?? '',
+    weapon: n.weapon ?? '',
+    personality: n.personality ?? '',
+    alignment: n.alignment ?? '',
+    leader: n.leader ?? '',
+    headquarters: n.headquarters ?? '',
+    seniorMembers: n.seniorMembers ?? '',
+    members: n.members ?? '',
+    subFactions: n.subFactions ?? '',
+    motto: n.motto ?? '',
+    region: n.region ?? '',
+    ruler: n.ruler ?? '',
+    climate: n.climate ?? '',
+    terrain: n.terrain ?? '',
+    dangerLevel: n.dangerLevel ?? '',
+    rarity: n.rarity ?? '',
+    holderOrLocation: n.holderOrLocation ?? '',
+    origin: n.origin ?? '',
+    element: n.element ?? '',
+  });
+}
+
 export const EMPTY_CHAPTER_OUTLINE: ChapterOutline = {
+  axisType: '',
+  chapterAxis: '',
+  scenes: [],
+  chapterSummary: '',
   setting: '',
   style: '',
   characters: '',
   roughEvents: '',
-  scenes: [],
   logicNotes: '',
 };
 
 export const EMPTY_PROJECT_OUTLINE: ProjectOutline = {
+  premise: '',
   worldSetting: '',
   writingStyle: '',
-  storyFramework: '',
   storyLogic: '',
+  draftNodes: [],
+  draftLinks: [],
+  characterProfiles: '',
+  characterGoals: '',
+  relationshipsAndFactions: '',
+  realWorldRefs: '',
+  inspirationRefs: '',
+  storyFramework: '',
   characterOverview: '',
   chapters: {},
 };
@@ -267,27 +350,139 @@ export const webStorage = {
       const rawScenes = Array.isArray(obj.scenes) ? obj.scenes : [];
       const scenes = rawScenes
         .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
-        .map((s, idx) => ({
-          id: typeof s.id === 'string' && s.id.trim() ? s.id : `sc-norm-${idx}`,
-          title: typeof s.title === 'string' ? s.title : '',
-          summary: typeof s.summary === 'string' ? s.summary : '',
-        }));
+        .map((s, idx) => {
+          const legacySummary = typeof s.summary === 'string' ? s.summary : '';
+          const eventAndPurpose =
+            typeof s.eventAndPurpose === 'string' ? s.eventAndPurpose : legacySummary;
+          const legacySettingAndCast = typeof s.settingAndCast === 'string' ? s.settingAndCast : '';
+          const setting = typeof s.setting === 'string' ? s.setting : legacySettingAndCast;
+          const characters = Array.isArray(s.characters)
+            ? s.characters
+                .filter((c): c is string => typeof c === 'string')
+                .map((c) => c.trim())
+                .filter(Boolean)
+            : [];
+          const povCharacter = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
+          return {
+            id: typeof s.id === 'string' && s.id.trim() ? s.id : `sc-norm-${idx}`,
+            title: typeof s.title === 'string' ? s.title : '',
+            setting,
+            characters,
+            povCharacter,
+            settingAndCast: legacySettingAndCast,
+            eventAndPurpose,
+            microResult: typeof s.microResult === 'string' ? s.microResult : '',
+            transition: typeof s.transition === 'string' ? s.transition : '',
+            summary: legacySummary,
+          };
+        });
+      const validAxis =
+        obj.axisType === 'time_space' ||
+        obj.axisType === 'emotion_theme' ||
+        obj.axisType === 'hidden_causality'
+          ? obj.axisType
+          : '';
       chaptersMap[chId] = {
+        axisType: validAxis,
+        chapterAxis: typeof obj.chapterAxis === 'string' ? obj.chapterAxis : '',
+        scenes,
+        chapterSummary: typeof obj.chapterSummary === 'string' ? obj.chapterSummary : '',
         setting: typeof obj.setting === 'string' ? obj.setting : '',
         style: typeof obj.style === 'string' ? obj.style : '',
         characters: typeof obj.characters === 'string' ? obj.characters : '',
         roughEvents: typeof obj.roughEvents === 'string' ? obj.roughEvents : '',
-        scenes,
         logicNotes: typeof obj.logicNotes === 'string' ? obj.logicNotes : '',
         updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : undefined,
       };
     }
+    const legacyFramework = typeof stored.storyFramework === 'string' ? stored.storyFramework : '';
+    const legacyCharOverview =
+      typeof stored.characterOverview === 'string' ? stored.characterOverview : '';
+    const rawDraftNodes: unknown[] = Array.isArray(stored.draftNodes) ? stored.draftNodes : [];
+    const draftNodes = rawDraftNodes
+      .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object' && !Array.isArray(n)))
+      .map((n, idx) => {
+        const t =
+          n.type === 'character' || n.type === 'faction' || n.type === 'location' || n.type === 'item'
+            ? n.type
+            : 'character';
+        return {
+          id: typeof n.id === 'string' && n.id.trim() ? n.id : `dn-norm-${idx}`,
+          ...(typeof n.savedNodeId === 'string' && n.savedNodeId.trim()
+            ? { savedNodeId: n.savedNodeId.trim() }
+            : {}),
+          type: t as 'character' | 'faction' | 'location' | 'item',
+          name: typeof n.name === 'string' ? n.name : '',
+          role: typeof n.role === 'string' ? n.role : '',
+          subType: typeof n.subType === 'string' ? n.subType : '',
+          status: typeof n.status === 'string' ? n.status : '',
+          statusEvent: typeof n.statusEvent === 'string' ? n.statusEvent : '',
+          desc: typeof n.desc === 'string' ? n.desc : '',
+          goals: typeof n.goals === 'string' ? n.goals : '',
+          speechStyle: typeof n.speechStyle === 'string' ? n.speechStyle : '',
+          gender: typeof n.gender === 'string' ? n.gender : '',
+          dob: typeof n.dob === 'string' ? n.dob : '',
+          age: typeof n.age === 'string' ? n.age : '',
+          birthplace: typeof n.birthplace === 'string' ? n.birthplace : '',
+          weapon: typeof n.weapon === 'string' ? n.weapon : '',
+          personality: typeof n.personality === 'string' ? n.personality : '',
+          alignment: typeof n.alignment === 'string' ? n.alignment : '',
+          leader: typeof n.leader === 'string' ? n.leader : '',
+          headquarters: typeof n.headquarters === 'string' ? n.headquarters : '',
+          seniorMembers: typeof n.seniorMembers === 'string' ? n.seniorMembers : '',
+          members: typeof n.members === 'string' ? n.members : '',
+          subFactions: typeof n.subFactions === 'string' ? n.subFactions : '',
+          motto: typeof n.motto === 'string' ? n.motto : '',
+          region: typeof n.region === 'string' ? n.region : '',
+          ruler: typeof n.ruler === 'string' ? n.ruler : '',
+          climate: typeof n.climate === 'string' ? n.climate : '',
+          terrain: typeof n.terrain === 'string' ? n.terrain : '',
+          dangerLevel: typeof n.dangerLevel === 'string' ? n.dangerLevel : '',
+          rarity: typeof n.rarity === 'string' ? n.rarity : '',
+          holderOrLocation: typeof n.holderOrLocation === 'string' ? n.holderOrLocation : '',
+          origin: typeof n.origin === 'string' ? n.origin : '',
+          element: typeof n.element === 'string' ? n.element : '',
+        };
+      });
+    const rawDraftLinks: unknown[] = Array.isArray(stored.draftLinks) ? stored.draftLinks : [];
+    const draftLinks = rawDraftLinks
+      .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object' && !Array.isArray(l)))
+      .map((l, idx) => ({
+        id: typeof l.id === 'string' && l.id.trim() ? l.id : `dl-norm-${idx}`,
+        sourceName: typeof l.sourceName === 'string' ? l.sourceName : '',
+        targetName: typeof l.targetName === 'string' ? l.targetName : '',
+        ...(typeof l.sourceNodeId === 'string' && l.sourceNodeId.trim()
+          ? { sourceNodeId: l.sourceNodeId.trim() }
+          : {}),
+        ...(typeof l.sourceDraftId === 'string' && l.sourceDraftId.trim()
+          ? { sourceDraftId: l.sourceDraftId.trim() }
+          : {}),
+        ...(typeof l.targetNodeId === 'string' && l.targetNodeId.trim()
+          ? { targetNodeId: l.targetNodeId.trim() }
+          : {}),
+        ...(typeof l.targetDraftId === 'string' && l.targetDraftId.trim()
+          ? { targetDraftId: l.targetDraftId.trim() }
+          : {}),
+        label: typeof l.label === 'string' ? l.label : '',
+        tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone : 'loyalty',
+        type: (l.type === 'dashed' ? 'dashed' : 'solid') as 'solid' | 'dashed',
+      }));
     return {
+      premise: typeof stored.premise === 'string' ? stored.premise : legacyFramework,
       worldSetting: typeof stored.worldSetting === 'string' ? stored.worldSetting : '',
       writingStyle: typeof stored.writingStyle === 'string' ? stored.writingStyle : '',
-      storyFramework: typeof stored.storyFramework === 'string' ? stored.storyFramework : '',
       storyLogic: typeof stored.storyLogic === 'string' ? stored.storyLogic : '',
-      characterOverview: typeof stored.characterOverview === 'string' ? stored.characterOverview : '',
+      draftNodes,
+      draftLinks,
+      characterProfiles:
+        typeof stored.characterProfiles === 'string' ? stored.characterProfiles : legacyCharOverview,
+      characterGoals: typeof stored.characterGoals === 'string' ? stored.characterGoals : '',
+      relationshipsAndFactions:
+        typeof stored.relationshipsAndFactions === 'string' ? stored.relationshipsAndFactions : '',
+      realWorldRefs: typeof stored.realWorldRefs === 'string' ? stored.realWorldRefs : '',
+      inspirationRefs: typeof stored.inspirationRefs === 'string' ? stored.inspirationRefs : '',
+      storyFramework: legacyFramework,
+      characterOverview: legacyCharOverview,
       chapters: chaptersMap,
       updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : undefined,
     };
