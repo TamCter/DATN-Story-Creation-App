@@ -20,6 +20,13 @@ import {
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE } from '../services/storage';
+import { parseStringList } from '../constants/nodeOptions';
+import {
+  createEmptyNodeForm,
+  formValuesToNodePayload,
+  NodeFormFields,
+  type NodeFormValues,
+} from './NodeFormFields';
 import type {
   AuthUser,
   ChapterAxisType,
@@ -89,6 +96,94 @@ const DRAFT_NODE_TYPE_META: Record<
   location: { label: 'Địa điểm', color: '#9f70cf', defaultRole: 'ĐỊA DANH' },
   item: { label: 'Vật phẩm', color: '#42b883', defaultRole: 'BẢO VẬT' },
 };
+
+function draftNodeToFormValues(dn: OutlineDraftNode): NodeFormValues {
+  return {
+    ...createEmptyNodeForm(dn.type),
+    type: dn.type,
+    name: dn.name || '',
+    role: dn.role || '',
+    subType: dn.subType || '',
+    status: dn.status || '',
+    statusEvent: dn.statusEvent || '',
+    desc: dn.desc || '',
+    goals: dn.goals || '',
+    speechStyle: dn.speechStyle || '',
+    gender: dn.gender || '',
+    dob: dn.dob || '',
+    age: dn.age || '',
+    birthplace: dn.birthplace || '',
+    weapons: parseStringList(dn.weapon),
+    personality: dn.personality || '',
+    alignment: dn.alignment || '',
+    leader: dn.leader || '',
+    headquarters: dn.headquarters || '',
+    seniorMembers: parseStringList(dn.seniorMembers),
+    members: parseStringList(dn.members),
+    subFactions: parseStringList(dn.subFactions),
+    motto: dn.motto || '',
+    region: dn.region || '',
+    ruler: dn.ruler || '',
+    climate: dn.climate || '',
+    terrain: dn.terrain || '',
+    dangerLevel: dn.dangerLevel || '',
+    rarity: dn.rarity || '',
+    holderOrLocation: dn.holderOrLocation || '',
+    origin: dn.origin || '',
+    element: dn.element || '',
+  };
+}
+
+function formPatchToDraftNodePatch(patch: Partial<NodeFormValues>): Partial<OutlineDraftNode> {
+  const out: Partial<OutlineDraftNode> = {};
+  if (
+    patch.type === 'character' ||
+    patch.type === 'faction' ||
+    patch.type === 'location' ||
+    patch.type === 'item'
+  ) {
+    out.type = patch.type;
+  }
+  if (patch.name !== undefined) out.name = patch.name;
+  if (patch.role !== undefined) out.role = patch.role;
+  if (patch.subType !== undefined) out.subType = patch.subType;
+  if (patch.status !== undefined) out.status = patch.status;
+  if (patch.statusEvent !== undefined) out.statusEvent = patch.statusEvent;
+  if (patch.desc !== undefined) out.desc = patch.desc;
+  if (patch.goals !== undefined) out.goals = patch.goals;
+  if (patch.speechStyle !== undefined) out.speechStyle = patch.speechStyle;
+  if (patch.gender !== undefined) out.gender = patch.gender;
+  if (patch.dob !== undefined) out.dob = patch.dob;
+  if (patch.age !== undefined) out.age = patch.age;
+  if (patch.birthplace !== undefined) out.birthplace = patch.birthplace;
+  if (patch.weapons !== undefined) {
+    out.weapon = patch.weapons.length > 0 ? JSON.stringify(patch.weapons) : '';
+  }
+  if (patch.personality !== undefined) out.personality = patch.personality;
+  if (patch.alignment !== undefined) out.alignment = patch.alignment;
+  if (patch.leader !== undefined) out.leader = patch.leader;
+  if (patch.headquarters !== undefined) out.headquarters = patch.headquarters;
+  if (patch.seniorMembers !== undefined) {
+    out.seniorMembers = patch.seniorMembers.length > 0 ? JSON.stringify(patch.seniorMembers) : '';
+  }
+  if (patch.members !== undefined) {
+    out.members = patch.members.length > 0 ? JSON.stringify(patch.members) : '';
+  }
+  if (patch.subFactions !== undefined) {
+    out.subFactions = patch.subFactions.length > 0 ? JSON.stringify(patch.subFactions) : '';
+  }
+  if (patch.motto !== undefined) out.motto = patch.motto;
+  if (patch.region !== undefined) out.region = patch.region;
+  if (patch.ruler !== undefined) out.ruler = patch.ruler;
+  if (patch.climate !== undefined) out.climate = patch.climate;
+  if (patch.terrain !== undefined) out.terrain = patch.terrain;
+  if (patch.dangerLevel !== undefined) out.dangerLevel = patch.dangerLevel;
+  if (patch.rarity !== undefined) out.rarity = patch.rarity;
+  if (patch.holderOrLocation !== undefined) out.holderOrLocation = patch.holderOrLocation;
+  if (patch.origin !== undefined) out.origin = patch.origin;
+  if (patch.element !== undefined) out.element = patch.element;
+  return out;
+}
 
 interface OutlineViewProps {
   user: AuthUser | null;
@@ -216,6 +311,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const [showSection2, setShowSection2] = useState(true);
   const [showSection4, setShowSection4] = useState(false);
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [collapsedDraftNodes, setCollapsedDraftNodes] = useState<Record<string, boolean>>({});
 
   // AI prompts & loading states
   const [storyAiPrompt, setStoryAiPrompt] = useState('');
@@ -700,49 +796,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           continue;
         }
         try {
-          const fullDesc = [
-            dn.desc.trim(),
-            dn.goals.trim() ? `Mục tiêu: ${dn.goals.trim()}` : '',
-            dn.speechStyle?.trim() ? `Cách ăn nói: ${dn.speechStyle.trim()}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n');
-          const payload: Record<string, unknown> = {
-            type: dn.type,
-            name: trimmedName,
-            role: dn.role.trim(),
-            desc: fullDesc,
-            status: dn.status?.trim() || (dn.type === 'character' ? 'Còn sống' : 'Đang hoạt động'),
-          };
-          if (dn.type === 'character') {
-            payload.gender = (dn.gender || '').trim();
-            payload.dob = (dn.dob || '').trim();
-            payload.age = (dn.age || '').trim();
-            payload.birthplace = (dn.birthplace || '').trim();
-            payload.weapon = (dn.weapon || '').trim();
-            payload.personality = [dn.personality.trim(), dn.speechStyle?.trim()]
-              .filter(Boolean)
-              .join(' · ');
-          } else if (dn.type === 'faction') {
-            payload.alignment = (dn.alignment || dn.role || 'TRUNG LẬP').trim();
-            payload.leader = (dn.leader || '').trim();
-            payload.headquarters = (dn.headquarters || '').trim();
-            payload.seniorMembers = (dn.seniorMembers || '').trim();
-            payload.members = (dn.members || '').trim();
-            payload.subFactions = (dn.subFactions || '').trim();
-            payload.motto = (dn.motto || '').trim();
-          } else if (dn.type === 'location') {
-            payload.region = (dn.region || '').trim();
-            payload.ruler = (dn.ruler || '').trim();
-            payload.climate = (dn.climate || '').trim();
-            payload.terrain = (dn.terrain || '').trim();
-            payload.dangerLevel = (dn.dangerLevel || '').trim();
-          } else if (dn.type === 'item') {
-            payload.rarity = (dn.rarity || '').trim();
-            payload.holderOrLocation = (dn.holderOrLocation || '').trim();
-            payload.origin = (dn.origin || '').trim();
-            payload.element = (dn.element || '').trim();
-          }
+          const payload = formValuesToNodePayload(draftNodeToFormValues(dn));
           const res = await webApi.createNode(originProjectId, payload);
           if (res.data?.id) {
             nameToId.set(key, res.data.id);
@@ -1139,343 +1193,106 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 </div>
               </div>
 
-              {/* Staged Draft Nodes List */}
+              {/* Staged Draft Nodes List (Full App-Parity NodeFormFields) */}
               {draftNodes.length === 0 ? (
                 <div className="scene-empty-box">
-                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa trước khi lưu vào Database.
+                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa chi tiết đầy đủ chuẩn App trước khi lưu vào Database.
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {draftNodes.map((dn, idx) => {
-                    const meta = DRAFT_NODE_TYPE_META[dn.type];
-                    return (
-                      <div
-                        key={dn.id}
-                        className="scene-card"
-                        style={{ borderLeft: `3px solid ${meta.color}` }}
-                      >
-                        <div className="scene-card-head" style={{ flexWrap: 'wrap' }}>
-                          <span
-                            className="scene-index-badge"
-                            style={{ color: meta.color, borderColor: `${meta.color}55` }}
+                (() => {
+                  const combinedNodesForPicker: StoryNode[] = [
+                    ...nodes,
+                    ...draftNodes
+                      .filter((d) => d.name.trim())
+                      .map((d) => ({
+                        id: d.id,
+                        name: d.name.trim(),
+                        type: d.type,
+                        role: d.role,
+                        desc: d.desc,
+                        region: d.region,
+                        alignment: d.alignment,
+                      })),
+                  ];
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {draftNodes.map((dn, idx) => {
+                        const meta = DRAFT_NODE_TYPE_META[dn.type];
+                        const isNodeCollapsed = Boolean(collapsedDraftNodes[dn.id]);
+                        return (
+                          <div
+                            key={dn.id}
+                            className="scene-card"
+                            style={{ borderLeft: `3px solid ${meta.color}` }}
                           >
-                            #{idx + 1} · {meta.label}
-                          </span>
-                          <select
-                            className="select-input"
-                            style={{ width: 145, height: 28, fontSize: 12 }}
-                            disabled={locked || savingCast}
-                            value={dn.type}
-                            onChange={(e) =>
-                              handleUpdateDraftNode(dn.id, {
-                                type: e.target.value as OutlineDraftNode['type'],
-                              })
-                            }
-                          >
-                            <option value="character">Nhân vật</option>
-                            <option value="faction">Phe phái / Tổ chức</option>
-                            <option value="location">Địa điểm</option>
-                            <option value="item">Vật phẩm</option>
-                          </select>
-                          <input
-                            className="scene-title-input"
-                            style={{ flex: 1, minWidth: 160 }}
-                            readOnly={locked || savingCast}
-                            value={dn.name}
-                            onChange={(e) => handleUpdateDraftNode(dn.id, { name: e.target.value })}
-                            placeholder={`Tên ${meta.label.toLowerCase()}...`}
-                          />
-                          <input
-                            className="scene-title-input"
-                            style={{ width: 170 }}
-                            readOnly={locked || savingCast}
-                            value={dn.role}
-                            onChange={(e) => handleUpdateDraftNode(dn.id, { role: e.target.value })}
-                            placeholder="Vai trò (Chính, Phản diện...)"
-                          />
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ height: 26, padding: '0 6px', color: 'var(--danger)' }}
-                            disabled={locked || savingCast}
-                            title="Xóa node nháp này"
-                            onClick={() => handleDeleteDraftNode(dn.id)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                            <div className="scene-card-head" style={{ flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ height: 24, padding: '0 4px' }}
+                                onClick={() =>
+                                  setCollapsedDraftNodes((prev) => ({
+                                    ...prev,
+                                    [dn.id]: !prev[dn.id],
+                                  }))
+                                }
+                                aria-label={isNodeCollapsed ? 'Mở rộng node nháp' : 'Thu gọn node nháp'}
+                              >
+                                {isNodeCollapsed ? (
+                                  <ChevronRight size={14} />
+                                ) : (
+                                  <ChevronDown size={14} />
+                                )}
+                              </button>
+                              <span
+                                className="scene-index-badge"
+                                style={{ color: meta.color, borderColor: `${meta.color}55` }}
+                              >
+                                #{idx + 1} · {meta.label}
+                              </span>
+                              <strong style={{ fontSize: 13.5, flex: 1, minWidth: 120 }}>
+                                {dn.name.trim() || `(Chưa đặt tên ${meta.label.toLowerCase()})`}
+                              </strong>
+                              {dn.role && (
+                                <span className="brand-badge" style={{ fontSize: 11 }}>
+                                  {dn.role}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ height: 26, padding: '0 6px', color: 'var(--danger)' }}
+                                disabled={locked || savingCast}
+                                title="Xóa node nháp này"
+                                onClick={() => handleDeleteDraftNode(dn.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
 
-                        <div className="outline-grid" style={{ marginTop: 6 }}>
-                          <div className="outline-field">
-                            <label className="outline-label">Trạng thái</label>
-                            <input
-                              className="text-input"
-                              readOnly={locked || savingCast}
-                              value={dn.status || ''}
-                              onChange={(e) => handleUpdateDraftNode(dn.id, { status: e.target.value })}
-                              placeholder="VD: Còn sống / Đang hoạt động"
-                            />
+                            {!isNodeCollapsed && (
+                              <div style={{ marginTop: 10 }}>
+                                <NodeFormFields
+                                  form={draftNodeToFormValues(dn)}
+                                  onChange={(patch) =>
+                                    handleUpdateDraftNode(dn.id, formPatchToDraftNodePatch(patch))
+                                  }
+                                  allNodes={combinedNodesForPicker}
+                                  chapters={chapters}
+                                  editingNodeId={dn.id}
+                                  allowTypeChange
+                                  allowedTypes={['character', 'faction', 'location', 'item']}
+                                  outlineMode
+                                  disabled={locked || savingCast}
+                                />
+                              </div>
+                            )}
                           </div>
-
-                          <div className="outline-field">
-                            <label className="outline-label">
-                              {dn.type === 'character'
-                                ? 'Mục tiêu động (Dài hạn & Ngắn hạn)'
-                                : 'Mục tiêu / Vai trò trong cốt truyện'}
-                            </label>
-                            <input
-                              className="text-input"
-                              readOnly={locked || savingCast}
-                              value={dn.goals}
-                              onChange={(e) => handleUpdateDraftNode(dn.id, { goals: e.target.value })}
-                              placeholder="Mục tiêu xuyên suốt truyện và mục tiêu ngắn hạn..."
-                            />
-                          </div>
-
-                          {dn.type === 'character' && (
-                            <>
-                              <div className="outline-field">
-                                <label className="outline-label">Giới tính</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.gender || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { gender: e.target.value })}
-                                  placeholder="Nam / Nữ / Khác"
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Ngày sinh (DD/MM/YYYY)</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.dob || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { dob: e.target.value })}
-                                  placeholder="VD: 15/08/1998"
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Tuổi</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.age || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { age: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Nơi sinh</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.birthplace || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { birthplace: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Vật phẩm / Vũ khí (phân tách bằng dấu phẩy)</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.weapon || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { weapon: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Tính cách</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.personality}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { personality: e.target.value })
-                                  }
-                                  placeholder="Trầm tĩnh, quyết đoán, đa nghi..."
-                                />
-                              </div>
-                              <div className="outline-field outline-field-full">
-                                <label className="outline-label">Cách ăn nói (Khẩu ngữ, thái độ, xưng hô)</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.speechStyle || ''}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { speechStyle: e.target.value })
-                                  }
-                                  placeholder="VD: Nói ngắn gọn, hay mỉa mai, xưng 'tôi - cậu'..."
-                                />
-                              </div>
-                            </>
-                          )}
-
-                          {dn.type === 'faction' && (
-                            <>
-                              <div className="outline-field">
-                                <label className="outline-label">Thủ lĩnh / Đại diện</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.leader || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { leader: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Trụ sở</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.headquarters || ''}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { headquarters: e.target.value })
-                                  }
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Thành viên cấp cao</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.seniorMembers || ''}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { seniorMembers: e.target.value })
-                                  }
-                                  placeholder="Phân tách bằng dấu phẩy"
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Thành viên</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.members || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { members: e.target.value })}
-                                  placeholder="Phân tách bằng dấu phẩy"
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Tổ chức trực thuộc</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.subFactions || ''}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { subFactions: e.target.value })
-                                  }
-                                  placeholder="Phân tách bằng dấu phẩy"
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Tôn chỉ / Khẩu hiệu</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.motto || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { motto: e.target.value })}
-                                />
-                              </div>
-                            </>
-                          )}
-
-                          {dn.type === 'location' && (
-                            <>
-                              <div className="outline-field">
-                                <label className="outline-label">Khu vực</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.region || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { region: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Thế lực cai quản</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.ruler || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { ruler: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Khí hậu</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.climate || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { climate: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Địa hình</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.terrain || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { terrain: e.target.value })}
-                                />
-                              </div>
-                            </>
-                          )}
-
-                          {dn.type === 'item' && (
-                            <>
-                              <div className="outline-field">
-                                <label className="outline-label">Độ hiếm</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.rarity || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { rarity: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Người nắm giữ</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.holderOrLocation || ''}
-                                  onChange={(e) =>
-                                    handleUpdateDraftNode(dn.id, { holderOrLocation: e.target.value })
-                                  }
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Nguồn gốc</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.origin || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { origin: e.target.value })}
-                                />
-                              </div>
-                              <div className="outline-field">
-                                <label className="outline-label">Thuộc tính / Nguyên tố</label>
-                                <input
-                                  className="text-input"
-                                  readOnly={locked || savingCast}
-                                  value={dn.element || ''}
-                                  onChange={(e) => handleUpdateDraftNode(dn.id, { element: e.target.value })}
-                                />
-                              </div>
-                            </>
-                          )}
-
-                          <div className="outline-field outline-field-full">
-                            <label className="outline-label">Mô tả chi tiết (Ngoại hình, nền tảng, điểm mạnh/yếu)</label>
-                            <AutoGrowTextarea
-                              className="outline-textarea"
-                              rows={2}
-                              readOnly={locked || savingCast}
-                              value={dn.desc}
-                              onChange={(e) => handleUpdateDraftNode(dn.id, { desc: e.target.value })}
-                              placeholder="Ngoại hình/đặc điểm nhận dạng, tiểu sử, điểm mạnh và điểm yếu..."
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
               )}
 
               {/* Staged Draft Links Builder */}

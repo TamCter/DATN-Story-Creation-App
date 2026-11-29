@@ -72,6 +72,7 @@ export interface StoryNode {
   eventType?: string;
   importance?: string;
   arcName?: string;
+  sequenceOrder?: string;
   cause?: string;
   conflict?: string;
   outcome?: string;
@@ -79,6 +80,7 @@ export interface StoryNode {
   impact?: string;
   characters?: string;
   charactersInvolved?: string;
+  characterRoles?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
   x?: number;
@@ -232,7 +234,9 @@ export interface OutlineDraftNode {
   type: 'character' | 'faction' | 'location' | 'item';
   name: string;
   role: string;
+  subType?: string;
   status: string;
+  statusEvent?: string;
   desc: string;
   /** Biến mới cho dàn ý: Mục tiêu động (dài hạn & ngắn hạn) */
   goals: string;

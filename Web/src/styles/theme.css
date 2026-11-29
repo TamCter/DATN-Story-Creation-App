@@ -2016,3 +2016,18 @@ button {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Dynamic Node Form Section Box (matching App) */
+.node-section-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.node-section-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
