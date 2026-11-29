@@ -227,13 +227,40 @@ export interface ChapterOutline {
   updatedAt?: number;
 }
 
+export interface OutlineDraftNode {
+  id: string;
+  type: 'character' | 'faction' | 'location' | 'item';
+  name: string;
+  role: string;
+  personality: string;
+  goals: string;
+  desc: string;
+  gender?: string;
+  status?: string;
+  alignment?: string;
+  leader?: string;
+  motto?: string;
+}
+
+export interface OutlineDraftLink {
+  id: string;
+  sourceName: string;
+  targetName: string;
+  label: string;
+  tone: string;
+  type: 'solid' | 'dashed';
+}
+
 export interface ProjectOutline {
   /** 1. Khung cốt lõi & Thiết lập thế giới */
   premise: string;
   worldSetting: string;
   writingStyle: string;
   storyLogic: string;
-  /** 2. Hệ thống nhân vật & Mối quan hệ */
+  /** 2. Khởi tạo Node trọng tâm & Mối quan hệ (nháp trước khi lưu DB) */
+  draftNodes: OutlineDraftNode[];
+  draftLinks: OutlineDraftLink[];
+  /** Legacy / optional text notes for Section 2 */
   characterProfiles: string;
   characterGoals: string;
   relationshipsAndFactions: string;

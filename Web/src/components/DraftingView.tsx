@@ -280,6 +280,25 @@ function buildOutlineContextBlock(
     globalParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${projectOutline.writingStyle.trim()}`);
   if (projectOutline.storyLogic.trim())
     globalParts.push(`- Luật lệ thế giới & Thuật ngữ: ${projectOutline.storyLogic.trim()}`);
+  if (Array.isArray(projectOutline.draftNodes) && projectOutline.draftNodes.length > 0) {
+    const dnLines = projectOutline.draftNodes
+      .filter((n) => n.name.trim())
+      .map((n) => {
+        const meta = [n.role, n.personality, n.goals ? `Mục tiêu: ${n.goals}` : '', n.desc].filter(
+          Boolean
+        );
+        return `  · ${n.name.trim()} (${n.type}): ${meta.join(' | ')}`;
+      })
+      .join('\n');
+    if (dnLines) globalParts.push(`- Node trọng tâm (nháp):\n${dnLines}`);
+  }
+  if (Array.isArray(projectOutline.draftLinks) && projectOutline.draftLinks.length > 0) {
+    const dlLines = projectOutline.draftLinks
+      .filter((l) => l.sourceName.trim() && l.targetName.trim())
+      .map((l) => `  · ${l.sourceName} —[${l.label}]→ ${l.targetName}`)
+      .join('\n');
+    if (dlLines) globalParts.push(`- Quan hệ trọng tâm (nháp):\n${dlLines}`);
+  }
   if (projectOutline.characterProfiles.trim())
     globalParts.push(`- Hồ sơ nhân vật & Vai trò: ${projectOutline.characterProfiles.trim()}`);
   if (projectOutline.characterGoals.trim())

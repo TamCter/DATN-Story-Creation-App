@@ -40,6 +40,8 @@ export const EMPTY_PROJECT_OUTLINE: ProjectOutline = {
   worldSetting: '',
   writingStyle: '',
   storyLogic: '',
+  draftNodes: [],
+  draftLinks: [],
   characterProfiles: '',
   characterGoals: '',
   relationshipsAndFactions: '',
@@ -312,11 +314,47 @@ export const webStorage = {
     const legacyFramework = typeof stored.storyFramework === 'string' ? stored.storyFramework : '';
     const legacyCharOverview =
       typeof stored.characterOverview === 'string' ? stored.characterOverview : '';
+    const rawDraftNodes: unknown[] = Array.isArray(stored.draftNodes) ? stored.draftNodes : [];
+    const draftNodes = rawDraftNodes
+      .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object' && !Array.isArray(n)))
+      .map((n, idx) => {
+        const t =
+          n.type === 'character' || n.type === 'faction' || n.type === 'location' || n.type === 'item'
+            ? n.type
+            : 'character';
+        return {
+          id: typeof n.id === 'string' && n.id.trim() ? n.id : `dn-norm-${idx}`,
+          type: t as 'character' | 'faction' | 'location' | 'item',
+          name: typeof n.name === 'string' ? n.name : '',
+          role: typeof n.role === 'string' ? n.role : '',
+          personality: typeof n.personality === 'string' ? n.personality : '',
+          goals: typeof n.goals === 'string' ? n.goals : '',
+          desc: typeof n.desc === 'string' ? n.desc : '',
+          gender: typeof n.gender === 'string' ? n.gender : undefined,
+          status: typeof n.status === 'string' ? n.status : undefined,
+          alignment: typeof n.alignment === 'string' ? n.alignment : undefined,
+          leader: typeof n.leader === 'string' ? n.leader : undefined,
+          motto: typeof n.motto === 'string' ? n.motto : undefined,
+        };
+      });
+    const rawDraftLinks: unknown[] = Array.isArray(stored.draftLinks) ? stored.draftLinks : [];
+    const draftLinks = rawDraftLinks
+      .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object' && !Array.isArray(l)))
+      .map((l, idx) => ({
+        id: typeof l.id === 'string' && l.id.trim() ? l.id : `dl-norm-${idx}`,
+        sourceName: typeof l.sourceName === 'string' ? l.sourceName : '',
+        targetName: typeof l.targetName === 'string' ? l.targetName : '',
+        label: typeof l.label === 'string' ? l.label : '',
+        tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone : 'loyalty',
+        type: (l.type === 'dashed' ? 'dashed' : 'solid') as 'solid' | 'dashed',
+      }));
     return {
       premise: typeof stored.premise === 'string' ? stored.premise : legacyFramework,
       worldSetting: typeof stored.worldSetting === 'string' ? stored.worldSetting : '',
       writingStyle: typeof stored.writingStyle === 'string' ? stored.writingStyle : '',
       storyLogic: typeof stored.storyLogic === 'string' ? stored.storyLogic : '',
+      draftNodes,
+      draftLinks,
       characterProfiles:
         typeof stored.characterProfiles === 'string' ? stored.characterProfiles : legacyCharOverview,
       characterGoals: typeof stored.characterGoals === 'string' ? stored.characterGoals : '',

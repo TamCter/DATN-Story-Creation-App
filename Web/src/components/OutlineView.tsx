@@ -4,11 +4,11 @@ import {
   ArrowUp,
   BookMarked,
   BookOpen,
-  Check,
   ChevronDown,
   ChevronRight,
   Clapperboard,
   Compass,
+  Database,
   FileEdit,
   Layers,
   Link2,
@@ -17,7 +17,6 @@ import {
   Sparkles,
   Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE } from '../services/storage';
@@ -25,6 +24,8 @@ import type {
   AuthUser,
   ChapterAxisType,
   ChapterOutline,
+  OutlineDraftLink,
+  OutlineDraftNode,
   OutlineScene,
   ProjectOutline,
   StoryChapter,
@@ -79,39 +80,15 @@ const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElemen
   );
 };
 
-interface SuggestedCharacter {
-  name: string;
-  role: string;
-  gender?: string;
-  personality?: string;
-  status?: string;
-  desc?: string;
-}
-
-interface SuggestedFaction {
-  name: string;
-  subType?: string;
-  alignment?: string;
-  status?: string;
-  leader?: string;
-  motto?: string;
-  desc?: string;
-}
-
-interface SuggestedCastLink {
-  sourceName: string;
-  targetName: string;
-  label: string;
-  tone?: string;
-  type?: 'solid' | 'dashed';
-}
-
-interface GeneratedCastProposal {
-  projectId: string;
-  characters: SuggestedCharacter[];
-  factions: SuggestedFaction[];
-  links: SuggestedCastLink[];
-}
+const DRAFT_NODE_TYPE_META: Record<
+  OutlineDraftNode['type'],
+  { label: string; color: string; defaultRole: string }
+> = {
+  character: { label: 'Nhân vật', color: '#e5a93c', defaultRole: 'NHÂN VẬT CHÍNH' },
+  faction: { label: 'Phe phái / Tổ chức', color: '#d95a38', defaultRole: 'ĐỒNG MINH' },
+  location: { label: 'Địa điểm', color: '#9f70cf', defaultRole: 'ĐỊA DANH' },
+  item: { label: 'Vật phẩm', color: '#42b883', defaultRole: 'BẢO VẬT' },
+};
 
 interface OutlineViewProps {
   user: AuthUser | null;
@@ -246,11 +223,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
   const [castAiPrompt, setCastAiPrompt] = useState('');
   const [generatingCast, setGeneratingCast] = useState(false);
-  const [castProposal, setCastProposal] = useState<GeneratedCastProposal | null>(null);
-  const [selectedCharIndices, setSelectedCharIndices] = useState<Record<number, boolean>>({});
-  const [selectedFactionIndices, setSelectedFactionIndices] = useState<Record<number, boolean>>({});
-  const [selectedLinkIndices, setSelectedLinkIndices] = useState<Record<number, boolean>>({});
   const [savingCast, setSavingCast] = useState(false);
+
+  // Manual draft link creation inputs (Section 2 staging)
+  const [newDraftLinkSource, setNewDraftLinkSource] = useState('');
+  const [newDraftLinkTarget, setNewDraftLinkTarget] = useState('');
+  const [newDraftLinkLabel, setNewDraftLinkLabel] = useState('');
+  const [newDraftLinkTone, setNewDraftLinkTone] = useState('loyalty');
 
   const [chapterAiPrompts, setChapterAiPrompts] = useState<Record<string, string>>({});
   const [generatingChapterId, setGeneratingChapterId] = useState<string | null>(null);
@@ -260,9 +239,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const chaptersRef = useRef<StoryChapter[]>(chapters);
   chaptersRef.current = chapters;
 
-  // Clear cast proposal when switching projects
+  // Reset link builder inputs when switching projects
   useEffect(() => {
-    setCastProposal(null);
+    setNewDraftLinkSource('');
+    setNewDraftLinkTarget('');
+    setNewDraftLinkLabel('');
   }, [project?.id]);
 
   if (!project) {
@@ -343,6 +324,74 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     updateChapterScenes(chapterId, next);
   };
 
+  const draftNodes = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+  const draftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+
+  const handleAddDraftNode = (type: OutlineDraftNode['type']) => {
+    const meta = DRAFT_NODE_TYPE_META[type];
+    const nextNode: OutlineDraftNode = {
+      id: `dn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      name: '',
+      role: meta.defaultRole,
+      personality: '',
+      goals: '',
+      desc: '',
+      status: type === 'character' ? 'Còn sống' : type === 'faction' ? 'Đang hoạt động' : '',
+    };
+    onUpdateProjectOutline({ draftNodes: [...draftNodes, nextNode] });
+  };
+
+  const handleUpdateDraftNode = (id: string, patch: Partial<OutlineDraftNode>) => {
+    onUpdateProjectOutline({
+      draftNodes: draftNodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    });
+  };
+
+  const handleDeleteDraftNode = (id: string) => {
+    const removed = draftNodes.find((n) => n.id === id);
+    const removedNameLower = removed?.name.trim().toLowerCase();
+    onUpdateProjectOutline({
+      draftNodes: draftNodes.filter((n) => n.id !== id),
+      draftLinks: removedNameLower
+        ? draftLinks.filter(
+            (l) =>
+              l.sourceName.trim().toLowerCase() !== removedNameLower &&
+              l.targetName.trim().toLowerCase() !== removedNameLower
+          )
+        : draftLinks,
+    });
+  };
+
+  const handleAddDraftLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    const src = newDraftLinkSource.trim();
+    const tgt = newDraftLinkTarget.trim();
+    const lbl = newDraftLinkLabel.trim();
+    if (!src || !tgt || src.toLowerCase() === tgt.toLowerCase()) {
+      onNotify('Hãy chọn 2 thực thể nguồn và đích khác nhau.');
+      return;
+    }
+    if (!lbl) {
+      onNotify('Vui lòng nhập nhãn mối quan hệ.');
+      return;
+    }
+    const nextLink: OutlineDraftLink = {
+      id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sourceName: src,
+      targetName: tgt,
+      label: lbl,
+      tone: newDraftLinkTone,
+      type: 'solid',
+    };
+    onUpdateProjectOutline({ draftLinks: [...draftLinks, nextLink] });
+    setNewDraftLinkLabel('');
+  };
+
+  const handleDeleteDraftLink = (id: string) => {
+    onUpdateProjectOutline({ draftLinks: draftLinks.filter((l) => l.id !== id) });
+  };
+
   const buildMasterOutlineText = () => {
     const lines: string[] = [];
     if (outline.premise.trim()) lines.push(`- Ý tưởng & Tiền đề (Premise): ${outline.premise.trim()}`);
@@ -352,6 +401,25 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       lines.push(`- Giọng văn & Ngôi kể (Voice & POV): ${outline.writingStyle.trim()}`);
     if (outline.storyLogic.trim())
       lines.push(`- Luật lệ thế giới & Thuật ngữ: ${outline.storyLogic.trim()}`);
+    if (draftNodes.length > 0) {
+      const nodeLines = draftNodes
+        .filter((n) => n.name.trim())
+        .map((n) => {
+          const parts = [n.role, n.personality, n.goals ? `Mục tiêu: ${n.goals}` : '', n.desc].filter(
+            Boolean
+          );
+          return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label}): ${parts.join(' | ')}`;
+        })
+        .join('\n');
+      if (nodeLines) lines.push(`- Các node trọng tâm (nháp):\n${nodeLines}`);
+    }
+    if (draftLinks.length > 0) {
+      const linkLines = draftLinks
+        .filter((l) => l.sourceName.trim() && l.targetName.trim())
+        .map((l) => `  · ${l.sourceName} —[${l.label}]→ ${l.targetName}`)
+        .join('\n');
+      if (linkLines) lines.push(`- Mối quan hệ trọng tâm (nháp):\n${linkLines}`);
+    }
     if (outline.characterProfiles.trim())
       lines.push(`- Hồ sơ nhân vật & Vai trò: ${outline.characterProfiles.trim()}`);
     if (outline.characterGoals.trim())
@@ -437,9 +505,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
   };
 
-  // AI 2: Generate structured Characters, Factions & Relationships to save into World Graph
+  // AI 2: Generate structured core Nodes & Relationships into local staging (NOT saved to DB yet)
   const handleGenerateWorldCast = async () => {
-    if (!user || project.isLocalOnly) {
+    if (!user) {
       onOpenAuth();
       return;
     }
@@ -448,7 +516,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const originProjectId = project.id;
     const masterText = buildMasterOutlineText();
     if (!masterText && !castAiPrompt.trim()) {
-      onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo nhân vật & phe phái.');
+      onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.');
       return;
     }
 
@@ -456,7 +524,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
       `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
       `${castAiPrompt.trim() ? `\nYêu cầu bổ sung của tác giả: ${castAiPrompt.trim()}\n` : ''}` +
-      `\nHãy khởi tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức và Mối quan hệ giữa họ để lưu vào đồ thị thế giới truyện (không trùng với thực thể đã có).`;
+      `\nHãy khởi tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức và Mối quan hệ giữa họ để làm bản nháp trước khi lưu vào database (không trùng tên với thực thể đã có).`;
 
     if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
       onNotify(
@@ -471,7 +539,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         mode: 'web_outline_cast',
         messages: [{ role: 'user', content: prompt }],
         projectContext: {
-          projectId: project.id,
+          projectId: project.isLocalOnly ? undefined : project.id,
           projectTitle: project.title,
           nodes: nodes.slice(0, 60),
         },
@@ -484,38 +552,66 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         return;
       }
 
-      const existingNames = new Set(nodes.map((n) => n.name.trim().toLowerCase()));
+      const existingNames = new Set([
+        ...nodes.map((n) => n.name.trim().toLowerCase()),
+        ...draftNodes.map((n) => n.name.trim().toLowerCase()),
+      ]);
+      const now = Date.now();
+      const addedNodes: OutlineDraftNode[] = [];
+
       const rawChars = Array.isArray(parsed.characters) ? parsed.characters : [];
-      const characters: SuggestedCharacter[] = rawChars
-        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
-        .map((c) => ({
-          name: typeof c.name === 'string' ? c.name.trim() : '',
-          role: typeof c.role === 'string' && c.role.trim() ? c.role.trim() : 'NHÂN VẬT PHỤ',
-          gender: typeof c.gender === 'string' ? c.gender.trim() : '',
-          personality: typeof c.personality === 'string' ? c.personality.trim() : '',
-          status: typeof c.status === 'string' && c.status.trim() ? c.status.trim() : 'Còn sống',
-          desc: typeof c.desc === 'string' ? c.desc.trim() : '',
-        }))
-        .filter((c) => c.name && !existingNames.has(c.name.toLowerCase()));
+      rawChars.forEach((c, idx) => {
+        if (!c || typeof c !== 'object') return;
+        const obj = c as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        addedNodes.push({
+          id: `dn-ai-c-${now}-${idx}`,
+          type: 'character',
+          name,
+          role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'NHÂN VẬT PHỤ',
+          gender: typeof obj.gender === 'string' ? obj.gender.trim() : '',
+          personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
+          goals: typeof obj.goals === 'string' ? obj.goals.trim() : '',
+          status: typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Còn sống',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+        });
+      });
 
       const rawFactions = Array.isArray(parsed.factions) ? parsed.factions : [];
-      const factions: SuggestedFaction[] = rawFactions
-        .filter((f): f is Record<string, unknown> => Boolean(f && typeof f === 'object'))
-        .map((f) => ({
-          name: typeof f.name === 'string' ? f.name.trim() : '',
-          subType: typeof f.subType === 'string' ? f.subType.trim() : 'Trung lập',
-          alignment: typeof f.alignment === 'string' ? f.alignment.trim() : 'TRUNG LẬP',
-          status: typeof f.status === 'string' && f.status.trim() ? f.status.trim() : 'Đang hoạt động',
-          leader: typeof f.leader === 'string' ? f.leader.trim() : '',
-          motto: typeof f.motto === 'string' ? f.motto.trim() : '',
-          desc: typeof f.desc === 'string' ? f.desc.trim() : '',
-        }))
-        .filter((f) => f.name && !existingNames.has(f.name.toLowerCase()));
+      rawFactions.forEach((f, idx) => {
+        if (!f || typeof f !== 'object') return;
+        const obj = f as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        addedNodes.push({
+          id: `dn-ai-f-${now}-${idx}`,
+          type: 'faction',
+          name,
+          role:
+            typeof obj.alignment === 'string' && obj.alignment.trim()
+              ? obj.alignment.trim()
+              : typeof obj.subType === 'string' && obj.subType.trim()
+                ? obj.subType.trim()
+                : 'TRUNG LẬP',
+          personality: typeof obj.motto === 'string' ? obj.motto.trim() : '',
+          goals: typeof obj.leader === 'string' && obj.leader.trim() ? `Thủ lĩnh: ${obj.leader.trim()}` : '',
+          alignment: typeof obj.alignment === 'string' ? obj.alignment.trim() : 'TRUNG LẬP',
+          leader: typeof obj.leader === 'string' ? obj.leader.trim() : '',
+          motto: typeof obj.motto === 'string' ? obj.motto.trim() : '',
+          status:
+            typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Đang hoạt động',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+        });
+      });
 
       const rawLinks = Array.isArray(parsed.links) ? parsed.links : [];
-      const linksList: SuggestedCastLink[] = rawLinks
+      const addedLinks: OutlineDraftLink[] = rawLinks
         .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
-        .map((l) => ({
+        .map((l, idx) => ({
+          id: `dl-ai-${now}-${idx}`,
           sourceName: typeof l.sourceName === 'string' ? l.sourceName.trim() : '',
           targetName: typeof l.targetName === 'string' ? l.targetName.trim() : '',
           label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : 'Liên quan',
@@ -524,139 +620,135 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         }))
         .filter((l) => l.sourceName && l.targetName && l.sourceName !== l.targetName);
 
-      if (characters.length === 0 && factions.length === 0 && linksList.length === 0) {
-        onNotify('AI chưa đề xuất được thực thể mới nào (có thể các nhân vật đã tồn tại trong Thế giới).');
+      if (addedNodes.length === 0 && addedLinks.length === 0) {
+        onNotify('AI chưa tạo thêm được node mới nào (có thể các tên đã tồn tại).');
         return;
       }
 
-      setCastProposal({ projectId: originProjectId, characters, factions, links: linksList });
-      setSelectedCharIndices(Object.fromEntries(characters.map((_, i) => [i, true])));
-      setSelectedFactionIndices(Object.fromEntries(factions.map((_, i) => [i, true])));
-      setSelectedLinkIndices(Object.fromEntries(linksList.map((_, i) => [i, true])));
+      onUpdateProjectOutline({
+        draftNodes: [...draftNodes, ...addedNodes],
+        draftLinks: [...draftLinks, ...addedLinks],
+      });
+      setCastAiPrompt('');
       onNotify(
-        `AI đề xuất ${characters.length} nhân vật, ${factions.length} phe phái và ${linksList.length} mối quan hệ. Hãy duyệt và bấm Lưu vào Thế giới.`
+        `AI đã tạo nháp ${addedNodes.length} node và ${addedLinks.length} quan hệ (chưa lưu DB). Bạn có thể sửa thoải mái rồi bấm "Lưu vào Database".`
       );
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo nhân vật & phe phái.');
+      onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo node trọng tâm.');
     } finally {
       setGeneratingCast(false);
     }
   };
 
-  // Save selected proposed Characters, Factions & Links into Neo4j World Graph
-  const handleSaveProposedCast = async () => {
-    if (!user || !project || project.isLocalOnly || !castProposal || savingCast) return;
-    if (castProposal.projectId !== project.id) {
-      setCastProposal(null);
+  // Persist all staged Draft Nodes & Links into Neo4j Database when user clicks "Lưu vào Database"
+  const handleCommitDraftCastToDB = async () => {
+    if (!user || !project || project.isLocalOnly) {
+      onOpenAuth();
+      return;
+    }
+    if (savingCast) return;
+
+    const validNodes = draftNodes.filter((n) => n.name.trim());
+    const validLinks = draftLinks.filter(
+      (l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim()
+    );
+    if (validNodes.length === 0 && validLinks.length === 0) {
+      onNotify('Chưa có node hoặc quan hệ nháp hợp lệ nào để lưu.');
       return;
     }
 
     const originProjectId = project.id;
-    const chosenChars = castProposal.characters.filter((_, i) => selectedCharIndices[i]);
-    const chosenFactions = castProposal.factions.filter((_, i) => selectedFactionIndices[i]);
-    const chosenLinks = castProposal.links.filter((_, i) => selectedLinkIndices[i]);
-
-    if (chosenChars.length === 0 && chosenFactions.length === 0 && chosenLinks.length === 0) {
-      onNotify('Hãy tick chọn ít nhất một mục để lưu.');
-      return;
-    }
-
     setSavingCast(true);
     try {
       const nameToId = new Map<string, string>();
       nodes.forEach((n) => nameToId.set(n.name.trim().toLowerCase(), n.id));
 
-      let createdChars = 0;
-      for (const ch of chosenChars) {
-        const res = await webApi.createNode(originProjectId, {
-          type: 'character',
-          name: ch.name,
-          role: ch.role,
-          gender: ch.gender || '',
-          personality: ch.personality || '',
-          status: ch.status || 'Còn sống',
-          desc: ch.desc || '',
-        });
-        if (res.data?.id) {
-          nameToId.set(ch.name.trim().toLowerCase(), res.data.id);
-          createdChars += 1;
+      const remainingNodes: OutlineDraftNode[] = [];
+      let savedNodeCount = 0;
+
+      for (const dn of draftNodes) {
+        const trimmedName = dn.name.trim();
+        if (!trimmedName) {
+          remainingNodes.push(dn);
+          continue;
+        }
+        const key = trimmedName.toLowerCase();
+        if (nameToId.has(key)) {
+          // Already exists in DB — skip duplicate create so links can still reference it
+          continue;
+        }
+        try {
+          const fullDesc = [dn.desc.trim(), dn.goals.trim() ? `Mục tiêu: ${dn.goals.trim()}` : '']
+            .filter(Boolean)
+            .join('\n');
+          const payload: Record<string, unknown> = {
+            type: dn.type,
+            name: trimmedName,
+            role: dn.role.trim(),
+            desc: fullDesc,
+            status: dn.status || (dn.type === 'character' ? 'Còn sống' : 'Đang hoạt động'),
+          };
+          if (dn.type === 'character') {
+            payload.gender = dn.gender || '';
+            payload.personality = dn.personality.trim();
+          } else if (dn.type === 'faction') {
+            payload.alignment = dn.alignment || dn.role.trim() || 'TRUNG LẬP';
+            payload.leader = dn.leader || '';
+            payload.motto = dn.motto || dn.personality.trim();
+          }
+          const res = await webApi.createNode(originProjectId, payload);
+          if (res.data?.id) {
+            nameToId.set(key, res.data.id);
+            savedNodeCount += 1;
+          } else {
+            remainingNodes.push(dn);
+          }
+        } catch {
+          remainingNodes.push(dn);
         }
       }
 
-      let createdFactions = 0;
-      for (const fac of chosenFactions) {
-        const res = await webApi.createNode(originProjectId, {
-          type: 'faction',
-          name: fac.name,
-          subType: fac.subType || 'Trung lập',
-          alignment: fac.alignment || 'TRUNG LẬP',
-          status: fac.status || 'Đang hoạt động',
-          leader: fac.leader || '',
-          motto: fac.motto || '',
-          desc: fac.desc || '',
-        });
-        if (res.data?.id) {
-          nameToId.set(fac.name.trim().toLowerCase(), res.data.id);
-          createdFactions += 1;
-        }
-      }
+      const remainingLinks: OutlineDraftLink[] = [];
+      let savedLinkCount = 0;
 
-      let createdLinks = 0;
-      for (const lk of chosenLinks) {
-        const srcId = nameToId.get(lk.sourceName.trim().toLowerCase());
-        const tgtId = nameToId.get(lk.targetName.trim().toLowerCase());
-        if (!srcId || !tgtId || srcId === tgtId) continue;
+      for (const dl of draftLinks) {
+        const srcId = nameToId.get(dl.sourceName.trim().toLowerCase());
+        const tgtId = nameToId.get(dl.targetName.trim().toLowerCase());
+        if (!srcId || !tgtId || srcId === tgtId || !dl.label.trim()) {
+          remainingLinks.push(dl);
+          continue;
+        }
         try {
           await webApi.createLink({
             source: srcId,
             target: tgtId,
-            label: lk.label,
-            tone: lk.tone || 'loyalty',
-            type: lk.type || 'solid',
+            label: dl.label.trim(),
+            tone: dl.tone || 'loyalty',
+            type: dl.type || 'solid',
             category: 'RELATED',
           });
-          createdLinks += 1;
+          savedLinkCount += 1;
         } catch {
-          // skip duplicate or failed individual link
+          remainingLinks.push(dl);
         }
       }
 
       if (activeProjectIdRef.current === originProjectId) {
-        // Also enrich Section 2 text fields if currently empty so the outline stays synchronized
-        const outlinePatch: Partial<Omit<ProjectOutline, 'chapters'>> = {};
-        if (!outline.characterProfiles.trim() && chosenChars.length > 0) {
-          outlinePatch.characterProfiles = chosenChars
-            .map(
-              (c) =>
-                `- ${c.name} (${c.role}): ${[c.personality, c.desc].filter(Boolean).join(' — ')}`
-            )
-            .join('\n');
-          outlinePatch.characterOverview = outlinePatch.characterProfiles;
-        }
-        if (!outline.relationshipsAndFactions.trim() && (chosenFactions.length > 0 || chosenLinks.length > 0)) {
-          const lines: string[] = [];
-          chosenFactions.forEach((f) =>
-            lines.push(`- Phe phái ${f.name} (${f.alignment || 'Trung lập'}): ${f.desc || f.motto || ''}`)
-          );
-          chosenLinks.forEach((l) =>
-            lines.push(`- ${l.sourceName} —[${l.label}]→ ${l.targetName}`)
-          );
-          outlinePatch.relationshipsAndFactions = lines.join('\n');
-        }
-        if (Object.keys(outlinePatch).length > 0) {
-          onUpdateProjectOutline(outlinePatch);
-        }
-
-        setCastProposal(null);
-        setCastAiPrompt('');
+        onUpdateProjectOutline({
+          draftNodes: remainingNodes,
+          draftLinks: remainingLinks,
+        });
         await onRefreshGraph();
       }
 
+      const failedCount = remainingNodes.length + remainingLinks.length;
       onNotify(
-        `Đã lưu vào Thế giới: ${createdChars} nhân vật, ${createdFactions} phe phái, ${createdLinks} mối quan hệ.`
+        failedCount === 0
+          ? `Đã lưu thành công ${savedNodeCount} node và ${savedLinkCount} quan hệ vào Database!`
+          : `Đã lưu ${savedNodeCount} node, ${savedLinkCount} quan hệ (còn ${failedCount} mục chưa lưu được, vẫn giữ lại trong nháp).`
       );
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : 'Không thể lưu danh sách vào Thế giới.');
+      onNotify(err instanceof Error ? err.message : 'Không thể lưu các node nháp vào Database.');
     } finally {
       setSavingCast(false);
     }
@@ -926,7 +1018,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         </section>
 
         {/* ============================================================ */}
-        {/* SECTION 2: HỆ THỐNG NHÂN VẬT & MỐI QUAN HỆ                   */}
+        {/* SECTION 2: KHỞI TẠO NODE TRỌNG TÂM & QUAN HỆ (NHÁP CHƯA LƯU) */}
         {/* ============================================================ */}
         <section className="outline-section-card">
           <button
@@ -934,275 +1026,381 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             className="outline-section-header"
             onClick={() => setShowSection2((v) => !v)}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Users size={16} color="var(--accent)" />
               <span style={{ fontSize: 14.5, fontWeight: 700 }}>
-                2. Hệ thống nhân vật & Mối quan hệ
+                2. Tạo Node trọng tâm & Mối quan hệ (Bản nháp)
               </span>
-              <span className="brand-badge">{nodes.length} thực thể trong Thế giới</span>
+              <span className="brand-badge">
+                {draftNodes.length} node nháp · {draftLinks.length} quan hệ nháp
+              </span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                ({nodes.length} đã lưu DB)
+              </span>
             </div>
             {showSection2 ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
 
           {showSection2 && (
-            <>
-              <div className="ai-outline-bar">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+              {/* AI Generate into Staging */}
+              <div className="ai-outline-bar" style={{ marginTop: 0 }}>
                 <input
                   className="text-input"
                   style={{ flex: 1, minWidth: 220 }}
                   value={castAiPrompt}
                   disabled={generatingCast || savingCast || locked}
                   onChange={(e) => setCastAiPrompt(e.target.value)}
-                  placeholder="Gợi ý thêm (tùy chọn) — VD: Tạo 4 nhân vật chính/phản diện, 2 phe phái đối lập và các quan hệ ràng buộc..."
+                  placeholder="Gợi ý cho AI (tùy chọn) — VD: Tạo 4 nhân vật chính/phản diện, 2 phe phái đối lập và các quan hệ..."
                 />
                 <button
                   type="button"
                   className="primary-btn"
                   disabled={generatingCast || savingCast || locked}
                   onClick={() => void handleGenerateWorldCast()}
-                  title="AI đề xuất Nhân vật, Phe phái và Mối quan hệ để lưu trực tiếp vào đồ thị Thế giới"
+                  title="AI tạo bản nháp Nhân vật, Phe phái và Quan hệ (chưa lưu vào Database)"
                 >
                   {generatingCast ? (
                     <>
-                      <Loader2 size={14} className="spin" /> Đang tạo tuyến nhân vật...
+                      <Loader2 size={14} className="spin" /> Đang tạo nháp...
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> AI tạo Nhân vật, Phe phái & Quan hệ
+                      <Sparkles size={14} /> AI tạo Node nháp
                     </>
                   )}
                 </button>
               </div>
 
-              {/* AI Cast Proposal Review Box */}
-              {castProposal && (
-                <div className="card" style={{ marginTop: 12, borderColor: 'var(--border-gold)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <strong style={{ fontSize: 13.5, color: 'var(--accent)' }}>
-                      Đề xuất từ AI — Tick chọn mục muốn lưu vào Thế giới (Đồ thị)
-                    </strong>
+              {/* Manual Add Draft Node Buttons */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="outline-label" style={{ marginRight: 4 }}>Tự thêm node nháp:</span>
+                  {(['character', 'faction', 'location', 'item'] as const).map((t) => (
                     <button
+                      key={t}
                       type="button"
-                      className="icon-btn"
-                      style={{ height: 24, padding: '0 4px' }}
-                      onClick={() => setCastProposal(null)}
+                      className="icon-btn bordered"
+                      style={{ height: 28, fontSize: 12, borderColor: `${DRAFT_NODE_TYPE_META[t].color}55` }}
+                      disabled={locked || savingCast}
+                      onClick={() => handleAddDraftNode(t)}
                     >
-                      <X size={14} />
+                      <Plus size={12} color={DRAFT_NODE_TYPE_META[t].color} />
+                      <span>{DRAFT_NODE_TYPE_META[t].label}</span>
                     </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Staged Draft Nodes List */}
+              {draftNodes.length === 0 ? (
+                <div className="scene-empty-box">
+                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa trước khi lưu vào Database.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {draftNodes.map((dn, idx) => {
+                    const meta = DRAFT_NODE_TYPE_META[dn.type];
+                    return (
+                      <div
+                        key={dn.id}
+                        className="scene-card"
+                        style={{ borderLeft: `3px solid ${meta.color}` }}
+                      >
+                        <div className="scene-card-head" style={{ flexWrap: 'wrap' }}>
+                          <span
+                            className="scene-index-badge"
+                            style={{ color: meta.color, borderColor: `${meta.color}55` }}
+                          >
+                            #{idx + 1} · {meta.label}
+                          </span>
+                          <select
+                            className="select-input"
+                            style={{ width: 145, height: 28, fontSize: 12 }}
+                            disabled={locked || savingCast}
+                            value={dn.type}
+                            onChange={(e) =>
+                              handleUpdateDraftNode(dn.id, {
+                                type: e.target.value as OutlineDraftNode['type'],
+                              })
+                            }
+                          >
+                            <option value="character">Nhân vật</option>
+                            <option value="faction">Phe phái / Tổ chức</option>
+                            <option value="location">Địa điểm</option>
+                            <option value="item">Vật phẩm</option>
+                          </select>
+                          <input
+                            className="scene-title-input"
+                            style={{ flex: 1, minWidth: 160 }}
+                            readOnly={locked || savingCast}
+                            value={dn.name}
+                            onChange={(e) => handleUpdateDraftNode(dn.id, { name: e.target.value })}
+                            placeholder={`Tên ${meta.label.toLowerCase()}...`}
+                          />
+                          <input
+                            className="scene-title-input"
+                            style={{ width: 170 }}
+                            readOnly={locked || savingCast}
+                            value={dn.role}
+                            onChange={(e) => handleUpdateDraftNode(dn.id, { role: e.target.value })}
+                            placeholder="Vai trò (Chính, Phản diện...)"
+                          />
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ height: 26, padding: '0 6px', color: 'var(--danger)' }}
+                            disabled={locked || savingCast}
+                            title="Xóa node nháp này"
+                            onClick={() => handleDeleteDraftNode(dn.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+
+                        <div className="outline-grid" style={{ marginTop: 6 }}>
+                          <div className="outline-field">
+                            <label className="outline-label">
+                              {dn.type === 'character'
+                                ? 'Tính cách & Cách ăn nói'
+                                : dn.type === 'faction'
+                                  ? 'Tôn chỉ & Lập trường'
+                                  : 'Đặc điểm nổi bật'}
+                            </label>
+                            <AutoGrowTextarea
+                              className="outline-textarea"
+                              rows={2}
+                              readOnly={locked || savingCast}
+                              value={dn.personality}
+                              onChange={(e) =>
+                                handleUpdateDraftNode(dn.id, { personality: e.target.value })
+                              }
+                              placeholder={
+                                dn.type === 'character'
+                                  ? 'Tính cách, khẩu ngữ, thái độ, cách xưng hô...'
+                                  : 'Đặc trưng, khẩu hiệu hoặc thuộc tính cốt lõi...'
+                              }
+                            />
+                          </div>
+
+                          <div className="outline-field">
+                            <label className="outline-label">
+                              {dn.type === 'character'
+                                ? 'Mục tiêu động (Dài hạn & Ngắn hạn)'
+                                : dn.type === 'faction'
+                                  ? 'Thủ lĩnh & Mục tiêu phe phái'
+                                  : 'Vai trò trong cốt truyện'}
+                            </label>
+                            <AutoGrowTextarea
+                              className="outline-textarea"
+                              rows={2}
+                              readOnly={locked || savingCast}
+                              value={dn.goals}
+                              onChange={(e) =>
+                                handleUpdateDraftNode(dn.id, { goals: e.target.value })
+                              }
+                              placeholder="Mục tiêu xuyên suốt truyện và mục tiêu ngắn hạn..."
+                            />
+                          </div>
+
+                          <div className="outline-field outline-field-full">
+                            <label className="outline-label">Mô tả chi tiết (Ngoại hình, nền tảng, điểm mạnh/yếu)</label>
+                            <AutoGrowTextarea
+                              className="outline-textarea"
+                              rows={2}
+                              readOnly={locked || savingCast}
+                              value={dn.desc}
+                              onChange={(e) => handleUpdateDraftNode(dn.id, { desc: e.target.value })}
+                              placeholder="Ngoại hình/đặc điểm nhận dạng, tiểu sử, điểm mạnh và điểm yếu..."
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Staged Draft Links Builder */}
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div className="outline-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Link2 size={12} color="var(--accent)" />
+                  Mối quan hệ nháp ({draftLinks.length})
+                </div>
+
+                {(() => {
+                  const selectableNames = Array.from(
+                    new Set([
+                      ...draftNodes.map((n) => n.name.trim()).filter(Boolean),
+                      ...nodes.map((n) => n.name.trim()).filter(Boolean),
+                    ])
+                  );
+                  return (
+                    <form
+                      onSubmit={handleAddDraftLink}
+                      style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+                    >
+                      <select
+                        className="select-input"
+                        style={{ flex: 1, minWidth: 140, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkSource}
+                        onChange={(e) => setNewDraftLinkSource(e.target.value)}
+                      >
+                        <option value="">-- Nguồn --</option>
+                        {selectableNames.map((name) => (
+                          <option key={`src-${name}`} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="text-input"
+                        style={{ flex: 1, minWidth: 150, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkLabel}
+                        onChange={(e) => setNewDraftLinkLabel(e.target.value)}
+                        placeholder="Quan hệ (Đồng minh, Kẻ thù...)"
+                      />
+                      <select
+                        className="select-input"
+                        style={{ width: 120, height: 32, fontSize: 12 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkTone}
+                        onChange={(e) => setNewDraftLinkTone(e.target.value)}
+                      >
+                        <option value="loyalty">Vàng (Gắn kết)</option>
+                        <option value="hostile">Đỏ (Đối địch)</option>
+                        <option value="sect">Cam (Phe phái)</option>
+                        <option value="possession">Xanh lá (Sở hữu)</option>
+                        <option value="location">Tím (Địa điểm)</option>
+                      </select>
+                      <select
+                        className="select-input"
+                        style={{ flex: 1, minWidth: 140, height: 32, fontSize: 12.5 }}
+                        disabled={locked || savingCast}
+                        value={newDraftLinkTarget}
+                        onChange={(e) => setNewDraftLinkTarget(e.target.value)}
+                      >
+                        <option value="">-- Đích --</option>
+                        {selectableNames.map((name) => (
+                          <option key={`tgt-${name}`} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        className="icon-btn bordered"
+                        style={{ height: 32, fontSize: 12 }}
+                        disabled={locked || savingCast}
+                      >
+                        <Plus size={13} /> Thêm
+                      </button>
+                    </form>
+                  );
+                })()}
+
+                {draftLinks.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {draftLinks.map((dl) => (
+                      <div
+                        key={dl.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '6px 10px',
+                          borderRadius: 8,
+                          background: 'var(--bg-paper)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span>
+                          <strong>{dl.sourceName}</strong>{' '}
+                          <span className="brand-badge">— {dl.label} →</span>{' '}
+                          <strong>{dl.targetName}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ height: 22, padding: '0 4px', color: 'var(--danger)' }}
+                          disabled={locked || savingCast}
+                          onClick={() => handleDeleteDraftLink(dl.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
+                )}
+              </div>
 
-                  {castProposal.characters.length > 0 && (
-                    <div>
-                      <div className="outline-label" style={{ marginBottom: 6 }}>
-                        Nhân vật ({castProposal.characters.length})
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {castProposal.characters.map((ch, idx) => (
-                          <label
-                            key={`char-${idx}`}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: 8,
-                              padding: '7px 10px',
-                              borderRadius: 8,
-                              background: 'var(--bg-elevated)',
-                              border: '1px solid var(--border-subtle)',
-                              cursor: 'pointer',
-                              fontSize: 12.5,
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedCharIndices[idx])}
-                              onChange={(e) =>
-                                setSelectedCharIndices((prev) => ({ ...prev, [idx]: e.target.checked }))
-                              }
-                            />
-                            <div style={{ flex: 1 }}>
-                              <strong>{ch.name}</strong>{' '}
-                              <span className="node-pill" style={{ color: 'var(--node-character)' }}>
-                                {ch.role}
-                              </span>
-                              {ch.personality && (
-                                <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
-                                  <em>Tính cách / ăn nói:</em> {ch.personality}
-                                </div>
-                              )}
-                              {ch.desc && (
-                                <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{ch.desc}</div>
-                              )}
-                            </div>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {castProposal.factions.length > 0 && (
-                    <div>
-                      <div className="outline-label" style={{ marginBottom: 6 }}>
-                        Phe phái / Tổ chức ({castProposal.factions.length})
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {castProposal.factions.map((fac, idx) => (
-                          <label
-                            key={`fac-${idx}`}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: 8,
-                              padding: '7px 10px',
-                              borderRadius: 8,
-                              background: 'var(--bg-elevated)',
-                              border: '1px solid var(--border-subtle)',
-                              cursor: 'pointer',
-                              fontSize: 12.5,
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedFactionIndices[idx])}
-                              onChange={(e) =>
-                                setSelectedFactionIndices((prev) => ({
-                                  ...prev,
-                                  [idx]: e.target.checked,
-                                }))
-                              }
-                            />
-                            <div style={{ flex: 1 }}>
-                              <strong>{fac.name}</strong>{' '}
-                              <span className="node-pill" style={{ color: 'var(--node-faction)' }}>
-                                {fac.alignment || fac.subType || 'Tổ chức'}
-                              </span>
-                              {fac.leader && (
-                                <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 6 }}>
-                                  Thủ lĩnh: {fac.leader}
-                                </span>
-                              )}
-                              {fac.desc && (
-                                <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{fac.desc}</div>
-                              )}
-                            </div>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {castProposal.links.length > 0 && (
-                    <div>
-                      <div className="outline-label" style={{ marginBottom: 6 }}>
-                        Mối quan hệ ({castProposal.links.length})
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        {castProposal.links.map((lk, idx) => (
-                          <label
-                            key={`lk-${idx}`}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '6px 10px',
-                              borderRadius: 8,
-                              background: 'var(--bg-elevated)',
-                              border: '1px solid var(--border-subtle)',
-                              cursor: 'pointer',
-                              fontSize: 12.5,
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedLinkIndices[idx])}
-                              onChange={(e) =>
-                                setSelectedLinkIndices((prev) => ({ ...prev, [idx]: e.target.checked }))
-                              }
-                            />
-                            <Link2 size={12} color="var(--accent)" />
-                            <span>
-                              <strong>{lk.sourceName}</strong> —[{lk.label}]→{' '}
-                              <strong>{lk.targetName}</strong>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              {/* Commit to Database Action Bar */}
+              {(draftNodes.length > 0 || draftLinks.length > 0) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--border-gold)',
+                  }}
+                >
+                  <span style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+                    <strong>Chưa lưu vào Database:</strong> {draftNodes.length} node nháp ·{' '}
+                    {draftLinks.length} quan hệ nháp
+                  </span>
+                  <div style={{ display: 'flex', gap: 8 }}>
                     <button
                       type="button"
                       className="icon-btn bordered"
-                      disabled={savingCast}
-                      onClick={() => setCastProposal(null)}
+                      style={{ color: 'var(--danger)' }}
+                      disabled={savingCast || locked}
+                      onClick={() => {
+                        if (window.confirm('Xóa toàn bộ node và quan hệ nháp chưa lưu?')) {
+                          onUpdateProjectOutline({ draftNodes: [], draftLinks: [] });
+                        }
+                      }}
                     >
-                      Bỏ qua
+                      <Trash2 size={13} /> Xóa nháp
                     </button>
                     <button
                       type="button"
                       className="primary-btn"
-                      disabled={savingCast}
-                      onClick={() => void handleSaveProposedCast()}
+                      disabled={savingCast || locked}
+                      onClick={() => void handleCommitDraftCastToDB()}
                     >
                       {savingCast ? (
                         <>
-                          <Loader2 size={14} className="spin" /> Đang lưu vào Thế giới...
+                          <Loader2 size={14} className="spin" /> Đang lưu vào Database...
                         </>
                       ) : (
                         <>
-                          <Check size={14} /> Lưu các mục đã chọn vào Thế giới
+                          <Database size={14} /> Lưu vào Database ({draftNodes.length} node · {draftLinks.length} quan hệ)
                         </>
                       )}
                     </button>
                   </div>
                 </div>
               )}
-
-              <div className="outline-grid">
-                <div className="outline-field outline-field-full">
-                  <label className="outline-label">Hồ sơ nhân vật & Phân vai</label>
-                  <AutoGrowTextarea
-                    className="outline-textarea"
-                    rows={3}
-                    readOnly={locked}
-                    value={outline.characterProfiles}
-                    onChange={(e) =>
-                      onUpdateProjectOutline({
-                        characterProfiles: e.target.value,
-                        characterOverview: e.target.value,
-                      })
-                    }
-                    placeholder="Tính cách, ngoại hình/đặc điểm nhận dạng, thông tin nền, cách ăn nói (khẩu ngữ, thái độ, xưng hô), điểm mạnh/yếu; phân rõ nhân vật chính, phụ, phản diện, bạn thân, đối thủ..."
-                  />
-                </div>
-
-                <div className="outline-field">
-                  <label className="outline-label">Mục tiêu động theo từng chương</label>
-                  <AutoGrowTextarea
-                    className="outline-textarea"
-                    rows={3}
-                    readOnly={locked}
-                    value={outline.characterGoals}
-                    onChange={(e) => onUpdateProjectOutline({ characterGoals: e.target.value })}
-                    placeholder="Mục tiêu dài hạn (xuyên suốt truyện) và mục tiêu ngắn hạn (thay đổi theo từng chương/giai đoạn)..."
-                  />
-                </div>
-
-                <div className="outline-field">
-                  <label className="outline-label">Sơ đồ mối quan hệ & Phe phái</label>
-                  <AutoGrowTextarea
-                    className="outline-textarea"
-                    rows={3}
-                    readOnly={locked}
-                    value={outline.relationshipsAndFactions}
-                    onChange={(e) =>
-                      onUpdateProjectOutline({ relationshipsAndFactions: e.target.value })
-                    }
-                    placeholder="Đồng minh, kẻ thù, lợi dụng lẫn nhau và trạng thái lòng tin/thù hận hiện tại qua từng giai đoạn..."
-                  />
-                </div>
-              </div>
-            </>
+            </div>
           )}
         </section>
 
