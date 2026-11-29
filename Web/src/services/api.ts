@@ -204,14 +204,29 @@ class WebApiClient {
     );
   }
 
+  private pendingNodeUpdates = new Map<string, Promise<unknown>>();
+
   async updateNode(nodeId: string, payload: Record<string, unknown>) {
-    return this.request<{ success: boolean; data: StoryNode; message?: string }>(
-      `/nodes/${encodeURIComponent(nodeId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
+    const prev = this.pendingNodeUpdates.get(nodeId) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(() =>
+        this.request<{ success: boolean; data: StoryNode; message?: string }>(
+          `/nodes/${encodeURIComponent(nodeId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        )
+      );
+    this.pendingNodeUpdates.set(nodeId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.pendingNodeUpdates.get(nodeId) === run) {
+        this.pendingNodeUpdates.delete(nodeId);
       }
-    );
+    }
   }
 
   async deleteNode(nodeId: string) {

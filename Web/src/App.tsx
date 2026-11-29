@@ -29,7 +29,12 @@ import { OutlineView } from './components/OutlineView';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
 import { ApiError, webApi } from './services/api';
-import { EMPTY_CHAPTER_OUTLINE, EMPTY_PROJECT_OUTLINE, webStorage } from './services/storage';
+import {
+  EMPTY_CHAPTER_OUTLINE,
+  EMPTY_PROJECT_OUTLINE,
+  serializeDraftNodeCanonical,
+  webStorage,
+} from './services/storage';
 import type {
   AuthUser,
   ChapterOutline,
@@ -501,7 +506,10 @@ export default function App() {
         draftNodes: (Array.isArray(src.draftNodes) ? src.draftNodes : []).flatMap((n) => {
           if (!acceptedNodeSet.has(n.id)) return [n];
           const submittedSnapshot = acceptedNodeSnapshots[n.id];
-          if (submittedSnapshot !== undefined && JSON.stringify(n) !== submittedSnapshot) {
+          if (
+            submittedSnapshot !== undefined &&
+            serializeDraftNodeCanonical(n) !== submittedSnapshot
+          ) {
             const savedId = draftIdToSavedId[n.id] || n.savedNodeId;
             return [savedId ? { ...n, savedNodeId: savedId } : n];
           }

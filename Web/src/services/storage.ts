@@ -23,6 +23,78 @@ const KEYS = {
   LAST_CHAPTER_ID: 'story_web_last_chapter_id',
 };
 
+export function serializeDraftNodeCanonical(n: {
+  id?: string;
+  savedNodeId?: string;
+  type?: string;
+  name?: string;
+  role?: string;
+  subType?: string;
+  status?: string;
+  statusEvent?: string;
+  desc?: string;
+  goals?: string;
+  speechStyle?: string;
+  gender?: string;
+  dob?: string;
+  age?: string;
+  birthplace?: string;
+  weapon?: string;
+  personality?: string;
+  alignment?: string;
+  leader?: string;
+  headquarters?: string;
+  seniorMembers?: string;
+  members?: string;
+  subFactions?: string;
+  motto?: string;
+  region?: string;
+  ruler?: string;
+  climate?: string;
+  terrain?: string;
+  dangerLevel?: string;
+  rarity?: string;
+  holderOrLocation?: string;
+  origin?: string;
+  element?: string;
+}): string {
+  return JSON.stringify({
+    id: n.id ?? '',
+    savedNodeId: n.savedNodeId ?? '',
+    type: n.type ?? 'character',
+    name: n.name ?? '',
+    role: n.role ?? '',
+    subType: n.subType ?? '',
+    status: n.status ?? '',
+    statusEvent: n.statusEvent ?? '',
+    desc: n.desc ?? '',
+    goals: n.goals ?? '',
+    speechStyle: n.speechStyle ?? '',
+    gender: n.gender ?? '',
+    dob: n.dob ?? '',
+    age: n.age ?? '',
+    birthplace: n.birthplace ?? '',
+    weapon: n.weapon ?? '',
+    personality: n.personality ?? '',
+    alignment: n.alignment ?? '',
+    leader: n.leader ?? '',
+    headquarters: n.headquarters ?? '',
+    seniorMembers: n.seniorMembers ?? '',
+    members: n.members ?? '',
+    subFactions: n.subFactions ?? '',
+    motto: n.motto ?? '',
+    region: n.region ?? '',
+    ruler: n.ruler ?? '',
+    climate: n.climate ?? '',
+    terrain: n.terrain ?? '',
+    dangerLevel: n.dangerLevel ?? '',
+    rarity: n.rarity ?? '',
+    holderOrLocation: n.holderOrLocation ?? '',
+    origin: n.origin ?? '',
+    element: n.element ?? '',
+  });
+}
+
 export const EMPTY_CHAPTER_OUTLINE: ChapterOutline = {
   axisType: '',
   chapterAxis: '',

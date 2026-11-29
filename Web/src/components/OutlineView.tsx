@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
-import { EMPTY_CHAPTER_OUTLINE } from '../services/storage';
+import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
 import { parseStringList } from '../constants/nodeOptions';
 import {
   createEmptyNodeForm,
@@ -1265,7 +1265,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             draftIdToSavedId.set(dn.id, resolvedId);
             registerSavedNode(trimmedName, resolvedId);
             acceptedNodeIds.push(dn.id);
-            acceptedNodeSnapshots[dn.id] = JSON.stringify(dn);
+            acceptedNodeSnapshots[dn.id] = serializeDraftNodeCanonical(dn);
           } else {
             failedNodeCount += 1;
           }
