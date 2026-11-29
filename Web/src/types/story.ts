@@ -232,14 +232,38 @@ export interface OutlineDraftNode {
   type: 'character' | 'faction' | 'location' | 'item';
   name: string;
   role: string;
-  personality: string;
-  goals: string;
+  status: string;
   desc: string;
+  /** Biến mới cho dàn ý: Mục tiêu động (dài hạn & ngắn hạn) */
+  goals: string;
+  /** Biến mới cho nhân vật: Cách ăn nói, khẩu ngữ, thái độ, xưng hô */
+  speechStyle?: string;
+  /** Character fields (matching World Graph) */
   gender?: string;
-  status?: string;
+  dob?: string;
+  age?: string;
+  birthplace?: string;
+  weapon?: string;
+  personality: string;
+  /** Faction fields (matching World Graph) */
   alignment?: string;
   leader?: string;
+  headquarters?: string;
+  seniorMembers?: string;
+  members?: string;
+  subFactions?: string;
   motto?: string;
+  /** Location fields (matching World Graph) */
+  region?: string;
+  ruler?: string;
+  climate?: string;
+  terrain?: string;
+  dangerLevel?: string;
+  /** Item fields (matching World Graph) */
+  rarity?: string;
+  holderOrLocation?: string;
+  origin?: string;
+  element?: string;
 }
 
 export interface OutlineDraftLink {

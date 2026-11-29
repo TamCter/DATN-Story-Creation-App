@@ -334,10 +334,32 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       type,
       name: '',
       role: meta.defaultRole,
-      personality: '',
-      goals: '',
-      desc: '',
       status: type === 'character' ? 'Còn sống' : type === 'faction' ? 'Đang hoạt động' : '',
+      desc: '',
+      goals: '',
+      speechStyle: '',
+      gender: '',
+      dob: '',
+      age: '',
+      birthplace: '',
+      weapon: '',
+      personality: '',
+      alignment: type === 'faction' ? 'TRUNG LẬP' : '',
+      leader: '',
+      headquarters: '',
+      seniorMembers: '',
+      members: '',
+      subFactions: '',
+      motto: '',
+      region: '',
+      ruler: '',
+      climate: '',
+      terrain: '',
+      dangerLevel: '',
+      rarity: '',
+      holderOrLocation: '',
+      origin: '',
+      element: '',
     };
     onUpdateProjectOutline({ draftNodes: [...draftNodes, nextNode] });
   };
@@ -678,7 +700,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           continue;
         }
         try {
-          const fullDesc = [dn.desc.trim(), dn.goals.trim() ? `Mục tiêu: ${dn.goals.trim()}` : '']
+          const fullDesc = [
+            dn.desc.trim(),
+            dn.goals.trim() ? `Mục tiêu: ${dn.goals.trim()}` : '',
+            dn.speechStyle?.trim() ? `Cách ăn nói: ${dn.speechStyle.trim()}` : '',
+          ]
             .filter(Boolean)
             .join('\n');
           const payload: Record<string, unknown> = {
@@ -686,15 +712,36 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             name: trimmedName,
             role: dn.role.trim(),
             desc: fullDesc,
-            status: dn.status || (dn.type === 'character' ? 'Còn sống' : 'Đang hoạt động'),
+            status: dn.status?.trim() || (dn.type === 'character' ? 'Còn sống' : 'Đang hoạt động'),
           };
           if (dn.type === 'character') {
-            payload.gender = dn.gender || '';
-            payload.personality = dn.personality.trim();
+            payload.gender = (dn.gender || '').trim();
+            payload.dob = (dn.dob || '').trim();
+            payload.age = (dn.age || '').trim();
+            payload.birthplace = (dn.birthplace || '').trim();
+            payload.weapon = (dn.weapon || '').trim();
+            payload.personality = [dn.personality.trim(), dn.speechStyle?.trim()]
+              .filter(Boolean)
+              .join(' · ');
           } else if (dn.type === 'faction') {
-            payload.alignment = dn.alignment || dn.role.trim() || 'TRUNG LẬP';
-            payload.leader = dn.leader || '';
-            payload.motto = dn.motto || dn.personality.trim();
+            payload.alignment = (dn.alignment || dn.role || 'TRUNG LẬP').trim();
+            payload.leader = (dn.leader || '').trim();
+            payload.headquarters = (dn.headquarters || '').trim();
+            payload.seniorMembers = (dn.seniorMembers || '').trim();
+            payload.members = (dn.members || '').trim();
+            payload.subFactions = (dn.subFactions || '').trim();
+            payload.motto = (dn.motto || '').trim();
+          } else if (dn.type === 'location') {
+            payload.region = (dn.region || '').trim();
+            payload.ruler = (dn.ruler || '').trim();
+            payload.climate = (dn.climate || '').trim();
+            payload.terrain = (dn.terrain || '').trim();
+            payload.dangerLevel = (dn.dangerLevel || '').trim();
+          } else if (dn.type === 'item') {
+            payload.rarity = (dn.rarity || '').trim();
+            payload.holderOrLocation = (dn.holderOrLocation || '').trim();
+            payload.origin = (dn.origin || '').trim();
+            payload.element = (dn.element || '').trim();
           }
           const res = await webApi.createNode(originProjectId, payload);
           if (res.data?.id) {
@@ -1160,26 +1207,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                         <div className="outline-grid" style={{ marginTop: 6 }}>
                           <div className="outline-field">
-                            <label className="outline-label">
-                              {dn.type === 'character'
-                                ? 'Tính cách & Cách ăn nói'
-                                : dn.type === 'faction'
-                                  ? 'Tôn chỉ & Lập trường'
-                                  : 'Đặc điểm nổi bật'}
-                            </label>
-                            <AutoGrowTextarea
-                              className="outline-textarea"
-                              rows={2}
+                            <label className="outline-label">Trạng thái</label>
+                            <input
+                              className="text-input"
                               readOnly={locked || savingCast}
-                              value={dn.personality}
-                              onChange={(e) =>
-                                handleUpdateDraftNode(dn.id, { personality: e.target.value })
-                              }
-                              placeholder={
-                                dn.type === 'character'
-                                  ? 'Tính cách, khẩu ngữ, thái độ, cách xưng hô...'
-                                  : 'Đặc trưng, khẩu hiệu hoặc thuộc tính cốt lõi...'
-                              }
+                              value={dn.status || ''}
+                              onChange={(e) => handleUpdateDraftNode(dn.id, { status: e.target.value })}
+                              placeholder="VD: Còn sống / Đang hoạt động"
                             />
                           </div>
 
@@ -1187,21 +1221,244 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                             <label className="outline-label">
                               {dn.type === 'character'
                                 ? 'Mục tiêu động (Dài hạn & Ngắn hạn)'
-                                : dn.type === 'faction'
-                                  ? 'Thủ lĩnh & Mục tiêu phe phái'
-                                  : 'Vai trò trong cốt truyện'}
+                                : 'Mục tiêu / Vai trò trong cốt truyện'}
                             </label>
-                            <AutoGrowTextarea
-                              className="outline-textarea"
-                              rows={2}
+                            <input
+                              className="text-input"
                               readOnly={locked || savingCast}
                               value={dn.goals}
-                              onChange={(e) =>
-                                handleUpdateDraftNode(dn.id, { goals: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateDraftNode(dn.id, { goals: e.target.value })}
                               placeholder="Mục tiêu xuyên suốt truyện và mục tiêu ngắn hạn..."
                             />
                           </div>
+
+                          {dn.type === 'character' && (
+                            <>
+                              <div className="outline-field">
+                                <label className="outline-label">Giới tính</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.gender || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { gender: e.target.value })}
+                                  placeholder="Nam / Nữ / Khác"
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Ngày sinh (DD/MM/YYYY)</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.dob || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { dob: e.target.value })}
+                                  placeholder="VD: 15/08/1998"
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Tuổi</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.age || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { age: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Nơi sinh</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.birthplace || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { birthplace: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Vật phẩm / Vũ khí (phân tách bằng dấu phẩy)</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.weapon || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { weapon: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Tính cách</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.personality}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { personality: e.target.value })
+                                  }
+                                  placeholder="Trầm tĩnh, quyết đoán, đa nghi..."
+                                />
+                              </div>
+                              <div className="outline-field outline-field-full">
+                                <label className="outline-label">Cách ăn nói (Khẩu ngữ, thái độ, xưng hô)</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.speechStyle || ''}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { speechStyle: e.target.value })
+                                  }
+                                  placeholder="VD: Nói ngắn gọn, hay mỉa mai, xưng 'tôi - cậu'..."
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {dn.type === 'faction' && (
+                            <>
+                              <div className="outline-field">
+                                <label className="outline-label">Thủ lĩnh / Đại diện</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.leader || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { leader: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Trụ sở</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.headquarters || ''}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { headquarters: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Thành viên cấp cao</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.seniorMembers || ''}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { seniorMembers: e.target.value })
+                                  }
+                                  placeholder="Phân tách bằng dấu phẩy"
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Thành viên</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.members || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { members: e.target.value })}
+                                  placeholder="Phân tách bằng dấu phẩy"
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Tổ chức trực thuộc</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.subFactions || ''}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { subFactions: e.target.value })
+                                  }
+                                  placeholder="Phân tách bằng dấu phẩy"
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Tôn chỉ / Khẩu hiệu</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.motto || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { motto: e.target.value })}
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {dn.type === 'location' && (
+                            <>
+                              <div className="outline-field">
+                                <label className="outline-label">Khu vực</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.region || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { region: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Thế lực cai quản</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.ruler || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { ruler: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Khí hậu</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.climate || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { climate: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Địa hình</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.terrain || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { terrain: e.target.value })}
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {dn.type === 'item' && (
+                            <>
+                              <div className="outline-field">
+                                <label className="outline-label">Độ hiếm</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.rarity || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { rarity: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Người nắm giữ</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.holderOrLocation || ''}
+                                  onChange={(e) =>
+                                    handleUpdateDraftNode(dn.id, { holderOrLocation: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Nguồn gốc</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.origin || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { origin: e.target.value })}
+                                />
+                              </div>
+                              <div className="outline-field">
+                                <label className="outline-label">Thuộc tính / Nguyên tố</label>
+                                <input
+                                  className="text-input"
+                                  readOnly={locked || savingCast}
+                                  value={dn.element || ''}
+                                  onChange={(e) => handleUpdateDraftNode(dn.id, { element: e.target.value })}
+                                />
+                              </div>
+                            </>
+                          )}
 
                           <div className="outline-field outline-field-full">
                             <label className="outline-label">Mô tả chi tiết (Ngoại hình, nền tảng, điểm mạnh/yếu)</label>
