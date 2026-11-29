@@ -283,6 +283,10 @@ export interface OutlineDraftLink {
   id: string;
   sourceName: string;
   targetName: string;
+  sourceNodeId?: string;
+  sourceDraftId?: string;
+  targetNodeId?: string;
+  targetDraftId?: string;
   label: string;
   tone: string;
   type: 'solid' | 'dashed';

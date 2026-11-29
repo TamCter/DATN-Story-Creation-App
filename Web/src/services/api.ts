@@ -223,6 +223,7 @@ class WebApiClient {
 
   // Links
   async createLink(payload: {
+    id?: string;
     source: string;
     target: string;
     label: string;

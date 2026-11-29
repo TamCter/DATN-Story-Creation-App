@@ -286,7 +286,8 @@ export const webStorage = {
           const setting = typeof s.setting === 'string' ? s.setting : legacySettingAndCast;
           const characters = Array.isArray(s.characters)
             ? s.characters
-                .map((c) => String(c ?? '').trim())
+                .filter((c): c is string => typeof c === 'string')
+                .map((c) => c.trim())
                 .filter(Boolean)
             : [];
           const povCharacter = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
@@ -375,6 +376,18 @@ export const webStorage = {
         id: typeof l.id === 'string' && l.id.trim() ? l.id : `dl-norm-${idx}`,
         sourceName: typeof l.sourceName === 'string' ? l.sourceName : '',
         targetName: typeof l.targetName === 'string' ? l.targetName : '',
+        ...(typeof l.sourceNodeId === 'string' && l.sourceNodeId.trim()
+          ? { sourceNodeId: l.sourceNodeId.trim() }
+          : {}),
+        ...(typeof l.sourceDraftId === 'string' && l.sourceDraftId.trim()
+          ? { sourceDraftId: l.sourceDraftId.trim() }
+          : {}),
+        ...(typeof l.targetNodeId === 'string' && l.targetNodeId.trim()
+          ? { targetNodeId: l.targetNodeId.trim() }
+          : {}),
+        ...(typeof l.targetDraftId === 'string' && l.targetDraftId.trim()
+          ? { targetDraftId: l.targetDraftId.trim() }
+          : {}),
         label: typeof l.label === 'string' ? l.label : '',
         tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone : 'loyalty',
         type: (l.type === 'dashed' ? 'dashed' : 'solid') as 'solid' | 'dashed',

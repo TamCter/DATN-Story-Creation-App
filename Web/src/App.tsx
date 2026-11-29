@@ -165,6 +165,7 @@ export default function App() {
     chapters: {},
   }));
   const [outlineSaveError, setOutlineSaveError] = useState(false);
+  const [graphRefreshError, setGraphRefreshError] = useState(false);
   const [mentionState, setMentionState] = useState<MentionPopupState | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
 
@@ -183,6 +184,7 @@ export default function App() {
   const bootstrappedRef = useRef(false);
   const sessionGenRef = useRef(0);
   const projectLoadGenRef = useRef(0);
+  const graphRefreshSeqRef = useRef(0);
   const loadingProjectIdRef = useRef<string | null>(null);
   const chapterEditRevRef = useRef<Record<string, number>>({});
   const projectsRef = useRef<StoryProject[]>([]);
@@ -469,6 +471,38 @@ export default function App() {
       });
     },
     [activeProjectId]
+  );
+
+  const handleReconcileCastSave = useCallback(
+    (originProjectId: string, acceptedNodeIds: string[], acceptedLinkIds: string[]) => {
+      if (acceptedNodeIds.length === 0 && acceptedLinkIds.length === 0) return;
+      const acceptedNodeSet = new Set(acceptedNodeIds);
+      const acceptedLinkSet = new Set(acceptedLinkIds);
+      const filterDrafts = (src: ProjectOutline): ProjectOutline => ({
+        ...src,
+        draftNodes: (Array.isArray(src.draftNodes) ? src.draftNodes : []).filter(
+          (n) => !acceptedNodeSet.has(n.id)
+        ),
+        draftLinks: (Array.isArray(src.draftLinks) ? src.draftLinks : []).filter(
+          (l) => !acceptedLinkSet.has(l.id)
+        ),
+        updatedAt: Date.now(),
+      });
+
+      if (activeProjectIdRef.current === originProjectId) {
+        setProjectOutline((prev) => {
+          const next = filterDrafts(prev);
+          const ok = webStorage.saveProjectOutline(originProjectId, next);
+          setOutlineSaveError(!ok);
+          return next;
+        });
+      } else {
+        const stored = webStorage.getProjectOutline(originProjectId);
+        const next = filterDrafts(stored);
+        webStorage.saveProjectOutline(originProjectId, next);
+      }
+    },
+    []
   );
 
   const handleUpdateChapterOutline = useCallback(
@@ -1162,24 +1196,39 @@ export default function App() {
     }
   };
 
-  const handleRefreshGraphOnly = useCallback(async () => {
-    if (!user || !activeProject || activeProject.isLocalOnly) return;
-    const targetProjectId = activeProject.id;
-    const capturedSessionGen = sessionGenRef.current;
-    try {
-      const graphRes = await webApi.getProjectGraph(targetProjectId);
-      if (
-        sessionGenRef.current !== capturedSessionGen ||
-        activeProjectIdRef.current !== targetProjectId
-      ) {
-        return;
+  const handleRefreshGraphOnly = useCallback(
+    async (explicitProjectId?: string): Promise<boolean> => {
+      const targetProjectId = explicitProjectId || activeProject?.id;
+      if (!user || !targetProjectId) return true;
+      if (!explicitProjectId && activeProject?.isLocalOnly) return true;
+      const capturedSessionGen = sessionGenRef.current;
+      const reqSeq = ++graphRefreshSeqRef.current;
+      try {
+        const graphRes = await webApi.getProjectGraph(targetProjectId);
+        if (
+          graphRefreshSeqRef.current !== reqSeq ||
+          sessionGenRef.current !== capturedSessionGen ||
+          activeProjectIdRef.current !== targetProjectId
+        ) {
+          return true;
+        }
+        setNodes(graphRes?.data?.nodes || []);
+        setLinks(graphRes?.data?.links || []);
+        setGraphRefreshError(false);
+        return true;
+      } catch {
+        if (
+          graphRefreshSeqRef.current === reqSeq &&
+          sessionGenRef.current === capturedSessionGen &&
+          activeProjectIdRef.current === targetProjectId
+        ) {
+          setGraphRefreshError(true);
+        }
+        return false;
       }
-      setNodes(graphRes?.data?.nodes || []);
-      setLinks(graphRes?.data?.links || []);
-    } catch {
-      // Ignore transient graph refresh error
-    }
-  }, [activeProject, user]);
+    },
+    [activeProject, user]
+  );
 
   // Insert text at cursor position in manuscript textarea (guarded by chapter ID & analysis lock)
   const handleInsertText = (textToInsert: string, expectedChapterId?: string): boolean => {
@@ -1661,7 +1710,9 @@ export default function App() {
             onUpdateChapterOutline={handleUpdateChapterOutline}
             onRenameChapter={handleRenameChapter}
             onCreateChapter={handleCreateChapter}
+            onReconcileCastSave={handleReconcileCastSave}
             onRefreshGraph={handleRefreshGraphOnly}
+            graphRefreshError={graphRefreshError}
             onOpenChapterDraft={(chapterId) => {
               setActiveChapterId(chapterId);
               setWorkspaceMode('draft');
@@ -1697,7 +1748,9 @@ export default function App() {
             chapters={chapters}
             nodes={nodes}
             links={links}
-            onRefreshGraph={handleRefreshGraphOnly}
+            onRefreshGraph={async () => {
+              await handleRefreshGraphOnly();
+            }}
             onOpenAuth={() => setAuthModalOpen(true)}
             onNotify={notify}
           />
@@ -1838,7 +1891,9 @@ export default function App() {
         hidden={focusMode || !showRight}
         onInsertText={handleInsertText}
         onReplaceQuote={handleReplaceQuote}
-        onRefreshGraph={handleRefreshGraphOnly}
+        onRefreshGraph={async () => {
+          await handleRefreshGraphOnly();
+        }}
         onAnalyzingChange={setIsAnalyzingChapter}
         onOpenAuth={() => setAuthModalOpen(true)}
         onNotify={notify}

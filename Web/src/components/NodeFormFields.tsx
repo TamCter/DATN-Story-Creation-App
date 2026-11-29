@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   calculateAgeFromDob,
@@ -256,6 +256,7 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
 const CUSTOM_SENTINEL = '__CUSTOM__';
 
 const SelectOrCustomField: React.FC<{
+  id?: string;
   value: string;
   onChange: (val: string) => void;
   options: SelectOptionItem[];
@@ -264,6 +265,7 @@ const SelectOrCustomField: React.FC<{
   customPlaceholder?: string;
   disabled?: boolean;
 }> = ({
+  id,
   value,
   onChange,
   options,
@@ -278,12 +280,10 @@ const SelectOrCustomField: React.FC<{
   const customInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isKnownPreset) {
-      setCustomMode(false);
-    } else if (isCustomValue) {
+    if (isCustomValue) {
       setCustomMode(true);
     }
-  }, [isKnownPreset, isCustomValue]);
+  }, [isCustomValue]);
 
   const showCustomInput = allowCustom && (customMode || isCustomValue);
   const selectVal = showCustomInput ? CUSTOM_SENTINEL : isKnownPreset ? value : '';
@@ -291,6 +291,7 @@ const SelectOrCustomField: React.FC<{
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
       <select
+        id={id}
         className="select-input"
         disabled={disabled}
         value={selectVal}
@@ -318,12 +319,14 @@ const SelectOrCustomField: React.FC<{
       </select>
       {showCustomInput && (
         <input
+          id={id ? `${id}-custom` : undefined}
           ref={customInputRef}
           className="text-input"
           disabled={disabled}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={customPlaceholder}
+          aria-label={customPlaceholder}
         />
       )}
     </div>
@@ -485,7 +488,25 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
   outlineMode = false,
   disabled = false,
 }) => {
-  const [ageManuallyEdited, setAgeManuallyEdited] = useState(Boolean(form.age));
+  const fieldId = useId();
+  const isExplicitAgeOverride = (age: string, dob: string) => {
+    const trimmedAge = age.trim();
+    if (!trimmedAge) return false;
+    const trimmedDob = dob.trim();
+    if (!trimmedDob) return true;
+    const computed = calculateAgeFromDob(trimmedDob);
+    return !computed || trimmedAge !== computed;
+  };
+  const [ageManuallyEdited, setAgeManuallyEdited] = useState(() =>
+    isExplicitAgeOverride(form.age, form.dob)
+  );
+  const prevEditingNodeIdRef = useRef<string | null>(editingNodeId);
+  useEffect(() => {
+    if (prevEditingNodeIdRef.current !== editingNodeId) {
+      prevEditingNodeIdRef.current = editingNodeId;
+      setAgeManuallyEdited(isExplicitAgeOverride(form.age, form.dob));
+    }
+  }, [editingNodeId, form.age, form.dob]);
 
   const characterNodes = useMemo(() => allNodes.filter((n) => n.type === 'character'), [allNodes]);
   const itemNodes = useMemo(() => allNodes.filter((n) => n.type === 'item'), [allNodes]);
@@ -553,8 +574,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
 
       {/* Name */}
       <div className="outline-field">
-        <label className="outline-label">Tên {meta.label.toLowerCase()} *</label>
+        <label className="outline-label" htmlFor={`${fieldId}-name`}>
+          Tên {meta.label.toLowerCase()} *
+        </label>
         <input
+          id={`${fieldId}-name`}
           className="text-input"
           required
           disabled={disabled}
@@ -572,8 +596,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
           </div>
           <div className="outline-grid" style={{ marginTop: 8 }}>
             <div className="outline-field">
-              <label className="outline-label">Vai trò / Nhãn</label>
+              <label className="outline-label" htmlFor={`${fieldId}-role`}>
+                Vai trò / Nhãn
+              </label>
               <input
+                id={`${fieldId}-role`}
                 className="text-input"
                 disabled={disabled}
                 value={form.role}
@@ -582,8 +609,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Phân loại phụ (Nghề nghiệp)</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-subtype`}>
+                Phân loại phụ (Nghề nghiệp)
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-char-subtype`}
                 value={form.subType}
                 onChange={(v) => onChange({ subType: v })}
                 options={CHARACTER_PROFESSIONS.map((p) => ({ label: p, value: p, icon: '🎭' }))}
@@ -595,8 +625,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             </div>
 
             <div className="outline-field">
-              <label className="outline-label">Trạng thái hiện tại</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-status`}>
+                Trạng thái hiện tại
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-char-status`}
                 value={form.status}
                 onChange={(v) => onChange({ status: v })}
                 options={CHARACTER_STATUS_OPTIONS}
@@ -607,10 +640,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
 
             {(form.status === 'Đã chết' || form.status === 'Hồi sinh') && (
               <div className="outline-field">
-                <label className="outline-label">
+                <label className="outline-label" htmlFor={`${fieldId}-char-status-event`}>
                   Sự kiện {form.status === 'Đã chết' ? 'tử nạn' : 'hồi sinh'}
                 </label>
                 <SelectOrCustomField
+                  id={`${fieldId}-char-status-event`}
                   value={form.statusEvent}
                   onChange={(v) => onChange({ statusEvent: v })}
                   options={eventNodes.map((e) => ({
@@ -628,8 +662,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             )}
 
             <div className="outline-field">
-              <label className="outline-label">Giới tính</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-gender`}>
+                Giới tính
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-char-gender`}
                 value={form.gender}
                 onChange={(v) => onChange({ gender: v })}
                 options={GENDER_OPTIONS}
@@ -639,8 +676,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             </div>
 
             <div className="outline-field">
-              <label className="outline-label">Ngày / Năm sinh (DD/MM/YYYY)</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-dob`}>
+                Ngày / Năm sinh (DD/MM/YYYY)
+              </label>
               <input
+                id={`${fieldId}-char-dob`}
                 className="text-input"
                 disabled={disabled}
                 value={form.dob}
@@ -657,8 +697,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             </div>
 
             <div className="outline-field">
-              <label className="outline-label">Tuổi</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-age`}>
+                Tuổi
+              </label>
               <input
+                id={`${fieldId}-char-age`}
                 className="text-input"
                 disabled={disabled}
                 value={form.age}
@@ -671,8 +714,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             </div>
 
             <div className="outline-field">
-              <label className="outline-label">Nơi sinh ra</label>
+              <label className="outline-label" htmlFor={`${fieldId}-char-birthplace`}>
+                Nơi sinh ra
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-char-birthplace`}
                 value={form.birthplace}
                 onChange={(v) => onChange({ birthplace: v })}
                 options={locationNodes.map((loc) => ({
@@ -744,8 +790,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
           </div>
           <div className="outline-grid" style={{ marginTop: 8 }}>
             <div className="outline-field">
-              <label className="outline-label">Độ hiếm</label>
+              <label className="outline-label" htmlFor={`${fieldId}-item-rarity`}>
+                Độ hiếm
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-item-rarity`}
                 value={form.rarity}
                 onChange={(v) => onChange({ rarity: v })}
                 options={ITEM_RARITY_OPTIONS}
@@ -754,8 +803,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Nguồn gốc xuất xứ</label>
+              <label className="outline-label" htmlFor={`${fieldId}-item-origin`}>
+                Nguồn gốc xuất xứ
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-item-origin`}
                 value={form.origin}
                 onChange={(v) => onChange({ origin: v })}
                 options={locationNodes.map((loc) => ({
@@ -771,8 +823,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Người sở hữu / Nắm giữ</label>
+              <label className="outline-label" htmlFor={`${fieldId}-item-holder`}>
+                Người sở hữu / Nắm giữ
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-item-holder`}
                 value={form.holderOrLocation}
                 onChange={(v) => onChange({ holderOrLocation: v })}
                 options={characterNodes.map((c) => ({
@@ -809,8 +864,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
           </div>
           <div className="outline-grid" style={{ marginTop: 8 }}>
             <div className="outline-field">
-              <label className="outline-label">Khu vực / Phương hướng</label>
+              <label className="outline-label" htmlFor={`${fieldId}-loc-region`}>
+                Khu vực / Phương hướng
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-loc-region`}
                 value={form.region}
                 onChange={(v) => onChange({ region: v })}
                 options={LOCATION_REGION_OPTIONS}
@@ -820,8 +878,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Mức độ nguy hiểm</label>
+              <label className="outline-label" htmlFor={`${fieldId}-loc-danger`}>
+                Mức độ nguy hiểm
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-loc-danger`}
                 value={form.dangerLevel}
                 onChange={(v) => onChange({ dangerLevel: v })}
                 options={LOCATION_DANGER_OPTIONS}
@@ -830,8 +891,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Khí hậu đặc trưng</label>
+              <label className="outline-label" htmlFor={`${fieldId}-loc-climate`}>
+                Khí hậu đặc trưng
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-loc-climate`}
                 value={form.climate}
                 onChange={(v) => onChange({ climate: v })}
                 options={LOCATION_CLIMATE_OPTIONS}
@@ -841,8 +905,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Thế lực cai quản</label>
+              <label className="outline-label" htmlFor={`${fieldId}-loc-ruler`}>
+                Thế lực cai quản
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-loc-ruler`}
                 value={form.ruler}
                 onChange={(v) => onChange({ ruler: v })}
                 options={factionNodes.map((fac) => ({
@@ -879,18 +946,49 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
           </div>
           <div className="outline-grid" style={{ marginTop: 8 }}>
             <div className="outline-field">
-              <label className="outline-label">Vai trò trong câu chuyện</label>
+              <label className="outline-label" htmlFor={`${fieldId}-faction-alignment`}>
+                Vai trò / Xu hướng phe phái
+              </label>
               <SelectOrCustomField
-                value={form.subType}
-                onChange={(v) => onChange({ subType: v, alignment: v.toUpperCase() })}
-                options={FACTION_CLASSIFICATIONS}
-                placeholder="-- Chọn vai trò --"
+                id={`${fieldId}-faction-alignment`}
+                value={form.alignment ? form.alignment.toUpperCase() : ''}
+                onChange={(v) => onChange({ alignment: v })}
+                options={FACTION_CLASSIFICATIONS.map((opt) => ({
+                  ...opt,
+                  value: opt.value.toUpperCase(),
+                }))}
+                placeholder="-- Chọn xu hướng --"
                 disabled={disabled}
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Trạng thái tổ chức</label>
+              <label className="outline-label" htmlFor={`${fieldId}-faction-subtype`}>
+                Phân loại tổ chức
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-faction-subtype`}
+                value={form.subType}
+                onChange={(v) => onChange({ subType: v })}
+                options={[
+                  'Chính phái',
+                  'Tà phái',
+                  'Trung lập',
+                  'Tổ chức ngầm',
+                  'Hoàng gia',
+                  'Thương hội',
+                ].map((label) => ({ label, value: label, icon: '🏛️' }))}
+                placeholder="-- Chọn phân loại tổ chức --"
+                allowCustom
+                customPlaceholder="Tự nhập phân loại tổ chức..."
+                disabled={disabled}
+              />
+            </div>
+            <div className="outline-field">
+              <label className="outline-label" htmlFor={`${fieldId}-faction-status`}>
+                Trạng thái tổ chức
+              </label>
+              <SelectOrCustomField
+                id={`${fieldId}-faction-status`}
                 value={form.status}
                 onChange={(v) => onChange({ status: v })}
                 options={FACTION_STATUS_OPTIONS}
@@ -901,8 +999,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
 
             {(form.status === 'Tạm ngừng' || form.status === 'Suy tàn') && (
               <div className="outline-field outline-field-full">
-                <label className="outline-label">Sự kiện dẫn đến thay đổi trạng thái</label>
+                <label className="outline-label" htmlFor={`${fieldId}-faction-status-event`}>
+                  Sự kiện dẫn đến thay đổi trạng thái
+                </label>
                 <SelectOrCustomField
+                  id={`${fieldId}-faction-status-event`}
                   value={form.statusEvent}
                   onChange={(v) => onChange({ statusEvent: v })}
                   options={eventNodes.map((e) => ({
@@ -920,8 +1021,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             )}
 
             <div className="outline-field">
-              <label className="outline-label">Người đại diện / Thủ lĩnh</label>
+              <label className="outline-label" htmlFor={`${fieldId}-faction-leader`}>
+                Người đại diện / Thủ lĩnh
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-faction-leader`}
                 value={form.leader}
                 onChange={(v) => onChange({ leader: v })}
                 options={characterNodes.map((c) => ({
@@ -937,8 +1041,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Trụ sở / Cơ sở</label>
+              <label className="outline-label" htmlFor={`${fieldId}-faction-hq`}>
+                Trụ sở / Cơ sở
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-faction-hq`}
                 value={form.headquarters}
                 onChange={(v) => onChange({ headquarters: v })}
                 options={locationNodes.map((l) => ({
@@ -1015,8 +1122,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
           </div>
           <div className="outline-grid" style={{ marginTop: 8 }}>
             <div className="outline-field">
-              <label className="outline-label">Phân loại sự kiện</label>
+              <label className="outline-label" htmlFor={`${fieldId}-event-type`}>
+                Phân loại sự kiện
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-event-type`}
                 value={form.eventType}
                 onChange={(v) => onChange({ eventType: v })}
                 options={EVENT_TYPE_OPTIONS}
@@ -1026,8 +1136,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Mức độ quan trọng</label>
+              <label className="outline-label" htmlFor={`${fieldId}-event-importance`}>
+                Mức độ quan trọng
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-event-importance`}
                 value={form.importance}
                 onChange={(v) => onChange({ importance: v })}
                 options={EVENT_IMPORTANCE_OPTIONS}
@@ -1036,22 +1149,48 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Chương</label>
-              <SelectOrCustomField
-                value={form.chapter}
-                onChange={(v) => onChange({ chapter: v })}
-                options={chapters.map((ch) => ({
+              <label className="outline-label" htmlFor={`${fieldId}-event-chapter`}>
+                Chương
+              </label>
+              {(() => {
+                const chapterOptions: SelectOptionItem[] = chapters.map((ch) => ({
                   label: `Chương ${ch.chapterNumber}: ${ch.title}`,
-                  value: ch.title,
+                  value: ch.id,
                   icon: '📖',
-                }))}
-                placeholder="-- Chọn chương --"
-                disabled={disabled}
-              />
+                }));
+                const currentChapter = form.chapter.trim();
+                const hasIdMatch =
+                  Boolean(currentChapter) && chapterOptions.some((opt) => opt.value === currentChapter);
+                if (currentChapter && !hasIdMatch) {
+                  const legacyMatch = chapters.find(
+                    (ch) => ch.title === currentChapter || ch.code === currentChapter
+                  );
+                  chapterOptions.unshift({
+                    label: legacyMatch
+                      ? `Chương ${legacyMatch.chapterNumber}: ${legacyMatch.title} (cũ)`
+                      : currentChapter,
+                    value: currentChapter,
+                    icon: '📖',
+                  });
+                }
+                return (
+                  <SelectOrCustomField
+                    id={`${fieldId}-event-chapter`}
+                    value={form.chapter}
+                    onChange={(v) => onChange({ chapter: v })}
+                    options={chapterOptions}
+                    placeholder="-- Chọn chương --"
+                    disabled={disabled}
+                  />
+                );
+              })()}
             </div>
             <div className="outline-field">
-              <label className="outline-label">Nơi diễn ra</label>
+              <label className="outline-label" htmlFor={`${fieldId}-event-location`}>
+                Nơi diễn ra
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-event-location`}
                 value={form.location}
                 onChange={(v) => onChange({ location: v })}
                 options={locationNodes.map((loc) => ({
@@ -1077,8 +1216,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
             <div className="outline-field">
-              <label className="outline-label">Trạng thái sự kiện</label>
+              <label className="outline-label" htmlFor={`${fieldId}-event-status`}>
+                Trạng thái sự kiện
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-event-status`}
                 value={form.status}
                 onChange={(v) => onChange({ status: v })}
                 options={EVENT_STATUS_OPTIONS}
@@ -1108,8 +1250,11 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
             </div>
 
             <div className="outline-field outline-field-full">
-              <label className="outline-label">Nguyên nhân / Ngòi nổ</label>
+              <label className="outline-label" htmlFor={`${fieldId}-event-cause`}>
+                Nguyên nhân / Ngòi nổ
+              </label>
               <SelectOrCustomField
+                id={`${fieldId}-event-cause`}
                 value={form.cause}
                 onChange={(v) => onChange({ cause: v })}
                 options={eventNodes

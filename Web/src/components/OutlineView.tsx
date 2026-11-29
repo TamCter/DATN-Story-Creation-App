@@ -198,7 +198,13 @@ interface OutlineViewProps {
   onUpdateChapterOutline: (chapterId: string, patch: Partial<ChapterOutline>) => void;
   onRenameChapter: (chapterId: string, newTitle: string) => void;
   onCreateChapter: () => Promise<void>;
-  onRefreshGraph: () => Promise<void>;
+  onReconcileCastSave: (
+    originProjectId: string,
+    acceptedNodeIds: string[],
+    acceptedLinkIds: string[]
+  ) => void;
+  onRefreshGraph: (explicitProjectId?: string) => Promise<boolean>;
+  graphRefreshError?: boolean;
   onOpenChapterDraft: (chapterId: string) => void;
   onOpenChapterManuscript: (chapterId: string) => void;
   onOpenAuth: () => void;
@@ -454,7 +460,7 @@ function getChapterScenes(chOutline: ChapterOutline): OutlineScene[] {
   if (!legacy) return [];
   const lines = legacy
     .split(/\n+/)
-    .map((l) => l.replace(/^[-•*\d.)\s]+/, '').trim())
+    .map((l) => l.replace(/^\s*(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
     .filter(Boolean);
   return lines.map((line, idx) => ({
     id: `legacy-${idx}`,
@@ -497,7 +503,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   onUpdateChapterOutline,
   onRenameChapter,
   onCreateChapter,
+  onReconcileCastSave,
   onRefreshGraph,
+  graphRefreshError = false,
   onOpenChapterDraft,
   onOpenChapterManuscript,
   onOpenAuth,
@@ -534,12 +542,25 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   activeProjectIdRef.current = project?.id ?? null;
   const chaptersRef = useRef<StoryChapter[]>(chapters);
   chaptersRef.current = chapters;
+  const nodesRef = useRef<StoryNode[]>(nodes);
+  nodesRef.current = nodes;
+  const draftNodesRef = useRef<OutlineDraftNode[]>(
+    Array.isArray(outline.draftNodes) ? outline.draftNodes : []
+  );
+  draftNodesRef.current = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+  const draftLinksRef = useRef<OutlineDraftLink[]>(
+    Array.isArray(outline.draftLinks) ? outline.draftLinks : []
+  );
+  draftLinksRef.current = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+  const castClearGenRef = useRef(0);
+  const sceneEditRevRef = useRef<Record<string, number>>({});
 
-  // Reset link builder inputs when switching projects
+  // Reset link builder inputs and invalidate in-flight cast clear gen when switching projects
   useEffect(() => {
     setNewDraftLinkSource('');
     setNewDraftLinkTarget('');
     setNewDraftLinkLabel('');
+    castClearGenRef.current += 1;
   }, [project?.id]);
 
   // All available character names from saved World nodes + Section 2 draft nodes (deduplicated)
@@ -579,6 +600,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   };
 
   const updateChapterScenes = (chapterId: string, nextScenes: OutlineScene[]) => {
+    sceneEditRevRef.current[chapterId] = (sceneEditRevRef.current[chapterId] || 0) + 1;
     onUpdateChapterOutline(chapterId, {
       scenes: nextScenes,
       roughEvents: scenesToRoughEventsText(nextScenes),
@@ -708,32 +730,87 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   };
 
   const handleUpdateDraftNode = (id: string, patch: Partial<OutlineDraftNode>) => {
-    onUpdateProjectOutline({
-      draftNodes: draftNodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-    });
+    const prevNode = draftNodes.find((n) => n.id === id);
+    const nextNodes = draftNodes.map((n) => (n.id === id ? { ...n, ...patch } : n));
+    if (patch.name !== undefined && prevNode && patch.name !== prevNode.name) {
+      const oldTrimmed = prevNode.name.trim();
+      const oldLower = oldTrimmed.toLowerCase();
+      const newName = patch.name.trim() || patch.name;
+      const oldNameCount =
+        oldTrimmed
+          ? draftNodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length +
+            nodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length
+          : 0;
+      const nextLinks = draftLinks.map((l) => {
+        let updated = l;
+        if (l.sourceDraftId === id) {
+          updated = { ...updated, sourceName: newName };
+        } else if (
+          !l.sourceDraftId &&
+          !l.sourceNodeId &&
+          oldNameCount === 1 &&
+          l.sourceName.trim().toLowerCase() === oldLower
+        ) {
+          updated = { ...updated, sourceDraftId: id, sourceName: newName };
+        }
+        if (l.targetDraftId === id) {
+          updated = { ...updated, targetName: newName };
+        } else if (
+          !l.targetDraftId &&
+          !l.targetNodeId &&
+          oldNameCount === 1 &&
+          l.targetName.trim().toLowerCase() === oldLower
+        ) {
+          updated = { ...updated, targetDraftId: id, targetName: newName };
+        }
+        return updated;
+      });
+      onUpdateProjectOutline({ draftNodes: nextNodes, draftLinks: nextLinks });
+      return;
+    }
+    onUpdateProjectOutline({ draftNodes: nextNodes });
   };
 
   const handleDeleteDraftNode = (id: string) => {
     const removed = draftNodes.find((n) => n.id === id);
     const removedNameLower = removed?.name.trim().toLowerCase();
+    const sameNameCount = removedNameLower
+      ? draftNodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length +
+        nodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length
+      : 0;
     onUpdateProjectOutline({
       draftNodes: draftNodes.filter((n) => n.id !== id),
-      draftLinks: removedNameLower
-        ? draftLinks.filter(
-            (l) =>
-              l.sourceName.trim().toLowerCase() !== removedNameLower &&
-              l.targetName.trim().toLowerCase() !== removedNameLower
-          )
-        : draftLinks,
+      draftLinks: draftLinks.filter((l) => {
+        if (l.sourceDraftId === id || l.targetDraftId === id) return false;
+        if (
+          removedNameLower &&
+          sameNameCount === 1 &&
+          !l.sourceDraftId &&
+          !l.sourceNodeId &&
+          l.sourceName.trim().toLowerCase() === removedNameLower
+        ) {
+          return false;
+        }
+        if (
+          removedNameLower &&
+          sameNameCount === 1 &&
+          !l.targetDraftId &&
+          !l.targetNodeId &&
+          l.targetName.trim().toLowerCase() === removedNameLower
+        ) {
+          return false;
+        }
+        return true;
+      }),
     });
   };
 
   const handleAddDraftLink = (e: React.FormEvent) => {
     e.preventDefault();
-    const src = newDraftLinkSource.trim();
-    const tgt = newDraftLinkTarget.trim();
+    const rawSrc = newDraftLinkSource.trim();
+    const rawTgt = newDraftLinkTarget.trim();
     const lbl = newDraftLinkLabel.trim();
-    if (!src || !tgt || src.toLowerCase() === tgt.toLowerCase()) {
+    if (!rawSrc || !rawTgt || rawSrc === rawTgt) {
       onNotify('Hãy chọn 2 thực thể nguồn và đích khác nhau.');
       return;
     }
@@ -741,10 +818,33 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onNotify('Vui lòng nhập nhãn mối quan hệ.');
       return;
     }
+    const resolveEndpoint = (token: string) => {
+      if (token.startsWith('draft:')) {
+        const draftId = token.slice(6);
+        const found = draftNodes.find((n) => n.id === draftId);
+        return found ? { name: found.name.trim(), draftId } : null;
+      }
+      if (token.startsWith('node:')) {
+        const nodeId = token.slice(5);
+        const found = nodes.find((n) => n.id === nodeId);
+        return found ? { name: found.name.trim(), nodeId } : null;
+      }
+      return { name: token };
+    };
+    const src = resolveEndpoint(rawSrc);
+    const tgt = resolveEndpoint(rawTgt);
+    if (!src || !tgt || !src.name || !tgt.name) {
+      onNotify('Thực thể nguồn hoặc đích không còn tồn tại.');
+      return;
+    }
     const nextLink: OutlineDraftLink = {
       id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      sourceName: src,
-      targetName: tgt,
+      sourceName: src.name,
+      targetName: tgt.name,
+      ...(src.nodeId ? { sourceNodeId: src.nodeId } : {}),
+      ...(src.draftId ? { sourceDraftId: src.draftId } : {}),
+      ...(tgt.nodeId ? { targetNodeId: tgt.nodeId } : {}),
+      ...(tgt.draftId ? { targetDraftId: tgt.draftId } : {}),
       label: lbl,
       tone: newDraftLinkTone,
       type: 'solid',
@@ -847,26 +947,39 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (activeProjectIdRef.current !== originProjectId) return;
 
       const parsed = parseJsonObjectFromAI(res.data?.message || '');
-      if (!parsed) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         onNotify('AI trả về định dạng chưa hợp lệ. Hãy thử bấm lại.');
         return;
       }
 
-      const str = (key: string, fallback: string) =>
+      const pickStr = (key: string): string | null =>
         typeof parsed[key] === 'string' && (parsed[key] as string).trim()
           ? (parsed[key] as string).trim()
-          : fallback;
+          : null;
 
-      const nextPremise = str('premise', outline.premise);
-      onUpdateProjectOutline({
-        premise: nextPremise,
-        storyFramework: nextPremise,
-        worldSetting: str('worldSetting', outline.worldSetting),
-        writingStyle: str('writingStyle', outline.writingStyle),
-        storyLogic: str('storyLogic', outline.storyLogic),
-        realWorldRefs: str('realWorldRefs', outline.realWorldRefs),
-        inspirationRefs: str('inspirationRefs', outline.inspirationRefs),
-      });
+      const patch: Partial<Omit<ProjectOutline, 'chapters'>> = {};
+      const nextPremise = pickStr('premise');
+      if (nextPremise) {
+        patch.premise = nextPremise;
+        patch.storyFramework = nextPremise;
+      }
+      const nextWorldSetting = pickStr('worldSetting');
+      if (nextWorldSetting) patch.worldSetting = nextWorldSetting;
+      const nextWritingStyle = pickStr('writingStyle');
+      if (nextWritingStyle) patch.writingStyle = nextWritingStyle;
+      const nextStoryLogic = pickStr('storyLogic');
+      if (nextStoryLogic) patch.storyLogic = nextStoryLogic;
+      const nextRealWorldRefs = pickStr('realWorldRefs');
+      if (nextRealWorldRefs) patch.realWorldRefs = nextRealWorldRefs;
+      const nextInspirationRefs = pickStr('inspirationRefs');
+      if (nextInspirationRefs) patch.inspirationRefs = nextInspirationRefs;
+
+      if (Object.keys(patch).length === 0) {
+        onNotify('AI chưa trả về trường nội dung hợp lệ nào cho khung truyện. Hãy thử lại.');
+        return;
+      }
+
+      onUpdateProjectOutline(patch);
       setStoryAiPrompt('');
       setShowSection1(true);
       onNotify('AI đã lập xong Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo.');
@@ -886,6 +999,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (generatingCast || locked) return;
 
     const originProjectId = project.id;
+    const capturedClearGen = castClearGenRef.current;
     const masterText = buildMasterOutlineText();
     if (!masterText && !castAiPrompt.trim()) {
       onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.');
@@ -916,7 +1030,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           nodes: nodes.slice(0, 60),
         },
       });
-      if (activeProjectIdRef.current !== originProjectId) return;
+      if (
+        activeProjectIdRef.current !== originProjectId ||
+        castClearGenRef.current !== capturedClearGen
+      ) {
+        return;
+      }
 
       const parsed = parseJsonObjectFromAI(res.data?.message || '');
       if (!parsed) {
@@ -924,9 +1043,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         return;
       }
 
+      const currentNodes = nodesRef.current;
+      const currentDraftNodes = draftNodesRef.current;
+      const currentDraftLinks = draftLinksRef.current;
       const existingNames = new Set([
-        ...nodes.map((n) => n.name.trim().toLowerCase()),
-        ...draftNodes.map((n) => n.name.trim().toLowerCase()),
+        ...currentNodes.map((n) => n.name.trim().toLowerCase()),
+        ...currentDraftNodes.map((n) => n.name.trim().toLowerCase()),
       ]);
       const now = Date.now();
       const addedNodes: OutlineDraftNode[] = [];
@@ -1000,17 +1122,40 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         });
       });
 
+      const mergedDraftNodes = [...currentDraftNodes, ...addedNodes];
+      const resolveAiEndpoint = (rawName: string) => {
+        const key = rawName.trim().toLowerCase();
+        if (!key) return {};
+        const draftMatches = mergedDraftNodes.filter((n) => n.name.trim().toLowerCase() === key);
+        const savedMatches = currentNodes.filter((n) => n.name.trim().toLowerCase() === key);
+        if (draftMatches.length + savedMatches.length === 1) {
+          if (draftMatches.length === 1) return { draftId: draftMatches[0].id };
+          return { nodeId: savedMatches[0].id };
+        }
+        return {};
+      };
+
       const rawLinks = Array.isArray(parsed.links) ? parsed.links : [];
       const addedLinks: OutlineDraftLink[] = rawLinks
         .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
-        .map((l, idx) => ({
-          id: `dl-ai-${now}-${idx}`,
-          sourceName: typeof l.sourceName === 'string' ? l.sourceName.trim() : '',
-          targetName: typeof l.targetName === 'string' ? l.targetName.trim() : '',
-          label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : 'Liên quan',
-          tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone.trim() : 'loyalty',
-          type: l.type === 'dashed' ? ('dashed' as const) : ('solid' as const),
-        }))
+        .map((l, idx) => {
+          const sourceName = typeof l.sourceName === 'string' ? l.sourceName.trim() : '';
+          const targetName = typeof l.targetName === 'string' ? l.targetName.trim() : '';
+          const srcRef = resolveAiEndpoint(sourceName);
+          const tgtRef = resolveAiEndpoint(targetName);
+          return {
+            id: `dl-ai-${now}-${idx}`,
+            sourceName,
+            targetName,
+            ...(srcRef.nodeId ? { sourceNodeId: srcRef.nodeId } : {}),
+            ...(srcRef.draftId ? { sourceDraftId: srcRef.draftId } : {}),
+            ...(tgtRef.nodeId ? { targetNodeId: tgtRef.nodeId } : {}),
+            ...(tgtRef.draftId ? { targetDraftId: tgtRef.draftId } : {}),
+            label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : 'Liên quan',
+            tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone.trim() : 'loyalty',
+            type: l.type === 'dashed' ? ('dashed' as const) : ('solid' as const),
+          };
+        })
         .filter((l) => l.sourceName && l.targetName && l.sourceName !== l.targetName);
 
       if (addedNodes.length === 0 && addedLinks.length === 0) {
@@ -1019,8 +1164,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
 
       onUpdateProjectOutline({
-        draftNodes: [...draftNodes, ...addedNodes],
-        draftLinks: [...draftLinks, ...addedLinks],
+        draftNodes: mergedDraftNodes,
+        draftLinks: [...currentDraftLinks, ...addedLinks],
       });
       setCastAiPrompt('');
       onNotify(
@@ -1039,10 +1184,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onOpenAuth();
       return;
     }
-    if (savingCast) return;
+    if (savingCast || generatingCast || locked) return;
 
-    const validNodes = draftNodes.filter((n) => n.name.trim());
-    const validLinks = draftLinks.filter(
+    const snapshotDraftNodes = [...draftNodesRef.current];
+    const snapshotDraftLinks = [...draftLinksRef.current];
+    const snapshotSavedNodes = [...nodesRef.current];
+
+    const validNodes = snapshotDraftNodes.filter((n) => n.name.trim());
+    const validLinks = snapshotDraftLinks.filter(
       (l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim()
     );
     if (validNodes.length === 0 && validLinks.length === 0) {
@@ -1053,49 +1202,80 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const originProjectId = project.id;
     setSavingCast(true);
     try {
-      const nameToId = new Map<string, string>();
-      nodes.forEach((n) => nameToId.set(n.name.trim().toLowerCase(), n.id));
+      const savedNodeIds = new Set<string>();
+      const nameToIds = new Map<string, string[]>();
+      const registerSavedNode = (name: string, id: string) => {
+        savedNodeIds.add(id);
+        const key = name.trim().toLowerCase();
+        if (!key) return;
+        const list = nameToIds.get(key) || [];
+        if (!list.includes(id)) list.push(id);
+        nameToIds.set(key, list);
+      };
+      snapshotSavedNodes.forEach((n) => registerSavedNode(n.name, n.id));
 
-      const remainingNodes: OutlineDraftNode[] = [];
-      let savedNodeCount = 0;
+      const draftIdToSavedId = new Map<string, string>();
+      const acceptedNodeIds: string[] = [];
+      let conflictNodeCount = 0;
+      let failedNodeCount = 0;
 
-      for (const dn of draftNodes) {
+      for (const dn of snapshotDraftNodes) {
         const trimmedName = dn.name.trim();
         if (!trimmedName) {
-          remainingNodes.push(dn);
+          failedNodeCount += 1;
           continue;
         }
         const key = trimmedName.toLowerCase();
-        if (nameToId.has(key)) {
-          // Already exists in DB — skip duplicate create so links can still reference it
+        if (nameToIds.has(key)) {
+          // Do not discard conflicting staged nodes or silently attach links to an existing node
+          conflictNodeCount += 1;
           continue;
         }
         try {
           const payload = formValuesToNodePayload(draftNodeToFormValues(dn));
           const res = await webApi.createNode(originProjectId, payload);
           if (res.data?.id) {
-            nameToId.set(key, res.data.id);
-            savedNodeCount += 1;
+            draftIdToSavedId.set(dn.id, res.data.id);
+            registerSavedNode(trimmedName, res.data.id);
+            acceptedNodeIds.push(dn.id);
           } else {
-            remainingNodes.push(dn);
+            failedNodeCount += 1;
           }
         } catch {
-          remainingNodes.push(dn);
+          failedNodeCount += 1;
         }
       }
 
-      const remainingLinks: OutlineDraftLink[] = [];
-      let savedLinkCount = 0;
+      const resolveLinkEndpoint = (
+        nodeId?: string,
+        draftId?: string,
+        fallbackName?: string
+      ): string | null => {
+        if (nodeId) {
+          return savedNodeIds.has(nodeId) ? nodeId : null;
+        }
+        if (draftId) {
+          return draftIdToSavedId.get(draftId) || null;
+        }
+        const key = (fallbackName || '').trim().toLowerCase();
+        if (!key) return null;
+        const matches = nameToIds.get(key) || [];
+        return matches.length === 1 ? matches[0] : null;
+      };
 
-      for (const dl of draftLinks) {
-        const srcId = nameToId.get(dl.sourceName.trim().toLowerCase());
-        const tgtId = nameToId.get(dl.targetName.trim().toLowerCase());
+      const acceptedLinkIds: string[] = [];
+      let failedLinkCount = 0;
+
+      for (const dl of snapshotDraftLinks) {
+        const srcId = resolveLinkEndpoint(dl.sourceNodeId, dl.sourceDraftId, dl.sourceName);
+        const tgtId = resolveLinkEndpoint(dl.targetNodeId, dl.targetDraftId, dl.targetName);
         if (!srcId || !tgtId || srcId === tgtId || !dl.label.trim()) {
-          remainingLinks.push(dl);
+          failedLinkCount += 1;
           continue;
         }
         try {
           await webApi.createLink({
+            id: dl.id,
             source: srcId,
             target: tgtId,
             label: dl.label.trim(),
@@ -1103,26 +1283,38 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             type: dl.type || 'solid',
             category: 'RELATED',
           });
-          savedLinkCount += 1;
+          acceptedLinkIds.push(dl.id);
         } catch {
-          remainingLinks.push(dl);
+          failedLinkCount += 1;
         }
       }
 
-      if (activeProjectIdRef.current === originProjectId) {
-        onUpdateProjectOutline({
-          draftNodes: remainingNodes,
-          draftLinks: remainingLinks,
-        });
-        await onRefreshGraph();
-      }
+      // Always reconcile accepted saves against the originating project (handled safely in App)
+      onReconcileCastSave(originProjectId, acceptedNodeIds, acceptedLinkIds);
 
-      const failedCount = remainingNodes.length + remainingLinks.length;
-      onNotify(
-        failedCount === 0
-          ? `Đã lưu thành công ${savedNodeCount} node và ${savedLinkCount} quan hệ vào Database!`
-          : `Đã lưu ${savedNodeCount} node, ${savedLinkCount} quan hệ (còn ${failedCount} mục chưa lưu được, vẫn giữ lại trong nháp).`
-      );
+      const savedNodeCount = acceptedNodeIds.length;
+      const savedLinkCount = acceptedLinkIds.length;
+      const refreshed =
+        savedNodeCount > 0 || savedLinkCount > 0
+          ? await onRefreshGraph(originProjectId)
+          : true;
+
+      const parts: string[] = [];
+      if (savedNodeCount > 0 || savedLinkCount > 0) {
+        parts.push(`Đã lưu ${savedNodeCount} node và ${savedLinkCount} quan hệ vào Database.`);
+      }
+      if (conflictNodeCount > 0) {
+        parts.push(
+          `Giữ lại ${conflictNodeCount} node nháp bị trùng tên với thực thể đã có (hãy đổi tên hoặc xóa bản nháp trùng).`
+        );
+      }
+      if (failedNodeCount + failedLinkCount > 0) {
+        parts.push(`Còn ${failedNodeCount + failedLinkCount} mục chưa lưu được, vẫn giữ trong nháp.`);
+      }
+      if (!refreshed) {
+        parts.push('Không thể làm mới đồ thị ngay lúc này — bạn có thể bấm "Tải lại đồ thị".');
+      }
+      onNotify(parts.join(' ') || 'Chưa có mục nào được lưu.');
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể lưu các node nháp vào Database.');
     } finally {
@@ -1140,34 +1332,56 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
     const originProjectId = project.id;
     const capturedTitle = ch.title;
+    const capturedSceneRev = sceneEditRevRef.current[ch.id] || 0;
     const userNote = (chapterAiPrompts[ch.id] || '').trim();
     const masterText = buildMasterOutlineText();
 
-    // Include concise Chapter Summaries of previous chapters so context stays sharp & unbloated
-    const prevSummaries = chapters
+    const buildChapterPrompt = (summariesBlock: string) =>
+      `Dự án: "${project.title}"\n` +
+      `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
+      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
+      `${summariesBlock ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${summariesBlock}\n` : ''}` +
+      `${userNote ? `\nYêu cầu cụ thể của tác giả cho chương này: ${userNote}\n` : ''}` +
+      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+
+    const basePrompt = buildChapterPrompt('');
+    if (basePrompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+      onNotify(
+        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
+      );
+      return;
+    }
+
+    // Reserve budget for required instructions & current chapter, then fit prior summaries into remaining space
+    const summaryHeaderOverhead = '\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n\n'.length;
+    let remainingSummaryBudget = MAX_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead;
+    const prevSummaryLines = chapters
       .filter((c) => c.chapterNumber < ch.chapterNumber)
+      .sort((a, b) => a.chapterNumber - b.chapterNumber)
       .map((c) => {
         const co = outline.chapters[c.id];
         const sum = co?.chapterSummary?.trim() || c.desc?.trim();
         return sum ? `- Chương ${c.chapterNumber} (${c.title}): ${sum}` : null;
       })
-      .filter(Boolean)
-      .join('\n');
+      .filter((line): line is string => Boolean(line));
 
-    const prompt =
-      `Dự án: "${project.title}"\n` +
-      `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
-      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
-      `${prevSummaries ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${prevSummaries}\n` : ''}` +
-      `${userNote ? `\nYêu cầu cụ thể của tác giả cho chương này: ${userNote}\n` : ''}` +
-      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
-
-    if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
-      onNotify(
-        `Nội dung gửi AI (${prompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
-      );
-      return;
+    const fittedSummaries: string[] = [];
+    for (let i = prevSummaryLines.length - 1; i >= 0; i -= 1) {
+      if (remainingSummaryBudget <= 0) break;
+      const line = prevSummaryLines[i];
+      const cost = line.length + (fittedSummaries.length > 0 ? 1 : 0);
+      if (cost <= remainingSummaryBudget) {
+        fittedSummaries.unshift(line);
+        remainingSummaryBudget -= cost;
+      } else if (remainingSummaryBudget > 40) {
+        const sep = fittedSummaries.length > 0 ? 1 : 0;
+        fittedSummaries.unshift(`${line.slice(0, remainingSummaryBudget - sep - 3).trimEnd()}...`);
+        remainingSummaryBudget = 0;
+      } else {
+        break;
+      }
     }
+    const prompt = buildChapterPrompt(fittedSummaries.join('\n'));
 
     setGeneratingChapterId(ch.id);
     try {
@@ -1214,12 +1428,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   .map((c) => c.trim())
                   .filter(Boolean)
               : [];
-          const povCharacter = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
+          const rawPov = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
+          const matchedCastPov = rawPov
+            ? rawChars.find((c) => c.toLowerCase() === rawPov.toLowerCase())
+            : undefined;
+          const povCharacter = matchedCastPov ?? rawPov;
           const dedupChars = [...rawChars];
-          if (
-            povCharacter &&
-            !dedupChars.some((c) => c.toLowerCase() === povCharacter.toLowerCase())
-          ) {
+          if (povCharacter && !matchedCastPov) {
             dedupChars.unshift(povCharacter);
           }
           return {
@@ -1253,7 +1468,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (typeof parsed.chapterSummary === 'string' && parsed.chapterSummary.trim()) {
         patch.chapterSummary = parsed.chapterSummary.trim();
       }
-      if (mappedScenes.length > 0) {
+      const scenesUnchangedWhilePending =
+        (sceneEditRevRef.current[ch.id] || 0) === capturedSceneRev;
+      if (mappedScenes.length > 0 && scenesUnchangedWhilePending) {
         patch.scenes = mappedScenes;
         patch.roughEvents = scenesToRoughEventsText(mappedScenes);
       }
@@ -1309,6 +1526,29 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 Thử lưu lại
               </button>
             )}
+          </div>
+        )}
+
+        {graphRefreshError && (
+          <div className="auth-error" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>
+              Dữ liệu đã được lưu nhưng không thể làm mới đồ thị thế giới từ máy chủ lúc này.
+            </span>
+            <button
+              type="button"
+              className="icon-btn bordered"
+              style={{ height: 28, fontSize: 12, flexShrink: 0 }}
+              onClick={async () => {
+                const ok = await onRefreshGraph();
+                onNotify(
+                  ok
+                    ? 'Đã làm mới đồ thị thế giới.'
+                    : 'Vẫn không thể tải lại đồ thị. Vui lòng thử lại sau.'
+                );
+              }}
+            >
+              Tải lại đồ thị
+            </button>
           </div>
         )}
 
@@ -1614,12 +1854,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 </div>
 
                 {(() => {
-                  const selectableNames = Array.from(
-                    new Set([
-                      ...draftNodes.map((n) => n.name.trim()).filter(Boolean),
-                      ...nodes.map((n) => n.name.trim()).filter(Boolean),
-                    ])
-                  );
+                  const selectableEndpoints: Array<{ value: string; label: string }> = [
+                    ...draftNodes
+                      .filter((n) => n.name.trim())
+                      .map((n) => ({
+                        value: `draft:${n.id}`,
+                        label: `${n.name.trim()} (nháp)`,
+                      })),
+                    ...nodes
+                      .filter((n) => n.name.trim())
+                      .map((n) => ({
+                        value: `node:${n.id}`,
+                        label: n.name.trim(),
+                      })),
+                  ];
                   return (
                     <form
                       onSubmit={handleAddDraftLink}
@@ -1633,9 +1881,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         onChange={(e) => setNewDraftLinkSource(e.target.value)}
                       >
                         <option value="">-- Nguồn --</option>
-                        {selectableNames.map((name) => (
-                          <option key={`src-${name}`} value={name}>
-                            {name}
+                        {selectableEndpoints.map((ep) => (
+                          <option key={`src-${ep.value}`} value={ep.value}>
+                            {ep.label}
                           </option>
                         ))}
                       </select>
@@ -1668,9 +1916,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         onChange={(e) => setNewDraftLinkTarget(e.target.value)}
                       >
                         <option value="">-- Đích --</option>
-                        {selectableNames.map((name) => (
-                          <option key={`tgt-${name}`} value={name}>
-                            {name}
+                        {selectableEndpoints.map((ep) => (
+                          <option key={`tgt-${ep.value}`} value={ep.value}>
+                            {ep.label}
                           </option>
                         ))}
                       </select>
@@ -1750,6 +1998,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                       disabled={savingCast || locked}
                       onClick={() => {
                         if (window.confirm('Xóa toàn bộ node và quan hệ nháp chưa lưu?')) {
+                          castClearGenRef.current += 1;
                           onUpdateProjectOutline({ draftNodes: [], draftLinks: [] });
                         }
                       }}
@@ -1759,7 +2008,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     <button
                       type="button"
                       className="primary-btn"
-                      disabled={savingCast || locked}
+                      disabled={savingCast || generatingCast || locked}
                       onClick={() => void handleCommitDraftCastToDB()}
                     >
                       {savingCast ? (
@@ -1949,7 +2198,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                             type="button"
                             className="icon-btn bordered"
                             style={{ height: 26, fontSize: 12 }}
-                            disabled={locked}
+                            disabled={locked || isGeneratingThis}
                             onClick={() => handleAddScene(ch.id, chOutline)}
                           >
                             <Plus size={12} /> Thêm cảnh

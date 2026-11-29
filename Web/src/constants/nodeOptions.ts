@@ -186,12 +186,20 @@ export function parseStringList(value?: string | string[]): string[] {
 export function calculateAgeFromDob(dob?: string): string {
   const raw = String(dob || '').trim();
   if (!raw) return '';
-  const match = raw.match(/(?:(\d{1,2})[\/\-](\d{1,2})[\/\-])?(\d{3,4})$/);
+  const match = raw.match(/^(?:(\d{1,2})[\/\-](\d{1,2})[\/\-])?(\d{3,4})$/);
   if (!match) return '';
-  const day = match[1] ? Number(match[1]) : 1;
-  const month = match[2] ? Number(match[2]) : 1;
   const year = Number(match[3]);
   if (!Number.isFinite(year) || year <= 0) return '';
+  let day = 1;
+  let month = 1;
+  if (match[1] && match[2]) {
+    day = Number(match[1]);
+    month = Number(match[2]);
+    if (month < 1 || month > 12) return '';
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (day < 1 || day > daysInMonth) return '';
+  }
   const now = new Date();
   let age = now.getFullYear() - year;
   if (match[1] && match[2]) {

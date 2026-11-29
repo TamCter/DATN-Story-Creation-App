@@ -16,6 +16,8 @@ export interface StoryNode {
   weapon?: string;
   sect?: string;
   personality?: string;
+  speechStyle?: string;
+  goals?: string;
   // Item fields
   rarity?: string;
   origin?: string;
