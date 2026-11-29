@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -25,6 +25,51 @@ import type {
   StoryNode,
   StoryProject,
 } from '../types/story';
+
+const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({
+  value,
+  onChange,
+  ...rest
+}) => {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  const adjustHeight = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  useLayoutEffect(() => {
+    adjustHeight();
+  }, [value, adjustHeight]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== lastWidth) {
+        lastWidth = el.clientWidth;
+        adjustHeight();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [adjustHeight]);
+
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      onChange={(e) => {
+        onChange?.(e);
+        adjustHeight();
+      }}
+      {...rest}
+    />
+  );
+};
 
 interface OutlineViewProps {
   user: AuthUser | null;
@@ -453,7 +498,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               <div className="outline-grid">
                 <div className="outline-field">
                   <label className="outline-label">Bối cảnh thế giới</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
@@ -465,7 +510,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                 <div className="outline-field">
                   <label className="outline-label">Văn phong & Giọng kể</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
@@ -477,7 +522,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                 <div className="outline-field">
                   <label className="outline-label">Khung cốt truyện chính (3 hồi / tuyến truyện)</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className="outline-textarea"
                     rows={4}
                     readOnly={locked}
@@ -489,7 +534,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                 <div className="outline-field">
                   <label className="outline-label">Logic & Quy tắc bất biến</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className="outline-textarea"
                     rows={4}
                     readOnly={locked}
@@ -501,7 +546,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                 <div className="outline-field outline-field-full">
                   <label className="outline-label">Ghi chú tuyến nhân vật tổng quan</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className="outline-textarea"
                     rows={3}
                     readOnly={locked}
@@ -635,7 +680,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     <div className="outline-grid" style={{ marginTop: 12 }}>
                       <div className="outline-field">
                         <label className="outline-label">Bối cảnh chương</label>
-                        <textarea
+                        <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
                           readOnly={locked}
@@ -649,7 +694,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                       <div className="outline-field">
                         <label className="outline-label">Văn phong / Nhịp điệu chương</label>
-                        <textarea
+                        <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
                           readOnly={locked}
@@ -661,7 +706,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                       <div className="outline-field">
                         <label className="outline-label">Nhân vật xuất hiện</label>
-                        <textarea
+                        <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
                           readOnly={locked}
@@ -675,7 +720,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                       <div className="outline-field">
                         <label className="outline-label">Móc nối logic & Mục tiêu chương</label>
-                        <textarea
+                        <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
                           readOnly={locked}
@@ -760,7 +805,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     </button>
                                   </div>
                                 </div>
-                                <textarea
+                                <AutoGrowTextarea
                                   className="outline-textarea"
                                   rows={2}
                                   readOnly={locked}
