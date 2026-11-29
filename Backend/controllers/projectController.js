@@ -230,10 +230,11 @@ async function deleteProject(req, res, next) {
       MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $id })
       OPTIONAL MATCH (n:StoryNode)-[:BELONGS_TO]->(p)
       OPTIONAL MATCH (c:Chapter)-[:BELONGS_TO]->(p)
+      OPTIONAL MATCH (o:ProjectOutline)-[:BELONGS_TO]->(p)
       OPTIONAL MATCH (cs:AIChatSession)
       WHERE cs.sessionKey = $sessionKey
          OR (cs.projectId = $id AND cs.userId = $userId)
-      DETACH DELETE n, c, cs, p
+      DETACH DELETE n, c, o, cs, p
       RETURN count(p) AS deleted
     `;
 
@@ -254,10 +255,137 @@ async function deleteProject(req, res, next) {
   }
 }
 
+const MAX_OUTLINE_JSON_BYTES = 512 * 1024; // 512 KB
+
+/**
+ * Lấy Dàn ý (ProjectOutline) của một Project
+ */
+async function getProjectOutline(req, res, next) {
+  const { projectId } = req.params;
+  const userId = req.user?.id;
+
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập để xem dàn ý.' });
+  }
+
+  try {
+    const query = `
+      MATCH (p:Project { id: $projectId })
+      OPTIONAL MATCH (owner:User)-[:OWNS]->(p)
+      OPTIONAL MATCH (o:ProjectOutline)-[:BELONGS_TO]->(p)
+      RETURN p.id AS projectId,
+             owner.id AS ownerId,
+             o.data AS data,
+             o.updatedAt AS updatedAt
+      LIMIT 1
+    `;
+    const records = await runQuery(query, { projectId }, 'READ');
+    if (!records.length || !records[0]?.projectId) {
+      return res.status(404).json({ success: false, message: `Không tìm thấy dự án với ID: ${projectId}` });
+    }
+    const row = records[0];
+    if (row.ownerId && row.ownerId !== userId) {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền truy cập dự án này' });
+    }
+
+    let parsedOutline = null;
+    if (typeof row.data === 'string' && row.data.trim()) {
+      try {
+        const parsed = JSON.parse(row.data);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          parsedOutline = {
+            ...parsed,
+            ...(typeof row.updatedAt === 'number' ? { updatedAt: row.updatedAt } : {}),
+          };
+        }
+      } catch {
+        parsedOutline = null;
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: parsedOutline,
+      updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : null,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Lưu / cập nhật Dàn ý (ProjectOutline) của một Project vào Neo4j
+ */
+async function saveProjectOutline(req, res, next) {
+  const { projectId } = req.params;
+  const userId = req.user?.id;
+  const rawOutline = req.body?.outline;
+
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Yêu cầu đăng nhập để lưu dàn ý.' });
+  }
+  if (!rawOutline || typeof rawOutline !== 'object' || Array.isArray(rawOutline)) {
+    return res.status(400).json({ success: false, message: 'Dữ liệu dàn ý (outline) không hợp lệ.' });
+  }
+
+  let serialized;
+  try {
+    serialized = JSON.stringify(rawOutline);
+  } catch {
+    return res.status(400).json({ success: false, message: 'Không thể tuần tự hóa dữ liệu dàn ý.' });
+  }
+
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_OUTLINE_JSON_BYTES) {
+    return res.status(413).json({
+      success: false,
+      message: 'Dữ liệu dàn ý vượt quá giới hạn dung lượng cho phép (512 KB).',
+    });
+  }
+
+  try {
+    const clientUpdatedAt =
+      typeof rawOutline.updatedAt === 'number' && Number.isFinite(rawOutline.updatedAt)
+        ? rawOutline.updatedAt
+        : Date.now();
+    const updatedAt = Math.max(clientUpdatedAt, Date.now());
+
+    const query = `
+      MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+      MERGE (o:ProjectOutline { projectId: $projectId })
+      MERGE (o)-[:BELONGS_TO]->(p)
+      SET o.data = $data,
+          o.updatedAt = $updatedAt
+      RETURN o.updatedAt AS updatedAt
+    `;
+    const records = await runQuery(
+      query,
+      { userId, projectId, data: serialized, updatedAt },
+      'WRITE'
+    );
+
+    if (!records.length) {
+      return res.status(404).json({
+        success: false,
+        message: `Không tìm thấy dự án hoặc bạn không có quyền lưu dàn ý cho dự án ID: ${projectId}`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Đã lưu dàn ý vào cơ sở dữ liệu.',
+      data: { updatedAt: records[0].updatedAt },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getAllProjects,
   getProjectById,
   createProject,
   updateProject,
   deleteProject,
+  getProjectOutline,
+  saveProjectOutline,
 };

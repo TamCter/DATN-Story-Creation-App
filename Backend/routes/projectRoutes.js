@@ -52,6 +52,10 @@ router.delete('/:id', projectController.deleteProject);
 // Lấy toàn bộ đồ thị theo Project (dành cho màn hình Graph Canvas)
 router.get('/:projectId/graph', verifyProjectAccess, graphController.getProjectGraph);
 
+// Lưu & tải Dàn ý (ProjectOutline) của Project
+router.get('/:projectId/outline', verifyProjectAccess, projectController.getProjectOutline);
+router.put('/:projectId/outline', projectController.saveProjectOutline);
+
 // Quản lý Nodes trong Project
 router.get('/:projectId/nodes', verifyProjectAccess, nodeController.getNodesByProject);
 router.post('/:projectId/nodes', nodeController.createNode);
