@@ -1572,7 +1572,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         {outlineSaveError && (
           <div className="auth-error" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <span>
-              Không thể lưu dàn ý vào bộ nhớ trình duyệt (bộ nhớ đầy hoặc bị chặn). Các chỉnh sửa vẫn được giữ tạm.
+              Không thể lưu hoặc đồng bộ dàn ý lúc này. Các chỉnh sửa vẫn được giữ tạm.
             </span>
             {onRetrySaveOutline && (
               <button

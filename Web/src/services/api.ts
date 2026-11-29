@@ -1,6 +1,7 @@
 import type {
   AuthUser,
   ChapterAnalysisResult,
+  ProjectOutline,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -191,6 +192,43 @@ class WebApiClient {
       success: boolean;
       data: { nodes: StoryNode[]; links: StoryLink[]; chapters?: StoryChapter[] };
     }>(`/projects/${encodeURIComponent(projectId)}/graph`, { method: 'GET' });
+  }
+
+  private pendingOutlineSaves = new Map<string, Promise<unknown>>();
+
+  async getProjectOutline(projectId: string) {
+    return this.request<{
+      success: boolean;
+      data: Partial<ProjectOutline> | null;
+      updatedAt?: number | null;
+    }>(`/projects/${encodeURIComponent(projectId)}/outline`, { method: 'GET' });
+  }
+
+  async saveProjectOutline(projectId: string, outline: ProjectOutline) {
+    const prev = this.pendingOutlineSaves.get(projectId) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(() =>
+        this.request<{
+          success: boolean;
+          data?: { updatedAt: number; ackedRev?: number | null };
+          message?: string;
+        }>(
+          `/projects/${encodeURIComponent(projectId)}/outline`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({ outline }),
+          }
+        )
+      );
+    this.pendingOutlineSaves.set(projectId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.pendingOutlineSaves.get(projectId) === run) {
+        this.pendingOutlineSaves.delete(projectId);
+      }
+    }
   }
 
   // Nodes

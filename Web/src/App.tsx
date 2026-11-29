@@ -32,6 +32,8 @@ import { ApiError, webApi } from './services/api';
 import {
   EMPTY_CHAPTER_OUTLINE,
   EMPTY_PROJECT_OUTLINE,
+  isOutlineDirty,
+  normalizeProjectOutline,
   serializeDraftNodeCanonical,
   webStorage,
 } from './services/storage';
@@ -176,6 +178,7 @@ export default function App() {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
+  const outlineSaveTimersRef = useRef<Map<string, number>>(new Map());
   const inFlightSavesRef = useRef<
     Map<string, { promise: Promise<'saved' | 'local' | 'error'>; sessionGen: number }>
   >(new Map());
@@ -194,6 +197,8 @@ export default function App() {
   const chapterEditRevRef = useRef<Record<string, number>>({});
   const projectsRef = useRef<StoryProject[]>([]);
   projectsRef.current = projects;
+  const userRef = useRef<AuthUser | null>(user);
+  userRef.current = user;
   const activeProjectIdRef = useRef<string | null>(null);
   activeProjectIdRef.current = activeProjectId;
   const projectOutlineOwnerRef = useRef<string | null>(null);
@@ -205,6 +210,8 @@ export default function App() {
   const clearAllSaveTimers = useCallback(() => {
     saveTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
     saveTimersRef.current.clear();
+    outlineSaveTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    outlineSaveTimersRef.current.clear();
     queuedSavesRef.current.clear();
   }, []);
 
@@ -318,9 +325,13 @@ export default function App() {
 
       const editRevsAtStart = { ...chapterEditRevRef.current };
       try {
-        const [chRes, graphRes] = await Promise.all([
+        const [chRes, graphRes, outlineFetch] = await Promise.all([
           webApi.getChapters(project.id),
           webApi.getProjectGraph(project.id).catch(() => null),
+          webApi
+            .getProjectOutline(project.id)
+            .then((res) => ({ ok: true as const, res }))
+            .catch(() => ({ ok: false as const, res: null })),
         ]);
 
         if (sessionGenRef.current !== expectedSessionGen || projectLoadGenRef.current !== loadGen) {
@@ -376,6 +387,77 @@ export default function App() {
         if (graphRes?.data) {
           setGraphRefreshErrorProjectId((prev) => (prev === project.id ? null : prev));
         }
+
+        // Reconcile server outline with local cache without overwriting dirty local revisions
+        const localOutline = webStorage.getProjectOutline(project.id);
+        const localIsDirty = isOutlineDirty(localOutline);
+        if (outlineFetch.ok) {
+          const serverOutline = outlineFetch.res?.data
+            ? normalizeProjectOutline(outlineFetch.res.data)
+            : null;
+          if (localIsDirty) {
+            const outlineToPush: ProjectOutline =
+              typeof localOutline.localRev === 'number'
+                ? localOutline
+                : { ...localOutline, localRev: 1 };
+            if (outlineToPush !== localOutline) {
+              webStorage.saveProjectOutline(project.id, outlineToPush);
+            }
+            projectOutlineOwnerRef.current = project.id;
+            projectOutlineRef.current = outlineToPush;
+            setProjectOutline(outlineToPush);
+            const submittedRev = outlineToPush.localRev ?? 0;
+            void webApi
+              .saveProjectOutline(project.id, outlineToPush)
+              .then((res) => {
+                if (sessionGenRef.current !== expectedSessionGen) return;
+                const ackedRev =
+                  typeof res.data?.ackedRev === 'number' ? res.data.ackedRev : submittedRev;
+                const markSynced = (src: ProjectOutline): ProjectOutline => ({
+                  ...src,
+                  syncedRev: Math.max(src.syncedRev ?? 0, ackedRev),
+                });
+                if (
+                  activeProjectIdRef.current === project.id &&
+                  projectOutlineOwnerRef.current === project.id
+                ) {
+                  const updated = markSynced(projectOutlineRef.current);
+                  projectOutlineRef.current = updated;
+                  webStorage.saveProjectOutline(project.id, updated);
+                  setProjectOutline((prev) =>
+                    projectOutlineOwnerRef.current === project.id ? markSynced(prev) : prev
+                  );
+                } else {
+                  const stored = webStorage.getProjectOutline(project.id);
+                  webStorage.saveProjectOutline(project.id, markSynced(stored));
+                }
+              })
+              .catch(() => {
+                if (
+                  sessionGenRef.current === expectedSessionGen &&
+                  activeProjectIdRef.current === project.id
+                ) {
+                  setOutlineSaveError(true);
+                }
+              });
+          } else if (serverOutline) {
+            // Cancel any stale scheduled save before adopting the server outline
+            const pendingOutlineTimer = outlineSaveTimersRef.current.get(project.id);
+            if (pendingOutlineTimer) {
+              window.clearTimeout(pendingOutlineTimer);
+              outlineSaveTimersRef.current.delete(project.id);
+            }
+            const adopted: ProjectOutline = {
+              ...serverOutline,
+              syncedRev: serverOutline.localRev ?? 0,
+            };
+            webStorage.saveProjectOutline(project.id, adopted);
+            projectOutlineOwnerRef.current = project.id;
+            projectOutlineRef.current = adopted;
+            setProjectOutline(adopted);
+          }
+        }
+
         setSaveStatus(chosen?.dirty ? 'local' : 'saved');
         return true;
       } catch (err: unknown) {
@@ -472,22 +554,97 @@ export default function App() {
     setProjectOutline(loaded);
   }, [activeProjectId]);
 
+  const scheduleOutlineServerSync = useCallback(
+    (targetProjectId: string, nextOutline: ProjectOutline, immediate = false) => {
+      if (!userRef.current) return;
+      const targetProj = projectsRef.current.find((p) => p.id === targetProjectId);
+      if (targetProj?.isLocalOnly) return;
+
+      const capturedSessionGen = sessionGenRef.current;
+      const existingTimer = outlineSaveTimersRef.current.get(targetProjectId);
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+        outlineSaveTimersRef.current.delete(targetProjectId);
+      }
+
+      const executeSync = async () => {
+        if (sessionGenRef.current !== capturedSessionGen || !userRef.current) return;
+        if (activeProjectIdRef.current === targetProjectId) {
+          setSaveStatus('saving');
+        }
+        const submittedRev = nextOutline.localRev ?? 0;
+        try {
+          const res = await webApi.saveProjectOutline(targetProjectId, nextOutline);
+          if (sessionGenRef.current !== capturedSessionGen) return;
+          const ackedRev =
+            typeof res.data?.ackedRev === 'number' ? res.data.ackedRev : submittedRev;
+          const markSynced = (src: ProjectOutline): ProjectOutline => ({
+            ...src,
+            syncedRev: Math.max(src.syncedRev ?? 0, ackedRev),
+          });
+          if (
+            activeProjectIdRef.current === targetProjectId &&
+            projectOutlineOwnerRef.current === targetProjectId
+          ) {
+            const updated = markSynced(projectOutlineRef.current);
+            projectOutlineRef.current = updated;
+            webStorage.saveProjectOutline(targetProjectId, updated);
+            setProjectOutline((prev) =>
+              projectOutlineOwnerRef.current === targetProjectId ? markSynced(prev) : prev
+            );
+            setOutlineSaveError(false);
+            if (!isOutlineDirty(updated)) {
+              setSaveStatus('saved');
+            }
+          } else {
+            const stored = webStorage.getProjectOutline(targetProjectId);
+            webStorage.saveProjectOutline(targetProjectId, markSynced(stored));
+          }
+        } catch {
+          if (
+            sessionGenRef.current === capturedSessionGen &&
+            activeProjectIdRef.current === targetProjectId
+          ) {
+            setOutlineSaveError(true);
+            setSaveStatus('error');
+          }
+        }
+      };
+
+      if (immediate) {
+        void executeSync();
+      } else {
+        const timerId = window.setTimeout(() => {
+          outlineSaveTimersRef.current.delete(targetProjectId);
+          void executeSync();
+        }, 900);
+        outlineSaveTimersRef.current.set(targetProjectId, timerId);
+      }
+    },
+    []
+  );
+
   const handleUpdateProjectOutline = useCallback(
     (patch: Partial<Omit<ProjectOutline, 'chapters'>>) => {
       if (!activeProjectId) return;
-      setProjectOutline((prev) => {
-        const next: ProjectOutline = {
-          ...prev,
-          ...patch,
-          updatedAt: Date.now(),
-        };
-        projectOutlineRef.current = next;
-        const ok = webStorage.saveProjectOutline(activeProjectId, next);
-        setOutlineSaveError(!ok);
-        return next;
-      });
+      const base =
+        projectOutlineOwnerRef.current === activeProjectId
+          ? projectOutlineRef.current
+          : webStorage.getProjectOutline(activeProjectId);
+      const next: ProjectOutline = {
+        ...base,
+        ...patch,
+        updatedAt: Date.now(),
+        localRev: (base.localRev ?? base.syncedRev ?? 0) + 1,
+      };
+      projectOutlineOwnerRef.current = activeProjectId;
+      projectOutlineRef.current = next;
+      setProjectOutline(next);
+      const ok = webStorage.saveProjectOutline(activeProjectId, next);
+      setOutlineSaveError(!ok);
+      scheduleOutlineServerSync(activeProjectId, next);
     },
-    [activeProjectId]
+    [activeProjectId, scheduleOutlineServerSync]
   );
 
   const handleReconcileCastSave = useCallback(
@@ -530,6 +687,7 @@ export default function App() {
             return nextLink;
           }),
         updatedAt: Date.now(),
+        localRev: (src.localRev ?? src.syncedRev ?? 0) + 1,
       });
 
       if (
@@ -543,54 +701,67 @@ export default function App() {
         setProjectOutline((prev) =>
           projectOutlineOwnerRef.current === originProjectId ? reconcileOutline(prev) : prev
         );
+        scheduleOutlineServerSync(originProjectId, next, true);
       } else {
         const stored = webStorage.getProjectOutline(originProjectId);
         const next = reconcileOutline(stored);
         webStorage.saveProjectOutline(originProjectId, next);
+        scheduleOutlineServerSync(originProjectId, next, true);
       }
     },
-    []
+    [scheduleOutlineServerSync]
   );
 
   const handleUpdateChapterOutline = useCallback(
     (chapterId: string, patch: Partial<ChapterOutline>) => {
       if (!activeProjectId) return;
-      setProjectOutline((prev) => {
-        const currentCh: ChapterOutline = {
-          ...EMPTY_CHAPTER_OUTLINE,
-          ...(prev.chapters[chapterId] || {}),
-        };
-        const next: ProjectOutline = {
-          ...prev,
-          updatedAt: Date.now(),
-          chapters: {
-            ...prev.chapters,
-            [chapterId]: {
-              ...currentCh,
-              ...patch,
-              updatedAt: Date.now(),
-            },
+      const base =
+        projectOutlineOwnerRef.current === activeProjectId
+          ? projectOutlineRef.current
+          : webStorage.getProjectOutline(activeProjectId);
+      const currentCh: ChapterOutline = {
+        ...EMPTY_CHAPTER_OUTLINE,
+        ...(base.chapters[chapterId] || {}),
+      };
+      const next: ProjectOutline = {
+        ...base,
+        updatedAt: Date.now(),
+        localRev: (base.localRev ?? base.syncedRev ?? 0) + 1,
+        chapters: {
+          ...base.chapters,
+          [chapterId]: {
+            ...currentCh,
+            ...patch,
+            updatedAt: Date.now(),
           },
-        };
-        projectOutlineRef.current = next;
-        const ok = webStorage.saveProjectOutline(activeProjectId, next);
-        setOutlineSaveError(!ok);
-        return next;
-      });
+        },
+      };
+      projectOutlineOwnerRef.current = activeProjectId;
+      projectOutlineRef.current = next;
+      setProjectOutline(next);
+      const ok = webStorage.saveProjectOutline(activeProjectId, next);
+      setOutlineSaveError(!ok);
+      scheduleOutlineServerSync(activeProjectId, next);
     },
-    [activeProjectId]
+    [activeProjectId, scheduleOutlineServerSync]
   );
 
   const handleRetrySaveOutline = useCallback(() => {
     if (!activeProjectId) return;
     const ok = webStorage.saveProjectOutline(activeProjectId, projectOutline);
     setOutlineSaveError(!ok);
-    notify(
-      ok
-        ? 'Đã lưu dàn ý vào bộ nhớ trình duyệt.'
-        : 'Vẫn không thể lưu dàn ý (bộ nhớ trình duyệt đầy hoặc bị chặn).'
-    );
-  }, [activeProjectId, notify, projectOutline]);
+    const isRemote = Boolean(userRef.current) && !activeProject?.isLocalOnly;
+    if (isRemote) {
+      scheduleOutlineServerSync(activeProjectId, projectOutline, true);
+      notify(ok ? 'Đang đồng bộ lại dàn ý lên máy chủ...' : 'Không thể lưu cục bộ, đang thử đồng bộ lên máy chủ...');
+    } else {
+      notify(
+        ok
+          ? 'Đã lưu dàn ý vào bộ nhớ trình duyệt.'
+          : 'Vẫn không thể lưu dàn ý (bộ nhớ trình duyệt đầy hoặc bị chặn).'
+      );
+    }
+  }, [activeProject?.isLocalOnly, activeProjectId, notify, projectOutline, scheduleOutlineServerSync]);
 
   // Sync a single chapter to backend, serialized per chapter so older saves never overwrite newer ones
   const syncChapterToServer = useCallback(
