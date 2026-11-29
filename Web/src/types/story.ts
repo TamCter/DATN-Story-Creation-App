@@ -240,6 +240,8 @@ export interface ChapterOutline {
 
 export interface OutlineDraftNode {
   id: string;
+  /** Database node ID retained if this draft was edited while an initial save was in flight */
+  savedNodeId?: string;
   type: 'character' | 'faction' | 'location' | 'item';
   name: string;
   role: string;

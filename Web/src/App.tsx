@@ -490,16 +490,23 @@ export default function App() {
       originProjectId: string,
       acceptedNodeIds: string[],
       acceptedLinkIds: string[],
-      draftIdToSavedId: Record<string, string> = {}
+      draftIdToSavedId: Record<string, string> = {},
+      acceptedNodeSnapshots: Record<string, string> = {}
     ) => {
       if (acceptedNodeIds.length === 0 && acceptedLinkIds.length === 0) return;
       const acceptedNodeSet = new Set(acceptedNodeIds);
       const acceptedLinkSet = new Set(acceptedLinkIds);
       const reconcileOutline = (src: ProjectOutline): ProjectOutline => ({
         ...src,
-        draftNodes: (Array.isArray(src.draftNodes) ? src.draftNodes : []).filter(
-          (n) => !acceptedNodeSet.has(n.id)
-        ),
+        draftNodes: (Array.isArray(src.draftNodes) ? src.draftNodes : []).flatMap((n) => {
+          if (!acceptedNodeSet.has(n.id)) return [n];
+          const submittedSnapshot = acceptedNodeSnapshots[n.id];
+          if (submittedSnapshot !== undefined && JSON.stringify(n) !== submittedSnapshot) {
+            const savedId = draftIdToSavedId[n.id] || n.savedNodeId;
+            return [savedId ? { ...n, savedNodeId: savedId } : n];
+          }
+          return [];
+        }),
         draftLinks: (Array.isArray(src.draftLinks) ? src.draftLinks : [])
           .filter((l) => !acceptedLinkSet.has(l.id))
           .map((l) => {

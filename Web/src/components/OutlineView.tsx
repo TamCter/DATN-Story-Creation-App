@@ -202,7 +202,8 @@ interface OutlineViewProps {
     originProjectId: string,
     acceptedNodeIds: string[],
     acceptedLinkIds: string[],
-    draftIdToSavedId: Record<string, string>
+    draftIdToSavedId: Record<string, string>,
+    acceptedNodeSnapshots: Record<string, string>
   ) => void;
   onRefreshGraph: (explicitProjectId?: string) => Promise<boolean>;
   graphRefreshError?: boolean;
@@ -555,6 +556,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   draftLinksRef.current = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
   const castClearGenRef = useRef(0);
   const sceneEditRevRef = useRef<Record<string, number>>({});
+  const summaryEditRevRef = useRef<Record<string, number>>({});
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -1225,6 +1227,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const draftIdToSavedId = new Map<string, string>();
       const acceptedNodeIds: string[] = [];
+      const acceptedNodeSnapshots: Record<string, string> = {};
       let conflictNodeCount = 0;
       let failedNodeCount = 0;
 
@@ -1247,18 +1250,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           continue;
         }
         const key = trimmedName.toLowerCase();
-        if (nameToIds.has(key)) {
+        if (!dn.savedNodeId && nameToIds.has(key)) {
           // Do not discard conflicting staged nodes or silently attach links to an existing node
           conflictNodeCount += 1;
           continue;
         }
         try {
           const payload = formValuesToNodePayload(draftNodeToFormValues(dn));
-          const res = await webApi.createNode(originProjectId, payload);
-          if (res.data?.id) {
-            draftIdToSavedId.set(dn.id, res.data.id);
-            registerSavedNode(trimmedName, res.data.id);
+          const res = dn.savedNodeId
+            ? await webApi.updateNode(dn.savedNodeId, payload)
+            : await webApi.createNode(originProjectId, payload);
+          const resolvedId = res.data?.id || dn.savedNodeId;
+          if (resolvedId) {
+            draftIdToSavedId.set(dn.id, resolvedId);
+            registerSavedNode(trimmedName, resolvedId);
             acceptedNodeIds.push(dn.id);
+            acceptedNodeSnapshots[dn.id] = JSON.stringify(dn);
           } else {
             failedNodeCount += 1;
           }
@@ -1315,7 +1322,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         originProjectId,
         acceptedNodeIds,
         acceptedLinkIds,
-        Object.fromEntries(draftIdToSavedId)
+        Object.fromEntries(draftIdToSavedId),
+        acceptedNodeSnapshots
       );
 
       const savedNodeCount = acceptedNodeIds.length;
@@ -1359,6 +1367,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const originProjectId = project.id;
     const capturedTitle = ch.title;
     const capturedSceneRev = sceneEditRevRef.current[ch.id] || 0;
+    const capturedSummaryRev = summaryEditRevRef.current[ch.id] || 0;
     const userNote = (chapterAiPrompts[ch.id] || '').trim();
     const masterText = buildMasterOutlineText();
 
@@ -1493,19 +1502,26 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
       const scenesUnchangedWhilePending =
         (sceneEditRevRef.current[ch.id] || 0) === capturedSceneRev;
-      if (mappedScenes.length > 0 && scenesUnchangedWhilePending) {
+      const summaryUnchangedWhilePending =
+        (summaryEditRevRef.current[ch.id] || 0) === capturedSummaryRev;
+      const scenesAndSummaryUnchanged =
+        scenesUnchangedWhilePending && summaryUnchangedWhilePending;
+      if (mappedScenes.length > 0 && scenesAndSummaryUnchanged) {
         patch.scenes = mappedScenes;
         patch.roughEvents = scenesToRoughEventsText(mappedScenes);
       }
       if (
-        scenesUnchangedWhilePending &&
+        scenesAndSummaryUnchanged &&
         typeof parsed.chapterSummary === 'string' &&
         parsed.chapterSummary.trim()
       ) {
         patch.chapterSummary = parsed.chapterSummary.trim();
       }
 
-      const skippedScenesDueToEdits = mappedScenes.length > 0 && !scenesUnchangedWhilePending;
+      const skippedScenesDueToEdits =
+        (mappedScenes.length > 0 ||
+          (typeof parsed.chapterSummary === 'string' && Boolean(parsed.chapterSummary.trim()))) &&
+        !scenesAndSummaryUnchanged;
       if (Object.keys(patch).length === 0) {
         onNotify(
           skippedScenesDueToEdits
@@ -2512,9 +2528,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           rows={2}
                           readOnly={locked}
                           value={chOutline.chapterSummary}
-                          onChange={(e) =>
-                            onUpdateChapterOutline(ch.id, { chapterSummary: e.target.value })
-                          }
+                          onChange={(e) => {
+                            summaryEditRevRef.current[ch.id] =
+                              (summaryEditRevRef.current[ch.id] || 0) + 1;
+                            onUpdateChapterOutline(ch.id, { chapterSummary: e.target.value });
+                          }}
                           placeholder="Tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt)..."
                         />
                       </div>

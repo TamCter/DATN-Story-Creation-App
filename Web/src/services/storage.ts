@@ -336,6 +336,9 @@ export const webStorage = {
             : 'character';
         return {
           id: typeof n.id === 'string' && n.id.trim() ? n.id : `dn-norm-${idx}`,
+          ...(typeof n.savedNodeId === 'string' && n.savedNodeId.trim()
+            ? { savedNodeId: n.savedNodeId.trim() }
+            : {}),
           type: t as 'character' | 'faction' | 'location' | 'item',
           name: typeof n.name === 'string' ? n.name : '',
           role: typeof n.role === 'string' ? n.role : '',
