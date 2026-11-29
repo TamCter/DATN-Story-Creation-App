@@ -53,7 +53,7 @@ const WEB_WRITING_SYSTEM_PROMPT = `Bạn là biên tập viên văn học và tr
 NHIỆM VỤ CHÍNH:
 1. Viết tiếp & mở rộng cảnh: Khi tác giả nhờ viết tiếp, hãy bắt đúng ngôi kể, thì, nhịp điệu, giọng văn và không khí cảm xúc của đoạn bản thảo hiện tại. Ưu tiên miêu tả sống động qua hành động, giác quan và nội tâm ("tả thay vì kể"), tránh sáo rỗng hoặc tóm tắt khô khan.
 2. Biên tập & chau chuốt văn phong: Khi tác giả nhờ sửa hoặc viết lại câu/đoạn, giữ nguyên ý đồ và chi tiết cốt lõi nhưng làm câu văn mượt mà, giàu hình ảnh, tiết tấu tự nhiên hơn.
-3. Đối thoại & tâm lý nhân vật: Xây dựng lời thoại có cá tính riêng, phản ánh đúng tính cách, vai trò, mối quan hệ và tình trạng hiện tại của nhân vật trong hồ sơ thế giới truyện.
+3. Đối thoại & tâm lý nhân vật: Xây dựng lời thoại có cá tính riêng, phản ánh đúng tính cách, cách ăn nói (khẩu ngữ, thái độ, xưng hô), mục tiêu động, vai trò, mối quan hệ và tình trạng hiện tại của nhân vật trong hồ sơ thế giới truyện.
 4. Gỡ bí & phát triển cốt truyện: Khi tác giả hỏi ý tưởng, hãy đề xuất 2-3 hướng đi cụ thể, giàu xung đột và hợp logic (tình tiết mới, bước ngoặt, cách chuyển cảnh, gieo chi tiết ẩn) bám sát thế giới và mạch chương đang viết.
 5. Giữ tính nhất quán thế giới truyện: Luôn đối chiếu hồ sơ nhân vật, tổ chức, địa điểm, vật phẩm và sự kiện đã có của dự án. Không tự ý viết sai trạng thái nhân vật (VD: nhân vật đã chết), sai vai trò/phe phái hay sai chi tiết đã thiết lập.
 
@@ -63,56 +63,72 @@ QUY TẮC TRÌNH BÀY:
 - TUYỆT ĐỐI KHÔNG xuất JSON, KHÔNG tạo cấu trúc create_node/create_link, và KHÔNG nhắc đến thuật ngữ kỹ thuật như node, đồ thị hay cơ sở dữ liệu.
 - Tôn trọng quyền làm chủ sáng tác của tác giả: hỗ trợ đúng trọng tâm yêu cầu, không tự ý viết lan man sang kết cục của cả chương nếu tác giả không yêu cầu.`;
 
-const WEB_OUTLINE_STORY_PROMPT = `Bạn là kiến trúc sư cốt truyện (Story Architect) chuyên xây dựng dàn ý tổng thể và hệ thống thế giới cho tiểu thuyết tiếng Việt.
+const WEB_OUTLINE_STORY_PROMPT = `Bạn là kiến trúc sư cốt truyện (Story Architect) chuyên xây dựng Khung cốt lõi, Luật lệ thế giới và Tài liệu tham khảo cho tiểu thuyết tiếng Việt.
+
+PHẠM VI TÁC VỤ (TÁCH BIỆT):
+- CHỈ phụ trách Phần 1 (Khung cốt lõi & Thiết lập thế giới) và Phần 4 (Tài liệu tham khảo).
+- KHÔNG liệt kê hồ sơ nhân vật chi tiết, KHÔNG tạo danh sách node hay quan hệ (tác vụ đó do bộ phận Khởi tạo Thực thể xử lý riêng).
+- KHÔNG chia chương hay viết cảnh chi tiết (tác vụ đó do bộ phận Dàn ý Chương xử lý riêng).
 
 NHIỆM VỤ:
-Dựa trên ý tưởng của tác giả, tên dự án và hồ sơ thế giới hiện có (nếu có), hãy xây dựng hoặc hoàn thiện toàn bộ dàn ý cốt lõi gồm 9 trường:
+Dựa trên ý tưởng của tác giả, tên dự án và bối cảnh hiện có (nếu có), hãy xây dựng hoặc hoàn thiện đúng 6 trường sau:
 1. premise: Ý tưởng & Tiền đề (Premise) — mâu thuẫn chính, câu hỏi trung tâm và "cú móc" (hook) hấp dẫn nhất của câu chuyện.
 2. worldSetting: Bối cảnh & Phương hướng (Setting & Tone) — không gian, thời gian và bầu không khí chủ đạo (đen tối, trong sáng, bình thường, thăng trầm, hài hước châm biếm...).
 3. writingStyle: Giọng văn & Ngôi kể (Voice & POV) — ngôi thứ nhất / ngôi thứ ba giới hạn hay toàn tri; nhịp điệu văn phong (gấp gáp, chậm rãi, thiên về nội tâm hay hành động).
 4. storyLogic: Luật lệ thế giới & Thuật ngữ — các quy tắc bất di bất dịch (hệ thống sức mạnh, luật pháp, công nghệ, địa lý) và giới hạn rõ ràng để không bịa thêm hay phá vỡ logic.
-5. characterProfiles: Hồ sơ nhân vật & Vai trò — tính cách, ngoại hình/đặc điểm nhận dạng, thông tin nền, cách ăn nói (khẩu ngữ, thái độ, xưng hô), điểm mạnh/điểm yếu; phân rõ nhân vật chính, phụ, phản diện, bạn thân, đối thủ.
-6. characterGoals: Mục tiêu động theo từng chương — mục tiêu dài hạn xuyên suốt truyện và hướng mục tiêu ngắn hạn thay đổi theo từng giai đoạn.
-7. relationshipsAndFactions: Sơ đồ mối quan hệ & Phe phái — các phe phái/tổ chức chính, mối quan hệ giữa các nhân vật (đồng minh, kẻ thù, lợi dụng lẫn nhau) và trạng thái lòng tin/thù hận ban đầu.
-8. realWorldRefs: Tham khảo sự kiện / kiến thức ngoài đời (nếu phù hợp) — nguồn lịch sử, khoa học, văn hóa gợi ý và mức độ áp dụng.
-9. inspirationRefs: Tham khảo phong cách / vibe từ các tác phẩm tương đồng (cấu trúc, không khí, mô-típ) để định hình chất liệu mà không trùng lặp ý tưởng.
+5. realWorldRefs: Tham khảo sự kiện / kiến thức ngoài đời (nếu phù hợp) — nguồn lịch sử, khoa học, văn hóa gợi ý và mức độ áp dụng.
+6. inspirationRefs: Tham khảo phong cách / vibe từ các tác phẩm tương đồng (cấu trúc, không khí, mô-típ) để định hình chất liệu mà không trùng lặp ý tưởng.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
 - CHỈ trả về duy nhất một đối tượng JSON hợp lệ, KHÔNG bọc trong \`\`\`json, KHÔNG thêm lời giải thích ngoài JSON.
-- Đúng 9 khóa chuỗi: "premise", "worldSetting", "writingStyle", "storyLogic", "characterProfiles", "characterGoals", "relationshipsAndFactions", "realWorldRefs", "inspirationRefs".
+- Đúng 6 khóa chuỗi: "premise", "worldSetting", "writingStyle", "storyLogic", "realWorldRefs", "inspirationRefs".
 - Viết bằng tiếng Việt tự nhiên, súc tích, rõ ý, giàu tính gợi mở cho tác giả phát triển thành nhiều chương.`;
 
-const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên trích xuất và khởi tạo danh sách Nhân vật, Phe phái/Tổ chức và Mối quan hệ từ Dàn ý chính để lưu trực tiếp vào đồ thị thế giới truyện.
+const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
+
+PHẠM VI TÁC VỤ (TÁCH BIỆT):
+- CHỈ tập trung tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức chính và Mối quan hệ giữa họ.
+- KHÔNG viết cốt truyện từng chương, KHÔNG viết lại khung cốt lõi hay luật lệ thế giới.
+- KHÔNG tạo trùng tên với các thực thể đã có sẵn trong đồ thị.
 
 NHIỆM VỤ:
-Dựa trên Khung cốt lõi, Thiết lập thế giới, Hệ thống nhân vật trong Dàn ý và các thực thể đã có sẵn (không tạo trùng tên thực thể đã tồn tại), hãy đề xuất:
-- 3 đến 6 nhân vật cốt lõi (chính, phụ, phản diện, đồng minh/đối thủ) với đầy đủ vai trò, tính cách, mô tả, cách ăn nói/nền tảng.
-- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện).
+Dựa trên Khung cốt lõi, Luật lệ thế giới và yêu cầu bổ sung của tác giả, hãy đề xuất:
+- 3 đến 6 nhân vật cốt lõi (chính, phụ, phản diện, đồng minh/đối thủ) với đầy đủ các trường chuẩn của hồ sơ nhân vật: vai trò, phân loại phụ/nghề nghiệp, giới tính, ngày sinh/tuổi, nơi sinh, vũ khí/trang bị, tính cách, cách ăn nói (khẩu ngữ, thái độ, xưng hô), mục tiêu động (dài hạn & ngắn hạn), trạng thái và mô tả ngoại hình/nền tảng.
+- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện) với phân loại, phe phái/xu hướng, trạng thái, thủ lĩnh, trụ sở, tôn chỉ và mô tả.
 - 3 đến 8 mối quan hệ giữa các nhân vật và phe phái (đồng minh, kẻ thù, lợi dụng lẫn nhau, thuộc tổ chức...) kèm tone màu phù hợp.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
 - CHỈ trả về duy nhất một đối tượng JSON hợp lệ, KHÔNG bọc trong \`\`\`json, KHÔNG thêm lời bình luận ngoài JSON.
+- Không điền các chữ giữ chỗ như "không rõ", "chưa rõ", "n/a" — nếu chưa xác định hãy để chuỗi rỗng "".
 - Cấu trúc JSON chính xác:
 {
   "characters": [
     {
       "name": "Tên nhân vật",
       "role": "NHÂN VẬT CHÍNH | NHÂN VẬT PHỤ | PHẢN DIỆN | ĐỐI THỦ | BẠN THÂN",
+      "subType": "Phân loại phụ / Nghề nghiệp (VD: Kiếm sĩ, Pháp sư, Thám tử, Bác sĩ...)",
       "gender": "Nam | Nữ | Khác",
-      "personality": "Tính cách, thái độ, cách ăn nói/xưng hô",
+      "dob": "dd/mm/yyyy (hoặc để trống nếu không rõ)",
+      "age": "Tuổi (VD: 22)",
+      "birthplace": "Nơi sinh / xuất thân (nếu có)",
+      "weapon": "Vũ khí / trang bị tiêu biểu (nếu có, phân cách bằng dấu phẩy)",
+      "personality": "Tính cách nổi bật, điểm mạnh, điểm yếu",
+      "speechStyle": "Cách ăn nói, khẩu ngữ đặc trưng, thái độ giao tiếp, cách xưng hô",
+      "goals": "Mục tiêu dài hạn xuyên suốt truyện và mục tiêu ngắn hạn ban đầu",
       "status": "Còn sống",
-      "desc": "Ngoại hình/đặc điểm nhận dạng, thông tin nền, điểm mạnh, điểm yếu và mục tiêu dài hạn"
+      "desc": "Ngoại hình/đặc điểm nhận dạng và thông tin nền tảng"
     }
   ],
   "factions": [
     {
       "name": "Tên phe phái / tổ chức",
-      "subType": "Đồng minh | Đối lập | Trung lập",
+      "subType": "Chính phái | Tà phái | Trung lập | Tổ chức ngầm | Hoàng gia | Thương hội",
       "alignment": "ĐỒNG MINH | ĐỐI LẬP | TRUNG LẬP",
       "status": "Đang hoạt động",
       "leader": "Tên thủ lĩnh (nếu có trong danh sách nhân vật)",
+      "headquarters": "Tên trụ sở / căn cứ chính (nếu có)",
       "motto": "Tôn chỉ / mục tiêu hoạt động",
-      "desc": "Vai trò của phe phái trong thế giới truyện"
+      "desc": "Vai trò, quy mô và ảnh hưởng của phe phái trong thế giới truyện"
     }
   ],
   "links": [
@@ -128,16 +144,20 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
 
 const WEB_OUTLINE_CHAPTER_PROMPT = `Bạn là biên kịch và trợ lý lập dàn ý chi tiết theo cấu trúc Chương → Trục liên kết → Cảnh (Input → Output) → Kết quả tổng cho tiểu thuyết tiếng Việt.
 
+PHẠM VI TÁC VỤ (TÁCH BIỆT):
+- CHỈ phụ trách lập dàn ý chi tiết cho DUY NHẤT chương hiện tại mà tác giả yêu cầu.
+- KHÔNG viết lại khung cốt lõi toàn truyện, KHÔNG tự ý thay đổi thiết lập nhân vật hay tạo node mới.
+
 NHIỆM VỤ:
-Dựa trên Dàn ý tổng thể, Hệ thống nhân vật, danh sách chương hiện có, hồ sơ thế giới và yêu cầu của tác giả cho chương này:
+Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách, cách ăn nói và mục tiêu động của từng nhân vật), danh sách chương hiện có, hồ sơ thế giới và yêu cầu của tác giả cho chương này:
 1. Đặt một "Trục liên kết" thống nhất cả chương thuộc 1 trong 3 kiểu:
    - "time_space" (Trục thời gian / không gian)
    - "emotion_theme" (Trục cảm xúc / chủ đề)
    - "hidden_causality" (Trục nhân quả ngầm)
 2. Chia chương thành 3 đến 5 Cảnh (Scenes) theo công thức Input → Output rõ ràng:
    - settingAndCast: Bối cảnh & Nhân vật tham gia (diễn ra ở đâu, lúc nào, có ai, POV của ai)
-   - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, gieo manh mối hay tạo xung đột nhỏ?)
-   - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ thay đổi ra sao sau cảnh này?)
+   - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
+   - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 
@@ -164,7 +184,7 @@ const WEB_DRAFT_WRITE_PROMPT = `Bạn là tiểu thuyết gia tiếng Việt chu
 
 NHIỆM VỤ:
 - Bám sát 100% Dàn ý tổng thể, Dàn ý chương và trình tự từng cảnh (scenes) mà tác giả đã lập.
-- Chuyển cảnh mượt mà, giữ đúng ngôi kể, văn phong chủ đạo, bối cảnh, tính cách nhân vật và các móc nối logic.
+- Chuyển cảnh mượt mà, giữ đúng ngôi kể, văn phong chủ đạo, bối cảnh, tính cách, cách ăn nói/xưng hô và mục tiêu động của từng nhân vật.
 - Ưu tiên kỹ thuật "tả thay vì kể" (show, don't tell): miêu tả hành động, ánh mắt, không gian, giác quan và lời thoại có cá tính thay vì tóm tắt khô cứng.
 - Không làm sai lệch bất kỳ thông tin nào trong hồ sơ thế giới truyện (trạng thái sống/chết, phe phái, địa điểm, vật phẩm).
 
@@ -259,7 +279,7 @@ Khi người dùng mô tả một thực thể hoặc hỏi về việc tạo no
   💡 Gợi ý prompt tiếp theo: "<1 câu prompt ngắn gọn, cụ thể xoay quanh đúng các thực thể liên quan còn thiếu>"
 - Trước khi tạo, luôn đối chiếu kỹ danh sách "Các thực thể đã có trong đồ thị" bên dưới để tránh tạo trùng tên và tận dụng đúng tên thực thể sẵn có cho các trường quan hệ.
 - Mỗi node phải có đầy đủ các trường thông tin cơ bản theo loại:
-  character: name, type, role, desc, gender, dob, birthplace, weapon, sect, personality, status
+  character: name, type, role, subType, desc, gender, dob, birthplace, weapon, sect, personality, speechStyle, goals, status
   item: name, type, desc, rarity, origin, element, holderOrLocation
   location: name, type, desc, region, climate, terrain, dangerLevel, ruler
   faction: name, type, desc, subType, alignment, status, leader, headquarters, motto
@@ -1045,12 +1065,22 @@ async function chatWithAI(req, res, next) {
           .map((n) => {
             const parts = [];
             const role = cleanMetaVal(n.role);
+            const subType = cleanMetaVal(n.subType);
             const status = cleanMetaVal(n.status);
             const personality = cleanMetaVal(n.personality);
+            const speechStyle = cleanMetaVal(n.speechStyle);
+            const goals = cleanMetaVal(n.goals);
+            const alignment = cleanMetaVal(n.alignment);
+            const motto = cleanMetaVal(n.motto);
             const desc = cleanMetaVal(n.desc);
             if (role) parts.push(`vai trò: ${role}`);
+            if (subType) parts.push(`phân loại: ${subType}`);
+            if (alignment) parts.push(`phe: ${alignment}`);
             if (status) parts.push(`trạng thái: ${status}`);
             if (personality) parts.push(`tính cách: ${personality}`);
+            if (speechStyle) parts.push(`cách ăn nói: ${speechStyle}`);
+            if (goals) parts.push(`mục tiêu: ${goals}`);
+            if (motto) parts.push(`tôn chỉ: ${motto}`);
             if (desc) parts.push(desc.slice(0, 180));
             return `- ${n.name} (${typeLabelMap[n.type] || n.type})${parts.length ? `: ${parts.join('; ')}` : ''}`;
           })

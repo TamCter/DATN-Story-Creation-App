@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   calculateAgeFromDob,
@@ -82,7 +82,7 @@ export function createEmptyNodeForm(type: StoryNodeType = 'character'): NodeForm
     type,
     name: '',
     role: meta.defaultRole,
-    subType: type === 'character' ? 'Nhân vật' : '',
+    subType: '',
     status: meta.defaultStatus,
     statusEvent: '',
     desc: '',
@@ -145,6 +145,8 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
     birthplace: node.birthplace || '',
     weapons: parseStringList(node.weapon),
     personality: node.personality || '',
+    speechStyle: node.speechStyle || '',
+    goals: node.goals || '',
     rarity: node.rarity || '',
     origin: node.origin || '',
     element: node.element || '',
@@ -181,21 +183,14 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
 }
 
 export function formValuesToNodePayload(form: NodeFormValues): Record<string, unknown> {
-  const fullDesc = [
-    form.desc.trim(),
-    form.goals.trim() ? `Mục tiêu: ${form.goals.trim()}` : '',
-    form.speechStyle.trim() ? `Cách ăn nói: ${form.speechStyle.trim()}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
   const payload: Record<string, unknown> = {
     name: form.name.trim(),
     type: form.type,
     role: form.role.trim(),
     subType: form.subType.trim(),
     status: form.status.trim() || NODE_TYPE_META[form.type].defaultStatus,
-    desc: fullDesc,
+    desc: form.desc.trim(),
+    goals: form.goals.trim(),
   };
 
   if (form.type === 'character') {
@@ -204,9 +199,8 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     payload.age = form.age.trim() || calculateAgeFromDob(form.dob);
     payload.birthplace = form.birthplace.trim();
     payload.weapon = form.weapons.length > 0 ? JSON.stringify(form.weapons) : '';
-    payload.personality = [form.personality.trim(), form.speechStyle.trim()]
-      .filter(Boolean)
-      .join(' · ');
+    payload.personality = form.personality.trim();
+    payload.speechStyle = form.speechStyle.trim();
     if (form.status === 'Đã chết' || form.status === 'Hồi sinh') {
       payload.statusEvent = form.statusEvent.trim();
     } else {
@@ -278,13 +272,24 @@ const SelectOrCustomField: React.FC<{
   customPlaceholder = 'Nhập giá trị mới...',
   disabled = false,
 }) => {
-  const isPreset = !value || options.some((o) => o.value === value);
-  const [customMode, setCustomMode] = useState(!isPreset && Boolean(value));
+  const isKnownPreset = Boolean(value) && options.some((o) => o.value === value);
+  const isCustomValue = Boolean(value) && !isKnownPreset;
+  const [customMode, setCustomMode] = useState(isCustomValue);
+  const customInputRef = useRef<HTMLInputElement | null>(null);
 
-  const selectVal = customMode ? CUSTOM_SENTINEL : isPreset ? value : CUSTOM_SENTINEL;
+  useEffect(() => {
+    if (isKnownPreset) {
+      setCustomMode(false);
+    } else if (isCustomValue) {
+      setCustomMode(true);
+    }
+  }, [isKnownPreset, isCustomValue]);
+
+  const showCustomInput = allowCustom && (customMode || isCustomValue);
+  const selectVal = showCustomInput ? CUSTOM_SENTINEL : isKnownPreset ? value : '';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
       <select
         className="select-input"
         disabled={disabled}
@@ -293,7 +298,8 @@ const SelectOrCustomField: React.FC<{
           const next = e.target.value;
           if (next === CUSTOM_SENTINEL) {
             setCustomMode(true);
-            if (isPreset) onChange('');
+            if (isKnownPreset) onChange('');
+            window.requestAnimationFrame(() => customInputRef.current?.focus());
           } else {
             setCustomMode(false);
             onChange(next);
@@ -310,8 +316,9 @@ const SelectOrCustomField: React.FC<{
         ))}
         {allowCustom && <option value={CUSTOM_SENTINEL}>✏️ Tự nhập mới...</option>}
       </select>
-      {allowCustom && (customMode || (!isPreset && Boolean(value))) && (
+      {showCustomInput && (
         <input
+          ref={customInputRef}
           className="text-input"
           disabled={disabled}
           value={value}
@@ -531,7 +538,7 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                     onChange({
                       type: t,
                       role: cfg.defaultRole,
-                      subType: t === 'character' ? 'Nhân vật' : '',
+                      subType: '',
                       status: cfg.defaultStatus,
                     })
                   }
@@ -705,30 +712,26 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               />
             </div>
 
-            {outlineMode && (
-              <>
-                <div className="outline-field">
-                  <label className="outline-label">Cách ăn nói (Khẩu ngữ, thái độ, xưng hô)</label>
-                  <input
-                    className="text-input"
-                    disabled={disabled}
-                    value={form.speechStyle}
-                    onChange={(e) => onChange({ speechStyle: e.target.value })}
-                    placeholder="VD: Nói ngắn gọn, mỉa mai, xưng 'tôi - cậu'..."
-                  />
-                </div>
-                <div className="outline-field">
-                  <label className="outline-label">Mục tiêu động (Dài hạn & Ngắn hạn)</label>
-                  <input
-                    className="text-input"
-                    disabled={disabled}
-                    value={form.goals}
-                    onChange={(e) => onChange({ goals: e.target.value })}
-                    placeholder="Mục tiêu xuyên suốt truyện và mục tiêu từng chương..."
-                  />
-                </div>
-              </>
-            )}
+            <div className="outline-field">
+              <label className="outline-label">Cách ăn nói (Khẩu ngữ, thái độ, xưng hô)</label>
+              <input
+                className="text-input"
+                disabled={disabled}
+                value={form.speechStyle}
+                onChange={(e) => onChange({ speechStyle: e.target.value })}
+                placeholder="VD: Nói ngắn gọn, mỉa mai, xưng 'tôi - cậu'..."
+              />
+            </div>
+            <div className="outline-field">
+              <label className="outline-label">Mục tiêu động (Dài hạn & Ngắn hạn)</label>
+              <input
+                className="text-input"
+                disabled={disabled}
+                value={form.goals}
+                onChange={(e) => onChange({ goals: e.target.value })}
+                placeholder="Mục tiêu xuyên suốt truyện và mục tiêu từng chương..."
+              />
+            </div>
           </div>
         </div>
       )}

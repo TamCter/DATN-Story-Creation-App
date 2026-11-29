@@ -134,6 +134,8 @@ const ALLOWED_NODE_SCALARS = new Set([
   'weapon',
   'sect',
   'personality',
+  'speechStyle',
+  'goals',
   // Item specific
   'rarity',
   'origin',

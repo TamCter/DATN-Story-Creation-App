@@ -48,6 +48,8 @@ export interface StoryNode {
   weapon?: string;
   sect?: string;
   personality?: string;
+  speechStyle?: string;
+  goals?: string;
   statusEvent?: string;
   rarity?: string;
   origin?: string;

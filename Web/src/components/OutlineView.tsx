@@ -523,9 +523,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const nodeLines = draftNodes
         .filter((n) => n.name.trim())
         .map((n) => {
-          const parts = [n.role, n.personality, n.goals ? `Mục tiêu: ${n.goals}` : '', n.desc].filter(
-            Boolean
-          );
+          const parts = [
+            n.role,
+            n.subType ? `Phân loại: ${n.subType}` : '',
+            n.personality ? `Tính cách: ${n.personality}` : '',
+            n.speechStyle ? `Cách ăn nói: ${n.speechStyle}` : '',
+            n.goals ? `Mục tiêu: ${n.goals}` : '',
+            n.desc,
+          ].filter(Boolean);
           return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label}): ${parts.join(' | ')}`;
         })
         .join('\n');
@@ -551,7 +556,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     return lines.join('\n');
   };
 
-  // AI 1: Generate/refine Story Core + Characters + References (Sections 1, 2, 4)
+  // AI 1: Generate/refine Story Core + World Rules + References ONLY (Sections 1 & 4)
   const handleGenerateStoryOutline = async () => {
     if (!user) {
       onOpenAuth();
@@ -559,12 +564,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
     if (generatingStoryOutline || locked) return;
     const originProjectId = project.id;
-    const existingText = buildMasterOutlineText();
+    const coreLines: string[] = [];
+    if (outline.premise.trim()) coreLines.push(`- Ý tưởng & Tiền đề: ${outline.premise.trim()}`);
+    if (outline.worldSetting.trim()) coreLines.push(`- Bối cảnh & Phương hướng: ${outline.worldSetting.trim()}`);
+    if (outline.writingStyle.trim()) coreLines.push(`- Giọng văn & Ngôi kể: ${outline.writingStyle.trim()}`);
+    if (outline.storyLogic.trim()) coreLines.push(`- Luật lệ thế giới & Thuật ngữ: ${outline.storyLogic.trim()}`);
+    if (outline.realWorldRefs.trim()) coreLines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
+    if (outline.inspirationRefs.trim()) coreLines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+    const existingText = coreLines.join('\n');
+
     const prompt =
       `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
       `${storyAiPrompt.trim() ? `Ý tưởng / yêu cầu của tác giả: ${storyAiPrompt.trim()}\n` : ''}` +
-      `${existingText ? `\n[DÀN Ý HIỆN CÓ — hãy giữ ý tốt và phát triển hoàn thiện hơn]\n${existingText}\n` : ''}` +
-      `\nHãy xây dựng trọn bộ 9 mục dàn ý chính (Khung cốt lõi, Hệ thống nhân vật & Mối quan hệ, Tài liệu tham khảo) theo đúng cấu trúc JSON quy định.`;
+      `${existingText ? `\n[KHUNG CỐT LÕI HIỆN CÓ — hãy giữ ý tốt và phát triển hoàn thiện hơn]\n${existingText}\n` : ''}` +
+      `\nHãy xây dựng đúng 6 mục của Phần 1 (Khung cốt lõi & Luật lệ thế giới) và Phần 4 (Tài liệu tham khảo) theo đúng cấu trúc JSON quy định. Không tạo nhân vật hay dàn ý chương.`;
 
     if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
       onNotify(
@@ -598,24 +611,18 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           : fallback;
 
       const nextPremise = str('premise', outline.premise);
-      const nextCharProfiles = str('characterProfiles', outline.characterProfiles);
       onUpdateProjectOutline({
         premise: nextPremise,
         storyFramework: nextPremise,
         worldSetting: str('worldSetting', outline.worldSetting),
         writingStyle: str('writingStyle', outline.writingStyle),
         storyLogic: str('storyLogic', outline.storyLogic),
-        characterProfiles: nextCharProfiles,
-        characterOverview: nextCharProfiles,
-        characterGoals: str('characterGoals', outline.characterGoals),
-        relationshipsAndFactions: str('relationshipsAndFactions', outline.relationshipsAndFactions),
         realWorldRefs: str('realWorldRefs', outline.realWorldRefs),
         inspirationRefs: str('inspirationRefs', outline.inspirationRefs),
       });
       setStoryAiPrompt('');
       setShowSection1(true);
-      setShowSection2(true);
-      onNotify('AI đã lập xong Khung cốt lõi & Hệ thống nhân vật.');
+      onNotify('AI đã lập xong Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo.');
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập khung truyện lúc này.');
     } finally {
@@ -684,13 +691,32 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
         if (!name || existingNames.has(name.toLowerCase())) return;
         existingNames.add(name.toLowerCase());
+        const rawWeapon = Array.isArray(obj.weapon)
+          ? obj.weapon.map((w) => String(w ?? '').trim()).filter(Boolean)
+          : typeof obj.weapon === 'string' && obj.weapon.trim()
+            ? obj.weapon
+                .split(',')
+                .map((w) => w.trim())
+                .filter(Boolean)
+            : [];
         addedNodes.push({
           id: `dn-ai-c-${now}-${idx}`,
           type: 'character',
           name,
           role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'NHÂN VẬT PHỤ',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
           gender: typeof obj.gender === 'string' ? obj.gender.trim() : '',
+          dob: typeof obj.dob === 'string' ? obj.dob.trim() : '',
+          age:
+            typeof obj.age === 'string'
+              ? obj.age.trim()
+              : typeof obj.age === 'number'
+                ? String(obj.age)
+                : '',
+          birthplace: typeof obj.birthplace === 'string' ? obj.birthplace.trim() : '',
+          weapon: rawWeapon.length > 0 ? JSON.stringify(rawWeapon) : '',
           personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
+          speechStyle: typeof obj.speechStyle === 'string' ? obj.speechStyle.trim() : '',
           goals: typeof obj.goals === 'string' ? obj.goals.trim() : '',
           status: typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Còn sống',
           desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
@@ -714,10 +740,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               : typeof obj.subType === 'string' && obj.subType.trim()
                 ? obj.subType.trim()
                 : 'TRUNG LẬP',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
           personality: typeof obj.motto === 'string' ? obj.motto.trim() : '',
           goals: typeof obj.leader === 'string' && obj.leader.trim() ? `Thủ lĩnh: ${obj.leader.trim()}` : '',
-          alignment: typeof obj.alignment === 'string' ? obj.alignment.trim() : 'TRUNG LẬP',
+          alignment: typeof obj.alignment === 'string' && obj.alignment.trim() ? obj.alignment.trim() : 'TRUNG LẬP',
           leader: typeof obj.leader === 'string' ? obj.leader.trim() : '',
+          headquarters: typeof obj.headquarters === 'string' ? obj.headquarters.trim() : '',
           motto: typeof obj.motto === 'string' ? obj.motto.trim() : '',
           status:
             typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Đang hoạt động',
@@ -1038,7 +1066,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   value={storyAiPrompt}
                   disabled={generatingStoryOutline || locked}
                   onChange={(e) => setStoryAiPrompt(e.target.value)}
-                  placeholder="Nhập ý tưởng cốt lõi để AI lập trọn bộ Khung cốt lõi, Nhân vật & Tham khảo..."
+                  placeholder="Nhập ý tưởng cốt lõi để AI lập Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo..."
                 />
                 <button
                   type="button"
