@@ -1658,17 +1658,16 @@ button {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: radial-gradient(circle at 20% 20%, rgba(229, 169, 60, 0.05), transparent 45%),
-    var(--bg-app);
+  background: #12100d;
   overflow: hidden;
 }
 
-.graph-svg {
+.graph-iframe {
   width: 100%;
   height: 100%;
+  border: none;
   display: block;
-  user-select: none;
-  touch-action: none;
+  background: #12100d;
 }
 
 .graph-legend {
@@ -1678,27 +1677,201 @@ button {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 7px 12px;
+  padding: 7px 14px;
   border-radius: 999px;
-  background: var(--bg-sidebar);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
+  background: rgba(20, 18, 14, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(229, 169, 60, 0.25);
+  color: #ded5c7;
+  pointer-events: auto;
 }
 
 .graph-floating-card {
   position: absolute;
   right: 16px;
   top: 16px;
-  width: 280px;
-  background: var(--bg-paper);
+  width: 290px;
+  background: rgba(24, 21, 16, 0.94);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border-gold);
   border-radius: 12px;
   padding: 14px;
   box-shadow: var(--shadow-modal);
+  color: #f0e8dc;
 }
 
 .world-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
+}
+
+/* Uniform Links Manager */
+.links-stats-banner {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--bg-paper);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.links-stat-cell {
+  padding: 12px 14px;
+  text-align: center;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.links-stat-cell:last-child {
+  border-right: none;
+}
+
+.links-stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.links-stat-label {
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.links-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+.link-card {
+  background: var(--bg-paper);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.link-card:hover {
+  border-color: var(--border-gold);
+}
+
+.link-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.link-index-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.link-diagram {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.link-node-box {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.link-node-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.link-node-type {
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.link-edge-connector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 90px;
+  max-width: 150px;
+}
+
+.link-label-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  border: 1px solid currentColor;
+  background: rgba(229, 169, 60, 0.08);
+}
+
+.link-arrow-line {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.link-arrow-bar {
+  flex: 1;
+  height: 0;
+  border-top: 2px solid currentColor;
+  opacity: 0.65;
+}
+
+.link-arrow-bar.dashed {
+  border-top-style: dashed;
+}
+
+.link-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 640px) {
+  .links-cards-grid {
+    grid-template-columns: 1fr;
+  }
+  .link-diagram {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .link-edge-connector {
+    max-width: none;
+    width: 100%;
+  }
 }

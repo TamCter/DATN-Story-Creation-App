@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  Compass,
   Edit3,
   Link2,
   List,
@@ -14,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { webApi } from '../services/api';
+import { generateGraphHtml } from '../utils/generateGraphHtml';
 import type {
   AuthUser,
   StoryChapter,
@@ -49,6 +52,25 @@ const NODE_TYPE_COLORS: Record<StoryNodeType, string> = {
   event: '#5b8ec2',
   location: '#9f70cf',
 };
+
+const NODE_TYPE_SHAPES: Record<StoryNodeType, string> = {
+  character: '●',
+  item: '◆',
+  faction: '⬢',
+  event: '■',
+  location: '▲',
+};
+
+const LINK_TONE_COLORS: Record<string, string> = {
+  loyalty: '#e5a93c',
+  hostile: '#e05a47',
+  possession: '#42b883',
+  sect: '#d95a38',
+  event: '#5b8ec2',
+  location: '#9f70cf',
+};
+
+type LinkCategoryFilter = 'all' | 'characters' | 'factions' | 'items' | 'locations';
 
 const CHAPTER_HIDDEN_CATEGORIES = new Set([
   'ORIGIN',
@@ -163,22 +185,18 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const [subTab, setSubTab] = useState<'graph' | 'nodes' | 'links'>('graph');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<StoryNodeType | 'all'>('all');
+  const [linkCategory, setLinkCategory] = useState<LinkCategoryFilter>('all');
   const [chapterFilter, setChapterFilter] = useState<string>('all');
 
-  // Graph Canvas interactive state
-  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  // Lively Force-Directed Graph Iframe state
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const dragRef = useRef<{
-    mode: 'node' | 'pan';
-    nodeId?: string;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    moved: boolean;
-  } | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeReadyRef = useRef(false);
+  const pendingFocusRef = useRef<
+    | { kind: 'node'; nodeId: string }
+    | { kind: 'relation'; sourceId: string; targetId: string }
+    | null
+  >(null);
 
   // Node CRUD Modal state
   const [nodeModalOpen, setNodeModalOpen] = useState(false);
@@ -194,33 +212,20 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const [linkTone, setLinkTone] = useState('loyalty');
   const [creatingLink, setCreatingLink] = useState(false);
 
-  // Initialize / sync node coordinates for Graph Canvas
-  useEffect(() => {
-    setPositions((prev) => {
-      const next: Record<string, { x: number; y: number }> = {};
-      nodes.forEach((n, idx) => {
-        if (prev[n.id]) {
-          next[n.id] = prev[n.id];
-        } else if (typeof n.x === 'number' && typeof n.y === 'number' && Number.isFinite(n.x) && Number.isFinite(n.y)) {
-          next[n.id] = { x: n.x, y: n.y };
-        } else {
-          const cols = Math.max(3, Math.ceil(Math.sqrt(nodes.length)));
-          const row = Math.floor(idx / cols);
-          const col = idx % cols;
-          next[n.id] = { x: 140 + col * 200, y: 110 + row * 145 };
-        }
-      });
-      return next;
-    });
-  }, [nodes]);
-
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   // Filtered nodes & links for Graph Canvas (supporting chapter filter)
   const visibleGraphNodes = useMemo(() => {
     if (chapterFilter === 'all') return nodes;
+    const targetChapter = chapters.find((c) => c.id === chapterFilter);
     const chEvents = nodes.filter(
-      (n) => n.type === 'event' && (n.chapter === chapterFilter)
+      (n) =>
+        n.type === 'event' &&
+        (n.chapter === chapterFilter ||
+          (targetChapter &&
+            (n.chapter === targetChapter.title ||
+              n.chapter === targetChapter.code ||
+              n.chapter === `Chương ${targetChapter.chapterNumber}`)))
     );
     const ids = new Set<string>(chEvents.map((e) => e.id));
     links.forEach((l) => {
@@ -228,7 +233,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       if (ids.has(l.target)) ids.add(l.source);
     });
     return nodes.filter((n) => ids.has(n.id));
-  }, [chapterFilter, links, nodes]);
+  }, [chapterFilter, chapters, links, nodes]);
 
   const visibleGraphLinks = useMemo(() => {
     const visibleIds = new Set(visibleGraphNodes.map((n) => n.id));
@@ -240,6 +245,125 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return true;
     });
   }, [chapterFilter, links, visibleGraphNodes]);
+
+  // Generate graph HTML once per mount; subsequent updates stream via postMessage
+  const initialGraphHtml = useMemo(
+    () =>
+      generateGraphHtml({
+        nodes: visibleGraphNodes,
+        edges: visibleGraphLinks,
+        selectedNodeId,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const postToGraph = useCallback((payload: Record<string, unknown>) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(JSON.stringify(payload), '*');
+    } catch {
+      // ignore cross-frame race while mounting
+    }
+  }, []);
+
+  const syncGraphToIframe = useCallback(() => {
+    postToGraph({
+      type: 'UPDATE_DATA',
+      nodes: visibleGraphNodes,
+      edges: visibleGraphLinks,
+    });
+  }, [postToGraph, visibleGraphLinks, visibleGraphNodes]);
+
+  // Sync updated graph data to iframe whenever nodes/links/chapter filter change
+  useEffect(() => {
+    if (subTab !== 'graph') {
+      iframeReadyRef.current = false;
+      return;
+    }
+    if (iframeReadyRef.current) {
+      syncGraphToIframe();
+    }
+  }, [subTab, syncGraphToIframe]);
+
+  // Sync selection to iframe
+  useEffect(() => {
+    if (subTab === 'graph' && iframeReadyRef.current) {
+      postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+    }
+  }, [postToGraph, selectedNodeId, subTab]);
+
+  // Listen to messages from Graph iframe (READY, NODE_CLICK, CANVAS_CLICK, NODE_DRAG_END)
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!data || !data.type) return;
+
+        if (data.type === 'READY') {
+          iframeReadyRef.current = true;
+          syncGraphToIframe();
+          if (pendingFocusRef.current) {
+            const pending = pendingFocusRef.current;
+            pendingFocusRef.current = null;
+            if (pending.kind === 'node') {
+              postToGraph({ type: 'FOCUS_NODE', nodeId: pending.nodeId });
+              setSelectedNodeId(pending.nodeId);
+            } else {
+              postToGraph({
+                type: 'FOCUS_RELATION',
+                sourceId: pending.sourceId,
+                targetId: pending.targetId,
+              });
+              setSelectedNodeId(pending.sourceId);
+            }
+          } else if (selectedNodeId) {
+            postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+          }
+        } else if (data.type === 'NODE_CLICK') {
+          setSelectedNodeId(data.nodeId || null);
+        } else if (data.type === 'CANVAS_CLICK') {
+          setSelectedNodeId(null);
+        } else if (
+          data.type === 'NODE_DRAG_END' &&
+          data.nodeId &&
+          typeof data.x === 'number' &&
+          typeof data.y === 'number' &&
+          user &&
+          project &&
+          !project.isLocalOnly
+        ) {
+          void webApi.updateNode(data.nodeId, { x: data.x, y: data.y }).catch(() => {});
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
+
+  const handleFocusNodeOnGraph = (nodeId: string) => {
+    setChapterFilter('all');
+    setSelectedNodeId(nodeId);
+    if (subTab === 'graph' && iframeReadyRef.current) {
+      postToGraph({ type: 'FOCUS_NODE', nodeId });
+    } else {
+      pendingFocusRef.current = { kind: 'node', nodeId };
+      setSubTab('graph');
+    }
+  };
+
+  const handleFocusRelationOnGraph = (sourceId: string, targetId: string) => {
+    setChapterFilter('all');
+    setSelectedNodeId(sourceId);
+    if (subTab === 'graph' && iframeReadyRef.current) {
+      postToGraph({ type: 'FOCUS_RELATION', sourceId, targetId });
+    } else {
+      pendingFocusRef.current = { kind: 'relation', sourceId, targetId };
+      setSubTab('graph');
+    }
+  };
 
   const filteredListNodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -257,16 +381,49 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   const filteredLinks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return links.filter((l) => {
+      const src = nodeById.get(l.source);
+      const tgt = nodeById.get(l.target);
+
+      if (linkCategory === 'characters') {
+        if (src?.type !== 'character' || tgt?.type !== 'character') return false;
+      } else if (linkCategory === 'factions') {
+        if (src?.type !== 'faction' && tgt?.type !== 'faction') return false;
+      } else if (linkCategory === 'items') {
+        if (src?.type !== 'item' && tgt?.type !== 'item') return false;
+      } else if (linkCategory === 'locations') {
+        const isLocOrEv = (t?: StoryNodeType) => t === 'location' || t === 'event';
+        if (!isLocOrEv(src?.type) && !isLocOrEv(tgt?.type)) return false;
+      }
+
       if (!q) return true;
-      const srcName = nodeById.get(l.source)?.name || l.source;
-      const tgtName = nodeById.get(l.target)?.name || l.target;
+      const srcName = src?.name || l.source;
+      const tgtName = tgt?.name || l.target;
       return (
         srcName.toLowerCase().includes(q) ||
         tgtName.toLowerCase().includes(q) ||
-        (l.label || '').toLowerCase().includes(q)
+        (l.label || '').toLowerCase().includes(q) ||
+        (l.category || '').toLowerCase().includes(q)
       );
     });
-  }, [links, nodeById, searchQuery]);
+  }, [linkCategory, links, nodeById, searchQuery]);
+
+  const linkStats = useMemo(() => {
+    const participating = new Set<string>();
+    const types = new Set<StoryNodeType>();
+    links.forEach((l) => {
+      const s = nodeById.get(l.source);
+      const t = nodeById.get(l.target);
+      if (s) {
+        participating.add(s.id);
+        types.add(s.type);
+      }
+      if (t) {
+        participating.add(t.id);
+        types.add(t.type);
+      }
+    });
+    return { participatingCount: participating.size, typeCount: types.size };
+  }, [links, nodeById]);
 
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) || null : null;
 
@@ -456,34 +613,6 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     }
   };
 
-  // Pointer handlers for SVG Graph drag & pan
-  const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
-
-    if (drag.mode === 'pan') {
-      setPan({ x: drag.origX + dx, y: drag.origY + dy });
-    } else if (drag.mode === 'node' && drag.nodeId) {
-      const nx = Math.round(drag.origX + dx / zoom);
-      const ny = Math.round(drag.origY + dy / zoom);
-      setPositions((prev) => ({ ...prev, [drag.nodeId!]: { x: nx, y: ny } }));
-    }
-  };
-
-  const handleSvgPointerUp = () => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    if (drag?.mode === 'node' && drag.nodeId && drag.moved && user && project && !project.isLocalOnly) {
-      const finalPos = positions[drag.nodeId];
-      if (finalPos) {
-        void webApi.updateNode(drag.nodeId, { x: finalPos.x, y: finalPos.y }).catch(() => {});
-      }
-    }
-  };
-
   if (!user || !project || project.isLocalOnly) {
     return (
       <div className="editor-scroll-area">
@@ -548,7 +677,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               <button
                 type="button"
                 className="icon-btn bordered"
-                onClick={() => setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
+                onClick={() => postToGraph({ type: 'ZOOM_IN' })}
                 title="Phóng to"
               >
                 <ZoomIn size={14} />
@@ -556,7 +685,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               <button
                 type="button"
                 className="icon-btn bordered"
-                onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.15).toFixed(2)))}
+                onClick={() => postToGraph({ type: 'ZOOM_OUT' })}
                 title="Thu nhỏ"
               >
                 <ZoomOut size={14} />
@@ -565,10 +694,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                 type="button"
                 className="icon-btn bordered"
                 onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
+                  setSelectedNodeId(null);
+                  postToGraph({ type: 'RESET_VIEW' });
                 }}
-                title="Đặt lại góc nhìn"
+                title="Đặt lại góc nhìn & chạy lại hiệu ứng vật lý"
               >
                 <RotateCcw size={13} />
               </button>
@@ -581,148 +710,24 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         </div>
       </div>
 
-      {/* SUB-TAB 1: INTERACTIVE GRAPH CANVAS */}
+      {/* SUB-TAB 1: LIVELY FORCE-DIRECTED GRAPH CANVAS */}
       {subTab === 'graph' && (
         <div className="graph-canvas-wrap">
-          <svg
-            className="graph-svg"
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) {
-                setSelectedNodeId(null);
-                dragRef.current = {
-                  mode: 'pan',
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: pan.x,
-                  origY: pan.y,
-                  moved: false,
-                };
-              }
-            }}
-            onPointerMove={handleSvgPointerMove}
-            onPointerUp={handleSvgPointerUp}
-            onPointerLeave={handleSvgPointerUp}
-            onWheel={(e) => {
-              const delta = e.deltaY < 0 ? 0.08 : -0.08;
-              setZoom((z) => Math.max(0.45, Math.min(2, +(z + delta).toFixed(2))));
-            }}
-          >
-            <defs>
-              <marker
-                id="web-graph-arrow"
-                markerWidth="8"
-                markerHeight="8"
-                refX="18"
-                refY="4"
-                orient="auto"
-              >
-                <path d="M0,1 L7,4 L0,7 Z" fill="rgba(229,169,60,0.65)" />
-              </marker>
-            </defs>
+          <iframe
+            ref={iframeRef}
+            title="Bản đồ thực thể đồ thị"
+            srcDoc={initialGraphHtml}
+            className="graph-iframe"
+            sandbox="allow-scripts"
+          />
 
-            <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-              {visibleGraphLinks.map((link) => {
-                const p1 = positions[link.source];
-                const p2 = positions[link.target];
-                if (!p1 || !p2) return null;
-                const mx = (p1.x + p2.x) / 2;
-                const my = (p1.y + p2.y) / 2;
-                return (
-                  <g key={link.id}>
-                    <line
-                      x1={p1.x}
-                      y1={p1.y}
-                      x2={p2.x}
-                      y2={p2.y}
-                      stroke="rgba(229, 169, 60, 0.42)"
-                      strokeWidth={1.6}
-                      strokeDasharray={link.type === 'dashed' ? '5 4' : undefined}
-                      markerEnd="url(#web-graph-arrow)"
-                    />
-                    {link.label && (
-                      <text
-                        x={mx}
-                        y={my - 5}
-                        textAnchor="middle"
-                        fill="var(--text-secondary)"
-                        fontSize="10.5"
-                      >
-                        {link.label}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-
-              {visibleGraphNodes.map((node) => {
-                const pos = positions[node.id] || { x: 140, y: 120 };
-                const color = NODE_TYPE_COLORS[node.type] || '#e5a93c';
-                const isSelected = node.id === selectedNodeId;
-                return (
-                  <g
-                    key={node.id}
-                    transform={`translate(${pos.x}, ${pos.y})`}
-                    style={{ cursor: 'grab' }}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setSelectedNodeId(node.id);
-                      dragRef.current = {
-                        mode: 'node',
-                        nodeId: node.id,
-                        startX: e.clientX,
-                        startY: e.clientY,
-                        origX: pos.x,
-                        origY: pos.y,
-                        moved: false,
-                      };
-                    }}
-                  >
-                    {isSelected && (
-                      <circle r={26} fill="none" stroke={color} strokeWidth={2} opacity={0.65} />
-                    )}
-                    <circle
-                      r={20}
-                      fill="var(--bg-paper)"
-                      stroke={color}
-                      strokeWidth={isSelected ? 3 : 2}
-                    />
-                    <text
-                      y={4}
-                      textAnchor="middle"
-                      fill={color}
-                      fontSize="12"
-                      fontWeight="700"
-                    >
-                      {node.name.slice(0, 2).toUpperCase()}
-                    </text>
-                    <text
-                      y={35}
-                      textAnchor="middle"
-                      fill="var(--text-primary)"
-                      fontSize="12"
-                      fontWeight="600"
-                    >
-                      {node.name.length > 22 ? `${node.name.slice(0, 20)}…` : node.name}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          </svg>
-
-          {/* Legend */}
+          {/* Legend matching App shapes & colors */}
           <div className="graph-legend">
             {(Object.keys(NODE_TYPE_LABELS) as StoryNodeType[]).map((t) => (
               <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: NODE_TYPE_COLORS[t],
-                    display: 'inline-block',
-                  }}
-                />
+                <span style={{ color: NODE_TYPE_COLORS[t], fontSize: 12, lineHeight: 1 }}>
+                  {NODE_TYPE_SHAPES[t]}
+                </span>
                 {NODE_TYPE_LABELS[t]}
               </span>
             ))}
@@ -840,6 +845,15 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                     <button
                       type="button"
                       className="icon-btn bordered"
+                      style={{ height: 28, fontSize: 12, color: 'var(--accent)' }}
+                      title="Định vị trên đồ thị"
+                      onClick={() => handleFocusNodeOnGraph(node.id)}
+                    >
+                      <Compass size={12} /> Đồ thị
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn bordered"
                       style={{ flex: 1, justifyContent: 'center', height: 28, fontSize: 12 }}
                       onClick={() => openEditNodeModal(node)}
                     >
@@ -861,12 +875,39 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         </div>
       )}
 
-      {/* SUB-TAB 3: LINKS MANAGER */}
+      {/* SUB-TAB 3: UNIFORM LINKS MANAGER */}
       {subTab === 'links' && (
         <div className="editor-scroll-area">
           <div className="outline-container">
+            {/* Summary Banner */}
+            <div className="links-stats-banner">
+              <div className="links-stat-cell">
+                <div className="links-stat-value" style={{ color: 'var(--accent)' }}>
+                  {links.length}
+                </div>
+                <div className="links-stat-label">Mối liên kết</div>
+              </div>
+              <div className="links-stat-cell">
+                <div className="links-stat-value">{linkStats.participatingCount}</div>
+                <div className="links-stat-label">Thực thể tham gia</div>
+              </div>
+              <div className="links-stat-cell">
+                <div className="links-stat-value" style={{ color: 'var(--node-item)' }}>
+                  {linkStats.typeCount}
+                </div>
+                <div className="links-stat-label">Loại thực thể</div>
+              </div>
+            </div>
+
+            {/* Create Link Form */}
             <form className="card" onSubmit={handleCreateLink} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>Tạo mối quan hệ mới</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <strong style={{ fontSize: 14 }}>Tạo mối quan hệ mới</strong>
+                <button type="submit" className="primary-btn" disabled={creatingLink}>
+                  {creatingLink ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+                  <span>Thêm liên kết</span>
+                </button>
+              </div>
               <div className="outline-grid" style={{ marginTop: 0 }}>
                 <div className="outline-field">
                   <label className="outline-label">Thực thể nguồn</label>
@@ -933,41 +974,150 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div>
-                <button type="submit" className="primary-btn" disabled={creatingLink}>
-                  {creatingLink ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
-                  <span>Thêm liên kết</span>
-                </button>
-              </div>
             </form>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {filteredLinks.map((l) => {
-                const src = nodeById.get(l.source);
-                const tgt = nodeById.get(l.target);
-                return (
-                  <div
-                    key={l.id}
-                    className="card"
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            {/* Search & Category Filter */}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+                <Search
+                  size={14}
+                  style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-muted)' }}
+                />
+                <input
+                  className="text-input"
+                  style={{ paddingLeft: 30 }}
+                  placeholder="Tìm kiếm nhân vật, nhãn quan hệ..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+              <div className="chip-row">
+                {(
+                  [
+                    { id: 'all', label: `Tất cả (${links.length})` },
+                    { id: 'characters', label: 'Nhân vật ↔ Nhân vật' },
+                    { id: 'factions', label: 'Tổ chức' },
+                    { id: 'items', label: 'Vật phẩm' },
+                    { id: 'locations', label: 'Địa điểm & Sự kiện' },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className="chip-btn"
+                    style={
+                      linkCategory === cat.id
+                        ? {
+                            borderColor: 'var(--accent)',
+                            color: 'var(--accent)',
+                            background: 'var(--accent-soft)',
+                          }
+                        : undefined
+                    }
+                    onClick={() => setLinkCategory(cat.id)}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                      <strong>{src?.name || l.source}</strong>
-                      <span className="brand-badge">→ {l.label || l.category || 'Liên quan'} →</span>
-                      <strong>{tgt?.name || l.target}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      className="icon-btn bordered"
-                      style={{ color: 'var(--danger)', height: 28 }}
-                      onClick={() => void handleDeleteLink(l.id)}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                );
-              })}
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {/* Uniform 2-Column Relation Cards Grid */}
+            {filteredLinks.length === 0 ? (
+              <div className="card" style={{ textAlign: 'center', padding: 28, color: 'var(--text-secondary)' }}>
+                Không có mối liên kết nào khớp với bộ lọc hiện tại.
+              </div>
+            ) : (
+              <div className="links-cards-grid">
+                {filteredLinks.map((l, idx) => {
+                  const src = nodeById.get(l.source);
+                  const tgt = nodeById.get(l.target);
+                  const srcColor = src ? NODE_TYPE_COLORS[src.type] : '#e5a93c';
+                  const tgtColor = tgt ? NODE_TYPE_COLORS[tgt.type] : '#e5a93c';
+                  const accentColor =
+                    (l.tone && LINK_TONE_COLORS[l.tone]) ||
+                    (src?.type === 'faction' || tgt?.type === 'faction'
+                      ? '#d95a38'
+                      : src?.type === 'item' || tgt?.type === 'item'
+                        ? '#42b883'
+                        : src?.type === 'location' || tgt?.type === 'location'
+                          ? '#9f70cf'
+                          : src?.type === 'event' || tgt?.type === 'event'
+                            ? '#5b8ec2'
+                            : '#e5a93c');
+
+                  return (
+                    <div
+                      key={l.id}
+                      className="link-card"
+                      style={{ borderLeftColor: accentColor }}
+                    >
+                      <div className="link-card-head">
+                        <span className="link-index-badge">
+                          № {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="brand-badge" style={{ fontSize: 10.5 }}>
+                            {l.type === 'dashed' ? 'Nét đứt' : 'Nét liền'}
+                          </span>
+                          <button
+                            type="button"
+                            className="icon-btn bordered"
+                            style={{ color: 'var(--danger)', height: 24, padding: '0 6px' }}
+                            title="Xóa mối quan hệ"
+                            onClick={() => void handleDeleteLink(l.id)}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="link-diagram">
+                        <div className="link-node-box" title={src?.name || l.source}>
+                          <div className="link-node-name">{src?.name || l.source}</div>
+                          <div className="link-node-type" style={{ color: srcColor }}>
+                            <span>{src ? NODE_TYPE_SHAPES[src.type] : '●'}</span>
+                            <span>{src ? NODE_TYPE_LABELS[src.type] : 'Thực thể'}</span>
+                          </div>
+                        </div>
+
+                        <div className="link-edge-connector" style={{ color: accentColor }}>
+                          <span className="link-label-pill" title={l.label || l.category || 'Liên quan'}>
+                            {l.label || l.category || 'Liên quan'}
+                          </span>
+                          <div className="link-arrow-line">
+                            <span className={`link-arrow-bar ${l.type === 'dashed' ? 'dashed' : ''}`} />
+                            <ArrowRight size={13} />
+                          </div>
+                        </div>
+
+                        <div className="link-node-box" title={tgt?.name || l.target}>
+                          <div className="link-node-name">{tgt?.name || l.target}</div>
+                          <div className="link-node-type" style={{ color: tgtColor }}>
+                            <span>{tgt ? NODE_TYPE_SHAPES[tgt.type] : '●'}</span>
+                            <span>{tgt ? NODE_TYPE_LABELS[tgt.type] : 'Thực thể'}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="link-card-foot">
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {l.category || 'Quan hệ tùy chỉnh'}
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ height: 24, fontSize: 11.5, color: 'var(--accent)', padding: '0 6px' }}
+                          onClick={() => handleFocusRelationOnGraph(l.source, l.target)}
+                        >
+                          Xem trên đồ thị →
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
