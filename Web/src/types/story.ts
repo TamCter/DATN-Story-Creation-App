@@ -225,12 +225,22 @@ export interface ProjectOutline {
   updatedAt?: number;
 }
 
+export interface DraftRevisionNote {
+  id: string;
+  quote: string;
+  note: string;
+  start?: number;
+  end?: number;
+  createdAt: number;
+}
+
 export interface ChapterDraftVersion {
   id: string;
   versionNumber: number;
   label: string;
   source: 'ai' | 'ai-rewrite' | 'user';
   instruction?: string;
+  annotations?: DraftRevisionNote[];
   content: string;
   createdAt: number;
   updatedAt: number;

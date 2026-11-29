@@ -4,13 +4,16 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Eye,
   GitBranch,
+  Highlighter,
   History,
   Loader2,
   PenLine,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE, webStorage } from '../services/storage';
@@ -19,6 +22,7 @@ import type {
   ChapterDraftStore,
   ChapterDraftVersion,
   ChapterOutline,
+  DraftRevisionNote,
   EditorPreferences,
   ProjectOutline,
   StoryChapter,
@@ -47,6 +51,89 @@ function formatTime(ts: number): string {
   } catch {
     return '';
   }
+}
+
+interface ResolvedSpan {
+  annotation: DraftRevisionNote;
+  index: number; // 1-based display number
+  start: number;
+  end: number;
+}
+
+function resolveAnnotationSpans(
+  content: string,
+  annotations: DraftRevisionNote[]
+): ResolvedSpan[] {
+  const candidates: ResolvedSpan[] = [];
+  annotations.forEach((ann, idx) => {
+    if (!ann.quote) return;
+    let start = -1;
+    let end = -1;
+    if (
+      typeof ann.start === 'number' &&
+      typeof ann.end === 'number' &&
+      ann.start >= 0 &&
+      ann.end <= content.length &&
+      content.slice(ann.start, ann.end) === ann.quote
+    ) {
+      start = ann.start;
+      end = ann.end;
+    } else {
+      const found = content.indexOf(ann.quote);
+      if (found >= 0) {
+        start = found;
+        end = found + ann.quote.length;
+      }
+    }
+    if (start >= 0 && end > start) {
+      candidates.push({ annotation: ann, index: idx + 1, start, end });
+    }
+  });
+
+  candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+  const nonOverlapping: ResolvedSpan[] = [];
+  let cursor = 0;
+  for (const span of candidates) {
+    if (span.start >= cursor) {
+      nonOverlapping.push(span);
+      cursor = span.end;
+    }
+  }
+  return nonOverlapping;
+}
+
+function buildAnnotatedDraftForAI(
+  content: string,
+  annotations: DraftRevisionNote[]
+): { markedDraft: string; notesBlock: string } {
+  if (!annotations.length) {
+    return { markedDraft: content, notesBlock: '' };
+  }
+  const spans = resolveAnnotationSpans(content, annotations);
+  let markedDraft = content;
+  // Insert markers from back to front so earlier offsets stay valid
+  for (let i = spans.length - 1; i >= 0; i -= 1) {
+    const sp = spans[i];
+    markedDraft =
+      markedDraft.slice(0, sp.start) +
+      `<<<SỬA #${sp.index}>>>` +
+      markedDraft.slice(sp.start, sp.end) +
+      `<<<HẾT #${sp.index}>>>` +
+      markedDraft.slice(sp.end);
+  }
+
+  const notesBlock = annotations
+    .map(
+      (ann, idx) =>
+        `#${idx + 1}.\n- Đoạn văn gốc cần sửa: "${ann.quote}"\n- Ghi chú chỉnh sửa của tác giả: ${ann.note}`
+    )
+    .join('\n\n');
+
+  return { markedDraft, notesBlock };
+}
+
+function stripRewriteMarkers(text: string): string {
+  return text.replace(/<<<(?:SỬA|HẾT)\s*#\d+>>>/g, '').trim();
 }
 
 function buildOutlineContextBlock(
@@ -121,10 +208,21 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   const [publishing, setPublishing] = useState(false);
   const [showOutlinePreview, setShowOutlinePreview] = useState(true);
   const [draftSaveError, setDraftSaveError] = useState(false);
+  const [paperMode, setPaperMode] = useState<'edit' | 'review'>('edit');
+  const [selectionPopover, setSelectionPopover] = useState<{
+    quote: string;
+    start?: number;
+    end?: number;
+    top: number;
+    left: number;
+    editingId?: string;
+  } | null>(null);
+  const [popoverNote, setPopoverNote] = useState('');
 
   const activeChapterIdRef = useRef<string | null>(chapterId);
   activeChapterIdRef.current = chapterId;
   const draftTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const readSurfaceRef = useRef<HTMLDivElement | null>(null);
 
   // Load saved versions for current chapter (resuming at latest version automatically)
   useEffect(() => {
@@ -142,6 +240,8 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       activeVersionId: latestId,
     });
     setAiPrompt('');
+    setSelectionPopover(null);
+    setPopoverNote('');
   }, [chapterId]);
 
   const mergeStoredWithMemory = (
@@ -173,6 +273,138 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     () => draftStore.versions.find((v) => v.id === draftStore.activeVersionId) || null,
     [draftStore]
   );
+
+  const activeAnnotations = useMemo(
+    () => (Array.isArray(activeVersion?.annotations) ? activeVersion!.annotations! : []),
+    [activeVersion]
+  );
+
+  const resolvedSpans = useMemo(
+    () =>
+      activeVersion ? resolveAnnotationSpans(activeVersion.content || '', activeAnnotations) : [],
+    [activeVersion, activeAnnotations]
+  );
+
+  const updateActiveVersionAnnotations = (
+    updater: (prev: DraftRevisionNote[]) => DraftRevisionNote[]
+  ) => {
+    if (!chapter || !activeVersion || locked) return;
+    const baseVersions = mergeStoredWithMemory(chapter.id, draftStore.versions);
+    const now = Date.now();
+    const nextStore: ChapterDraftStore = {
+      activeVersionId: activeVersion.id,
+      versions: baseVersions.map((v) =>
+        v.id === activeVersion.id
+          ? {
+              ...v,
+              annotations: updater(Array.isArray(v.annotations) ? v.annotations : []),
+              updatedAt: now,
+            }
+          : v
+      ),
+    };
+    persistStore(chapter.id, nextStore);
+  };
+
+  const clampPopoverCoords = (rawLeft: number, rawTop: number) => {
+    const popWidth = Math.min(350, window.innerWidth - 24);
+    const popHeight = 230;
+    const left = Math.max(12, Math.min(rawLeft, window.innerWidth - popWidth - 12));
+    const top =
+      rawTop + popHeight > window.innerHeight - 12
+        ? Math.max(12, rawTop - popHeight - 16)
+        : Math.max(12, rawTop + 12);
+    return { left, top };
+  };
+
+  const handleTextareaSelection = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    if (locked || generating || !activeVersion) return;
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (end - start < 2) return;
+    const quote = el.value.slice(start, end).trim();
+    if (quote.length < 2) return;
+    const trimmedStart = el.value.indexOf(quote, start);
+    const finalStart = trimmedStart >= start && trimmedStart <= end ? trimmedStart : start;
+    const finalEnd = finalStart + quote.length;
+    const coords = clampPopoverCoords(e.clientX - 40, e.clientY);
+    setPopoverNote('');
+    setSelectionPopover({
+      quote,
+      start: finalStart,
+      end: finalEnd,
+      top: coords.top,
+      left: coords.left,
+    });
+  };
+
+  const handleReadSurfaceSelection = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (locked || generating || !activeVersion) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return;
+    const quote = sel.toString().trim();
+    if (quote.length < 2) return;
+    // Ignore selections outside readSurfaceRef
+    const root = readSurfaceRef.current;
+    if (root && (!root.contains(sel.anchorNode) || !root.contains(sel.focusNode))) return;
+
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    const foundIdx = activeVersion.content.indexOf(quote);
+    const coords = clampPopoverCoords(
+      rect.left || e.clientX - 40,
+      rect.bottom || e.clientY
+    );
+    setPopoverNote('');
+    setSelectionPopover({
+      quote,
+      start: foundIdx >= 0 ? foundIdx : undefined,
+      end: foundIdx >= 0 ? foundIdx + quote.length : undefined,
+      top: coords.top,
+      left: coords.left,
+    });
+  };
+
+  const handleSavePopoverAnnotation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectionPopover) return;
+    const note = popoverNote.trim();
+    if (!note) {
+      onNotify('Hãy nhập ghi chú muốn AI sửa đoạn này như thế nào.');
+      return;
+    }
+
+    if (selectionPopover.editingId) {
+      updateActiveVersionAnnotations((prev) =>
+        prev.map((a) => (a.id === selectionPopover.editingId ? { ...a, note } : a))
+      );
+      onNotify('Đã cập nhật ghi chú chỉnh sửa.');
+    } else {
+      const createdNote: DraftRevisionNote = {
+        id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        quote: selectionPopover.quote,
+        note,
+        start: selectionPopover.start,
+        end: selectionPopover.end,
+        createdAt: Date.now(),
+      };
+      updateActiveVersionAnnotations((prev) => [...prev, createdNote]);
+      onNotify('Đã đánh dấu đoạn văn & lưu ghi chú cho AI.');
+    }
+
+    setSelectionPopover(null);
+    setPopoverNote('');
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const handleDeleteAnnotation = (annId: string) => {
+    updateActiveVersionAnnotations((prev) => prev.filter((a) => a.id !== annId));
+    if (selectionPopover?.editingId === annId) {
+      setSelectionPopover(null);
+      setPopoverNote('');
+    }
+  };
 
   // Auto-grow draft textarea so text never overflows outside the paper sheet
   useEffect(() => {
@@ -280,15 +512,17 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     const MAX_DRAFT_PROMPT_CHARS = 20000;
     const targetChapterId = chapter.id;
     const baseVersion = activeVersion;
+    const baseAnnotations = Array.isArray(baseVersion?.annotations) ? baseVersion!.annotations! : [];
     const instruction = aiPrompt.trim();
 
-    if (mode === 'rewrite' && !instruction) {
-      onNotify('Hãy nhập phần bạn chưa hài lòng hoặc yêu cầu chỉnh sửa cho AI.');
+    if (mode === 'rewrite' && !instruction && baseAnnotations.length === 0) {
+      onNotify('Hãy bôi đen đoạn cần sửa để gắn ghi chú, hoặc nhập yêu cầu chỉnh sửa cho AI.');
       return;
     }
 
     const outlineBlock = buildOutlineContextBlock(project, chapter, outline, chapterOutline);
     let promptText = '';
+    let savedInstructionSummary = instruction;
 
     if (mode === 'generate_v1') {
       promptText =
@@ -296,6 +530,21 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         `YÊU CẦU: Hãy dựa vào dàn ý và hồ sơ thế giới ở trên để viết bản nháp hoàn chỉnh (Version ${nextVersionNumber}) cho chương này.` +
         `${instruction ? `\nYêu cầu bổ sung của tác giả: ${instruction}` : ''}` +
         `\nHãy viết thẳng nội dung truyện hoàn chỉnh bằng tiếng Việt mượt mà, không thêm lời bình luận mở đầu hay kết thúc.`;
+    } else if (baseAnnotations.length > 0) {
+      const { markedDraft, notesBlock } = buildAnnotatedDraftForAI(
+        baseVersion?.content || '',
+        baseAnnotations
+      );
+      promptText =
+        `${outlineBlock}\n\n` +
+        `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${markedDraft}\n"""\n\n` +
+        `[DANH SÁCH ĐOẠN ĐÁNH DẤU & GHI CHÚ SỬA (${baseAnnotations.length} đoạn)]\n${notesBlock}\n\n` +
+        `${instruction ? `[YÊU CẦU CHUNG BỔ SUNG TỪ TÁC GIẢ]\n${instruction}\n\n` : ''}` +
+        `YÊU CẦU: Hãy xem kỹ từng đoạn được đánh dấu <<<SỬA #i>>> ... <<<HẾT #i>>> cùng ghi chú chỉnh sửa tương ứng và viết lại thành phiên bản hoàn chỉnh mới. ` +
+        `Giữ nguyên các đoạn không bị đánh dấu (chỉ chỉnh nhẹ câu nối nếu cần cho mượt), xóa sạch mọi thẻ <<<SỬA #i>>> / <<<HẾT #i>>> và trả thẳng toàn văn bản truyện hoàn chỉnh.`;
+      savedInstructionSummary = instruction
+        ? `Sửa ${baseAnnotations.length} đoạn đánh dấu · ${instruction}`
+        : `Sửa ${baseAnnotations.length} đoạn đã đánh dấu`;
     } else {
       promptText =
         `${outlineBlock}\n\n` +
@@ -326,7 +575,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         },
       });
 
-      const generatedText = (res.data?.message || '').trim();
+      const generatedText = stripRewriteMarkers(res.data?.message || '');
       if (!generatedText) {
         onNotify('AI chưa trả về nội dung bản nháp. Vui lòng thử lại.');
         return;
@@ -349,7 +598,8 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
             ? `Version ${nextNum} — AI khởi tạo`
             : `Version ${nextNum} — AI viết lại`,
         source: mode === 'generate_v1' ? 'ai' : 'ai-rewrite',
-        instruction: instruction || undefined,
+        instruction: savedInstructionSummary || undefined,
+        annotations: [],
         content: generatedText,
         createdAt: now,
         updatedAt: now,
@@ -696,12 +946,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 value={aiPrompt}
                 disabled={generating || locked}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder={`Chưa hài lòng chỗ nào ở v${activeVersion.versionNumber}? Nhập yêu cầu để AI viết lại thành v${nextVersionNumber}...`}
+                placeholder={
+                  activeAnnotations.length > 0
+                    ? `Đã có ${activeAnnotations.length} đoạn đánh dấu · Nhập thêm yêu cầu chung (tùy chọn) rồi bấm AI viết lại...`
+                    : `Bôi đen đoạn cần sửa bên dưới hoặc nhập yêu cầu chung để AI viết lại thành v${nextVersionNumber}...`
+                }
               />
               <button
                 type="submit"
                 className="primary-btn"
-                disabled={generating || locked || !aiPrompt.trim()}
+                disabled={generating || locked || (!aiPrompt.trim() && activeAnnotations.length === 0)}
               >
                 {generating ? (
                   <>
@@ -709,13 +963,89 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <Send size={13} /> AI viết lại → v{nextVersionNumber}
+                    <Send size={13} />{' '}
+                    {activeAnnotations.length > 0
+                      ? `AI sửa ${activeAnnotations.length} đoạn → v${nextVersionNumber}`
+                      : `AI viết lại → v${nextVersionNumber}`}
                   </>
                 )}
               </button>
             </form>
           )}
         </div>
+
+        {/* ANNOTATIONS PANEL (HIGHLIGHTED PASSAGES + REVISION NOTES) */}
+        {activeVersion && activeAnnotations.length > 0 && (
+          <div className="draft-annotations-panel">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>
+                <Highlighter size={14} />
+                Đoạn đánh dấu cần AI sửa ở v{activeVersion.versionNumber} ({activeAnnotations.length})
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="icon-btn bordered"
+                  style={{ height: 26, fontSize: 11.5 }}
+                  onClick={() => setPaperMode((m) => (m === 'review' ? 'edit' : 'review'))}
+                >
+                  {paperMode === 'review' ? (
+                    <>
+                      <PenLine size={12} /> Quay lại sửa chữ
+                    </>
+                  ) : (
+                    <>
+                      <Eye size={12} /> Xem đoạn bôi vàng
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ height: 26, fontSize: 11.5, color: 'var(--danger)' }}
+                  disabled={locked || generating}
+                  onClick={() => updateActiveVersionAnnotations(() => [])}
+                >
+                  Xóa hết
+                </button>
+              </div>
+            </div>
+
+            {activeAnnotations.map((ann, idx) => (
+              <div key={ann.id} className="draft-annotation-item">
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 0 }}>
+                    <span className="draft-annotation-badge">#{idx + 1}</span>
+                    <div className="draft-annotation-quote">“{ann.quote}”</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 22, padding: '0 4px', color: 'var(--danger)' }}
+                    disabled={locked || generating}
+                    title="Xóa đánh dấu này"
+                    onClick={() => handleDeleteAnnotation(ann.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+                <input
+                  className="text-input"
+                  style={{ height: 30, fontSize: 12.5 }}
+                  value={ann.note}
+                  readOnly={locked || generating}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateActiveVersionAnnotations((prev) =>
+                      prev.map((item) => (item.id === ann.id ? { ...item, note: val } : item))
+                    );
+                  }}
+                  placeholder="Ghi chú muốn AI sửa đoạn này như thế nào..."
+                />
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* DRAFT PAPER EDITOR */}
         {activeVersion && (
@@ -725,12 +1055,49 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
             }`}
             style={{ maxWidth: '100%', minHeight: 460 }}
           >
-            <div className="chapter-eyebrow">
+            <div className="chapter-eyebrow" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span>
                 {activeVersion.label} · {countWords(activeVersion.content).toLocaleString('vi-VN')} từ
               </span>
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)', textTransform: 'none', letterSpacing: 0 }}>
-                Tự động lưu nháp lúc {formatTime(activeVersion.updatedAt)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div className="mode-switcher" style={{ padding: 2 }}>
+                  <button
+                    type="button"
+                    className={`mode-btn ${paperMode === 'edit' ? 'active' : ''}`}
+                    style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
+                    onClick={() => setPaperMode('edit')}
+                  >
+                    <PenLine size={11} /> Sửa chữ
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${paperMode === 'review' ? 'active' : ''}`}
+                    style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
+                    onClick={() => setPaperMode('review')}
+                  >
+                    <Highlighter size={11} /> Đọc & đánh dấu
+                    {activeAnnotations.length > 0 ? ` (${activeAnnotations.length})` : ''}
+                  </button>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', textTransform: 'none', letterSpacing: 0 }}>
+                  Lưu lúc {formatTime(activeVersion.updatedAt)}
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                fontSize: 12,
+                color: 'var(--text-muted)',
+                marginBottom: 10,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Highlighter size={12} color="var(--accent)" />
+              <span>
+                Bôi đen bất kỳ đoạn văn nào chưa ưng ý để mở hộp ghi chú sửa cho AI (hoạt động ở cả hai chế độ).
               </span>
             </div>
 
@@ -750,21 +1117,173 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
               </div>
             )}
 
-            <textarea
-              ref={draftTextareaRef}
-              className={`manuscript-textarea font-${prefs.font}`}
-              style={{
-                fontSize: `${prefs.fontSize}px`,
-                lineHeight: prefs.lineHeight,
-                opacity: generating ? 0.65 : 1,
-              }}
-              readOnly={locked || generating}
-              value={activeVersion.content}
-              onChange={(e) => handleEditActiveVersion(e.target.value)}
-              placeholder="Chỉnh sửa trực tiếp bản nháp tại đây. Mọi thay đổi đều tự động lưu vào phiên bản hiện tại..."
-              spellCheck
-            />
+            {paperMode === 'review' ? (
+              <div
+                ref={readSurfaceRef}
+                className={`draft-read-surface font-${prefs.font}`}
+                style={{
+                  fontSize: `${prefs.fontSize}px`,
+                  lineHeight: prefs.lineHeight,
+                  opacity: generating ? 0.65 : 1,
+                }}
+                onMouseUp={handleReadSurfaceSelection}
+              >
+                {(() => {
+                  const text = activeVersion.content || '';
+                  if (!text) {
+                    return (
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        Chưa có nội dung bản nháp. Chuyển sang “Sửa chữ” hoặc nhờ AI tạo Version 1.
+                      </span>
+                    );
+                  }
+                  if (resolvedSpans.length === 0) return text;
+                  const nodesList: React.ReactNode[] = [];
+                  let cursor = 0;
+                  resolvedSpans.forEach((sp) => {
+                    if (sp.start > cursor) {
+                      nodesList.push(
+                        <React.Fragment key={`t-${cursor}`}>
+                          {text.slice(cursor, sp.start)}
+                        </React.Fragment>
+                      );
+                    }
+                    nodesList.push(
+                      <mark
+                        key={sp.annotation.id}
+                        className="draft-highlight-mark"
+                        title={`Ghi chú #${sp.index}: ${sp.annotation.note}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const coords = clampPopoverCoords(e.clientX - 40, e.clientY);
+                          setPopoverNote(sp.annotation.note);
+                          setSelectionPopover({
+                            quote: sp.annotation.quote,
+                            start: sp.start,
+                            end: sp.end,
+                            top: coords.top,
+                            left: coords.left,
+                            editingId: sp.annotation.id,
+                          });
+                        }}
+                      >
+                        {text.slice(sp.start, sp.end)}
+                        <span className="draft-highlight-num">#{sp.index}</span>
+                      </mark>
+                    );
+                    cursor = sp.end;
+                  });
+                  if (cursor < text.length) {
+                    nodesList.push(
+                      <React.Fragment key={`t-end`}>{text.slice(cursor)}</React.Fragment>
+                    );
+                  }
+                  return nodesList;
+                })()}
+              </div>
+            ) : (
+              <textarea
+                ref={draftTextareaRef}
+                className={`manuscript-textarea font-${prefs.font}`}
+                style={{
+                  fontSize: `${prefs.fontSize}px`,
+                  lineHeight: prefs.lineHeight,
+                  opacity: generating ? 0.65 : 1,
+                }}
+                readOnly={locked || generating}
+                value={activeVersion.content}
+                onChange={(e) => handleEditActiveVersion(e.target.value)}
+                onMouseUp={handleTextareaSelection}
+                placeholder="Chỉnh sửa trực tiếp bản nháp tại đây. Bôi đen bất kỳ đoạn nào để gắn ghi chú sửa cho AI..."
+                spellCheck
+              />
+            )}
           </article>
+        )}
+
+        {/* FLOATING HIGHLIGHT NOTE POPOVER */}
+        {selectionPopover && (
+          <form
+            className="draft-selection-popover"
+            style={{ top: selectionPopover.top, left: selectionPopover.left }}
+            onSubmit={handleSavePopoverAnnotation}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>
+                <Highlighter size={13} />
+                {selectionPopover.editingId ? 'Sửa ghi chú đánh dấu' : 'Đánh dấu đoạn cần AI sửa'}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ height: 22, padding: '0 4px' }}
+                onClick={() => {
+                  setSelectionPopover(null);
+                  setPopoverNote('');
+                }}
+                aria-label="Đóng hộp ghi chú"
+              >
+                <X size={13} />
+              </button>
+            </div>
+
+            <div className="draft-selection-quote">“{selectionPopover.quote}”</div>
+
+            <textarea
+              className="outline-textarea"
+              rows={2}
+              autoFocus
+              value={popoverNote}
+              onChange={(e) => setPopoverNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSelectionPopover(null);
+                  setPopoverNote('');
+                } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  handleSavePopoverAnnotation(e);
+                }
+              }}
+              placeholder="Bạn muốn AI sửa đoạn này như thế nào? (VD: Giảm kịch tính, thêm miêu tả ánh mắt, đổi lời thoại tự nhiên hơn...)"
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              {selectionPopover.editingId ? (
+                <button
+                  type="button"
+                  className="icon-btn bordered"
+                  style={{ height: 28, fontSize: 11.5, color: 'var(--danger)' }}
+                  onClick={() => handleDeleteAnnotation(selectionPopover.editingId!)}
+                >
+                  <Trash2 size={12} /> Xóa
+                </button>
+              ) : (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Ctrl+Enter để lưu</span>
+              )}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ height: 28, fontSize: 12 }}
+                  onClick={() => {
+                    setSelectionPopover(null);
+                    setPopoverNote('');
+                  }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                  disabled={!popoverNote.trim()}
+                >
+                  {selectionPopover.editingId ? 'Cập nhật' : 'Lưu ghi chú'}
+                </button>
+              </div>
+            </div>
+          </form>
         )}
       </div>
     </div>

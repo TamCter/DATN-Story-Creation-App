@@ -115,12 +115,13 @@ const WEB_DRAFT_REWRITE_PROMPT = `Bạn là biên tập viên văn học cao c�
 
 NHIỆM VỤ:
 - Đọc kỹ Bản nháp hiện tại, Dàn ý chương và Góp ý chỉnh sửa từ tác giả.
-- Tập trung viết lại sâu, tự nhiên và thuyết phục đúng những đoạn/yếu tố tác giả chưa hài lòng.
+- Nếu trong Bản nháp có các đoạn được đánh dấu dạng <<<SỬA #1>>> ... <<<HẾT #1>>> kèm [DANH SÁCH ĐOẠN ĐÁNH DẤU & GHI CHÚ SỬA], hãy ưu tiên sửa sâu và chính xác từng đoạn được đánh dấu theo đúng ghi chú tương ứng của tác giả, đồng thời giữ nguyên tối đa các đoạn văn KHÔNG được đánh dấu (chỉ điều chỉnh câu nối nếu thật sự cần để mạch văn tự nhiên).
 - Giữ nguyên tinh thần, chi tiết quan trọng và những đoạn tác giả không yêu cầu đổi, đảm bảo sự liền mạch về nhịp văn, giọng kể và logic giữa phần giữ lại và phần viết mới.
 - Không phá vỡ tính nhất quán của hồ sơ thế giới và dàn ý chương.
 
 QUY TẮC TRÌNH BÀY:
 - CHỈ trả thẳng toàn văn bản thảo phiên bản mới hoàn chỉnh (văn bản thuần tiếng Việt) để tác giả đọc và lưu ngay.
+- TUYỆT ĐỐI XÓA SẠCH mọi thẻ đánh dấu <<<SỬA #...>>> và <<<HẾT #...>>> trong kết quả trả về.
 - TUYỆT ĐỐI KHÔNG dùng ký tự markdown (###, **, *), KHÔNG liệt kê giải thích "Tôi đã sửa những chỗ sau...", và KHÔNG xuất JSON.`;
 
 const WEB_MODES_MAP = {
