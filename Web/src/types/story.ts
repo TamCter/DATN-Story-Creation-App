@@ -200,27 +200,48 @@ export interface DailyGoalState {
 
 export type WorkspaceMode = 'outline' | 'draft' | 'manuscript' | 'world';
 
+export type ChapterAxisType = '' | 'time_space' | 'emotion_theme' | 'hidden_causality';
+
 export interface OutlineScene {
   id: string;
   title: string;
-  summary: string;
+  settingAndCast: string;
+  eventAndPurpose: string;
+  microResult: string;
+  transition: string;
+  /** Legacy field kept for backward compatibility */
+  summary?: string;
 }
 
 export interface ChapterOutline {
+  axisType: ChapterAxisType;
+  chapterAxis: string;
+  scenes: OutlineScene[];
+  chapterSummary: string;
+  /** Legacy fields kept for backward compatibility */
   setting: string;
   style: string;
   characters: string;
   roughEvents: string;
-  scenes: OutlineScene[];
   logicNotes: string;
   updatedAt?: number;
 }
 
 export interface ProjectOutline {
+  /** 1. Khung cốt lõi & Thiết lập thế giới */
+  premise: string;
   worldSetting: string;
   writingStyle: string;
-  storyFramework: string;
   storyLogic: string;
+  /** 2. Hệ thống nhân vật & Mối quan hệ */
+  characterProfiles: string;
+  characterGoals: string;
+  relationshipsAndFactions: string;
+  /** 4. Tài liệu tham khảo */
+  realWorldRefs: string;
+  inspirationRefs: string;
+  /** Legacy fields kept for backward compatibility */
+  storyFramework: string;
   characterOverview: string;
   chapters: Record<string, ChapterOutline>;
   updatedAt?: number;

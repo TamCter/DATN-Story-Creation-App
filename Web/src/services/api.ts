@@ -313,6 +313,7 @@ class WebApiClient {
     mode?:
       | 'web_writing'
       | 'web_outline_story'
+      | 'web_outline_cast'
       | 'web_outline_chapter'
       | 'web_draft_write'
       | 'web_draft_rewrite';

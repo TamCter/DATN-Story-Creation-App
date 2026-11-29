@@ -272,34 +272,60 @@ function buildOutlineContextBlock(
   if (chapter.desc?.trim()) parts.push(`Tóm tắt chương: ${chapter.desc.trim()}`);
 
   const globalParts: string[] = [];
+  if (projectOutline.premise.trim())
+    globalParts.push(`- Ý tưởng & Tiền đề (Premise): ${projectOutline.premise.trim()}`);
   if (projectOutline.worldSetting.trim())
-    globalParts.push(`- Bối cảnh thế giới: ${projectOutline.worldSetting.trim()}`);
+    globalParts.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${projectOutline.worldSetting.trim()}`);
   if (projectOutline.writingStyle.trim())
-    globalParts.push(`- Văn phong chủ đạo: ${projectOutline.writingStyle.trim()}`);
-  if (projectOutline.storyFramework.trim())
-    globalParts.push(`- Khung cốt truyện: ${projectOutline.storyFramework.trim()}`);
+    globalParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${projectOutline.writingStyle.trim()}`);
   if (projectOutline.storyLogic.trim())
-    globalParts.push(`- Logic & quy tắc: ${projectOutline.storyLogic.trim()}`);
-  if (projectOutline.characterOverview.trim())
-    globalParts.push(`- Tuyến nhân vật: ${projectOutline.characterOverview.trim()}`);
+    globalParts.push(`- Luật lệ thế giới & Thuật ngữ: ${projectOutline.storyLogic.trim()}`);
+  if (projectOutline.characterProfiles.trim())
+    globalParts.push(`- Hồ sơ nhân vật & Vai trò: ${projectOutline.characterProfiles.trim()}`);
+  if (projectOutline.characterGoals.trim())
+    globalParts.push(`- Mục tiêu động nhân vật: ${projectOutline.characterGoals.trim()}`);
+  if (projectOutline.relationshipsAndFactions.trim())
+    globalParts.push(`- Sơ đồ mối quan hệ & Phe phái: ${projectOutline.relationshipsAndFactions.trim()}`);
+  if (projectOutline.realWorldRefs.trim())
+    globalParts.push(`- Tham khảo ngoài đời: ${projectOutline.realWorldRefs.trim()}`);
+  if (projectOutline.inspirationRefs.trim())
+    globalParts.push(`- Ref phong cách/tác phẩm khác: ${projectOutline.inspirationRefs.trim()}`);
   if (globalParts.length > 0) {
-    parts.push(`\n[DÀN Ý TỔNG THỂ]\n${globalParts.join('\n')}`);
+    parts.push(`\n[DÀN Ý CHÍNH & THIẾT LẬP THẾ GIỚI]\n${globalParts.join('\n')}`);
   }
 
+  const axisLabels: Record<string, string> = {
+    time_space: 'Trục thời gian / không gian',
+    emotion_theme: 'Trục cảm xúc / chủ đề',
+    hidden_causality: 'Trục nhân quả ngầm',
+  };
+
   const chParts: string[] = [];
+  if (chapterOutline.chapterAxis.trim() || chapterOutline.axisType) {
+    const axisTag = chapterOutline.axisType ? `${axisLabels[chapterOutline.axisType] || chapterOutline.axisType}: ` : '';
+    chParts.push(`- Trục liên kết chương: ${axisTag}${chapterOutline.chapterAxis.trim()}`);
+  }
   if (chapterOutline.setting.trim()) chParts.push(`- Bối cảnh chương: ${chapterOutline.setting.trim()}`);
   if (chapterOutline.style.trim()) chParts.push(`- Văn phong/nhịp điệu chương: ${chapterOutline.style.trim()}`);
   if (chapterOutline.characters.trim()) chParts.push(`- Nhân vật xuất hiện: ${chapterOutline.characters.trim()}`);
   if (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) {
     const scenesBlock = chapterOutline.scenes
-      .map(
-        (sc, idx) =>
-          `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sc.summary?.trim() ? `: ${sc.summary.trim()}` : ''}`
-      )
+      .map((sc, idx) => {
+        const sub: string[] = [];
+        if (sc.settingAndCast?.trim()) sub.push(`Bối cảnh & POV: ${sc.settingAndCast.trim()}`);
+        const ev = (sc.eventAndPurpose || sc.summary || '').trim();
+        if (ev) sub.push(`Sự kiện & Mục đích: ${ev}`);
+        if (sc.microResult?.trim()) sub.push(`Kết quả nhỏ: ${sc.microResult.trim()}`);
+        if (sc.transition?.trim()) sub.push(`Chuyển cảnh: ${sc.transition.trim()}`);
+        return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sub.length ? `\n     - ${sub.join('\n     - ')}` : ''}`;
+      })
       .join('\n');
-    chParts.push(`- Danh sách từng cảnh theo thứ tự:\n${scenesBlock}`);
+    chParts.push(`- Danh sách từng cảnh (Input → Output):\n${scenesBlock}`);
   } else if (chapterOutline.roughEvents.trim()) {
     chParts.push(`- Sự kiện thô / diễn biến:\n${chapterOutline.roughEvents.trim()}`);
+  }
+  if (chapterOutline.chapterSummary.trim()) {
+    chParts.push(`- Kết quả tổng cuối chương: ${chapterOutline.chapterSummary.trim()}`);
   }
   if (chapterOutline.logicNotes.trim()) chParts.push(`- Móc nối logic & mục tiêu: ${chapterOutline.logicNotes.trim()}`);
   if (chParts.length > 0) {
@@ -670,12 +696,15 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   );
 
   const hasOutline = Boolean(
-    chapterOutline.setting.trim() ||
+    chapterOutline.chapterAxis.trim() ||
+      chapterOutline.chapterSummary.trim() ||
+      chapterOutline.setting.trim() ||
       chapterOutline.style.trim() ||
       chapterOutline.characters.trim() ||
       (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) ||
       chapterOutline.roughEvents.trim() ||
       chapterOutline.logicNotes.trim() ||
+      outline.premise.trim() ||
       outline.worldSetting.trim() ||
       outline.storyFramework.trim()
   );
@@ -956,25 +985,23 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
             <div className="draft-outline-preview">
               {hasOutline ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  {chapterOutline.setting && (
-                    <div><strong>Bối cảnh:</strong> {chapterOutline.setting}</div>
-                  )}
-                  {chapterOutline.style && (
-                    <div><strong>Văn phong:</strong> {chapterOutline.style}</div>
-                  )}
-                  {chapterOutline.characters && (
-                    <div><strong>Nhân vật:</strong> {chapterOutline.characters}</div>
+                  {chapterOutline.chapterAxis && (
+                    <div><strong>Trục liên kết:</strong> {chapterOutline.chapterAxis}</div>
                   )}
                   {Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0 ? (
                     <div>
                       <strong>Các cảnh ({chapterOutline.scenes.length}):</strong>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 3, paddingLeft: 8 }}>
-                        {chapterOutline.scenes.map((sc, i) => (
-                          <div key={sc.id}>
-                            {i + 1}. <strong>{sc.title || `Cảnh ${i + 1}`}</strong>
-                            {sc.summary ? ` — ${sc.summary}` : ''}
-                          </div>
-                        ))}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 3, paddingLeft: 8 }}>
+                        {chapterOutline.scenes.map((sc, i) => {
+                          const detail = sc.eventAndPurpose || sc.summary || sc.settingAndCast || '';
+                          return (
+                            <div key={sc.id}>
+                              {i + 1}. <strong>{sc.title || `Cảnh ${i + 1}`}</strong>
+                              {detail ? ` — ${detail}` : ''}
+                              {sc.microResult ? ` (Kết quả: ${sc.microResult})` : ''}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ) : (
@@ -984,13 +1011,13 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                       </div>
                     )
                   )}
-                  {chapterOutline.logicNotes && (
-                    <div><strong>Logic:</strong> {chapterOutline.logicNotes}</div>
+                  {chapterOutline.chapterSummary && (
+                    <div><strong>Kết quả tổng cuối chương:</strong> {chapterOutline.chapterSummary}</div>
                   )}
-                  {!chapterOutline.setting &&
-                    !chapterOutline.roughEvents &&
-                    outline.storyFramework && (
-                      <div><strong>Khung truyện:</strong> {outline.storyFramework}</div>
+                  {!chapterOutline.chapterAxis &&
+                    !chapterOutline.scenes.length &&
+                    outline.premise && (
+                      <div><strong>Tiền đề truyện:</strong> {outline.premise}</div>
                     )}
                 </div>
               ) : (

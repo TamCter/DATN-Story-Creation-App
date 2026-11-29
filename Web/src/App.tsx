@@ -1661,6 +1661,7 @@ export default function App() {
             onUpdateChapterOutline={handleUpdateChapterOutline}
             onRenameChapter={handleRenameChapter}
             onCreateChapter={handleCreateChapter}
+            onRefreshGraph={handleRefreshGraphOnly}
             onOpenChapterDraft={(chapterId) => {
               setActiveChapterId(chapterId);
               setWorkspaceMode('draft');

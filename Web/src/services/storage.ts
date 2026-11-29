@@ -24,19 +24,28 @@ const KEYS = {
 };
 
 export const EMPTY_CHAPTER_OUTLINE: ChapterOutline = {
+  axisType: '',
+  chapterAxis: '',
+  scenes: [],
+  chapterSummary: '',
   setting: '',
   style: '',
   characters: '',
   roughEvents: '',
-  scenes: [],
   logicNotes: '',
 };
 
 export const EMPTY_PROJECT_OUTLINE: ProjectOutline = {
+  premise: '',
   worldSetting: '',
   writingStyle: '',
-  storyFramework: '',
   storyLogic: '',
+  characterProfiles: '',
+  characterGoals: '',
+  relationshipsAndFactions: '',
+  realWorldRefs: '',
+  inspirationRefs: '',
+  storyFramework: '',
   characterOverview: '',
   chapters: {},
 };
@@ -267,27 +276,56 @@ export const webStorage = {
       const rawScenes = Array.isArray(obj.scenes) ? obj.scenes : [];
       const scenes = rawScenes
         .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
-        .map((s, idx) => ({
-          id: typeof s.id === 'string' && s.id.trim() ? s.id : `sc-norm-${idx}`,
-          title: typeof s.title === 'string' ? s.title : '',
-          summary: typeof s.summary === 'string' ? s.summary : '',
-        }));
+        .map((s, idx) => {
+          const legacySummary = typeof s.summary === 'string' ? s.summary : '';
+          const eventAndPurpose =
+            typeof s.eventAndPurpose === 'string' ? s.eventAndPurpose : legacySummary;
+          return {
+            id: typeof s.id === 'string' && s.id.trim() ? s.id : `sc-norm-${idx}`,
+            title: typeof s.title === 'string' ? s.title : '',
+            settingAndCast: typeof s.settingAndCast === 'string' ? s.settingAndCast : '',
+            eventAndPurpose,
+            microResult: typeof s.microResult === 'string' ? s.microResult : '',
+            transition: typeof s.transition === 'string' ? s.transition : '',
+            summary: legacySummary,
+          };
+        });
+      const validAxis =
+        obj.axisType === 'time_space' ||
+        obj.axisType === 'emotion_theme' ||
+        obj.axisType === 'hidden_causality'
+          ? obj.axisType
+          : '';
       chaptersMap[chId] = {
+        axisType: validAxis,
+        chapterAxis: typeof obj.chapterAxis === 'string' ? obj.chapterAxis : '',
+        scenes,
+        chapterSummary: typeof obj.chapterSummary === 'string' ? obj.chapterSummary : '',
         setting: typeof obj.setting === 'string' ? obj.setting : '',
         style: typeof obj.style === 'string' ? obj.style : '',
         characters: typeof obj.characters === 'string' ? obj.characters : '',
         roughEvents: typeof obj.roughEvents === 'string' ? obj.roughEvents : '',
-        scenes,
         logicNotes: typeof obj.logicNotes === 'string' ? obj.logicNotes : '',
         updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : undefined,
       };
     }
+    const legacyFramework = typeof stored.storyFramework === 'string' ? stored.storyFramework : '';
+    const legacyCharOverview =
+      typeof stored.characterOverview === 'string' ? stored.characterOverview : '';
     return {
+      premise: typeof stored.premise === 'string' ? stored.premise : legacyFramework,
       worldSetting: typeof stored.worldSetting === 'string' ? stored.worldSetting : '',
       writingStyle: typeof stored.writingStyle === 'string' ? stored.writingStyle : '',
-      storyFramework: typeof stored.storyFramework === 'string' ? stored.storyFramework : '',
       storyLogic: typeof stored.storyLogic === 'string' ? stored.storyLogic : '',
-      characterOverview: typeof stored.characterOverview === 'string' ? stored.characterOverview : '',
+      characterProfiles:
+        typeof stored.characterProfiles === 'string' ? stored.characterProfiles : legacyCharOverview,
+      characterGoals: typeof stored.characterGoals === 'string' ? stored.characterGoals : '',
+      relationshipsAndFactions:
+        typeof stored.relationshipsAndFactions === 'string' ? stored.relationshipsAndFactions : '',
+      realWorldRefs: typeof stored.realWorldRefs === 'string' ? stored.realWorldRefs : '',
+      inspirationRefs: typeof stored.inspirationRefs === 'string' ? stored.inspirationRefs : '',
+      storyFramework: legacyFramework,
+      characterOverview: legacyCharOverview,
       chapters: chaptersMap,
       updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : undefined,
     };
