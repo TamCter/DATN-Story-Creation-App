@@ -1,11 +1,92 @@
 const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
 const { runQuery } = require('../config/neo4j');
+const { refundDailyAiQuota } = require('../middlewares/aiQuotaMiddleware');
 
 // In-memory registry of Gemini Explicit Context Caches (keyed by model + SHA-256 of static prefix)
 const GEMINI_EXPLICIT_CACHE_MIN_CHARS = 12000;
 const GEMINI_CACHE_TTL_MS = 25 * 60 * 1000;
 const geminiContextCacheStore = new Map();
+
+// Deterministic cache for chapter analysis keyed by (userId + projectTitle + chapterNumber)
+// Validates relevant-graph fingerprint + minor text delta (< 25 chars and < 1.5%) to skip wasteful re-runs
+const CHAPTER_ANALYSIS_CACHE_TTL_MS = 30 * 60 * 1000;
+const CHAPTER_ANALYSIS_CACHE_MAX_ENTRIES = 100;
+const CHAPTER_ANALYSIS_MINOR_DELTA_CHARS = 25;
+const CHAPTER_ANALYSIS_MINOR_DELTA_RATIO = 0.015;
+const chapterAnalysisCache = new Map();
+
+function normalizeAnalysisText(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function isMinorTextDelta(prevNorm, nextNorm) {
+  if (prevNorm === nextNorm) return true;
+  const maxLen = Math.max(prevNorm.length, nextNorm.length, 1);
+  let prefix = 0;
+  const minLen = Math.min(prevNorm.length, nextNorm.length);
+  while (prefix < minLen && prevNorm[prefix] === nextNorm[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    prevNorm[prevNorm.length - 1 - suffix] === nextNorm[nextNorm.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const prevDiff = prevNorm.length - prefix - suffix;
+  const nextDiff = nextNorm.length - prefix - suffix;
+  const changedChars = Math.max(prevDiff, nextDiff);
+  return (
+    changedChars < CHAPTER_ANALYSIS_MINOR_DELTA_CHARS &&
+    changedChars / maxLen < CHAPTER_ANALYSIS_MINOR_DELTA_RATIO
+  );
+}
+
+function buildRelevantGraphFingerprint(cleanText, safeNodes, safeLinks) {
+  const lowerText = cleanText.toLocaleLowerCase('vi');
+  const directIds = new Set();
+  for (const n of safeNodes) {
+    const name = String(n?.name || '').trim();
+    if (!name) continue;
+    if (lowerText.includes(name.toLocaleLowerCase('vi'))) {
+      if (n.id) directIds.add(String(n.id));
+    }
+  }
+  const relevantIds = new Set(directIds);
+  const relevantLinks = [];
+  for (const l of safeLinks) {
+    const s = String(l?.source || '');
+    const t = String(l?.target || '');
+    if (directIds.has(s) || directIds.has(t)) {
+      if (s) relevantIds.add(s);
+      if (t) relevantIds.add(t);
+      relevantLinks.push(`${s}|${t}|${String(l?.label || '')}|${String(l?.category || '')}`);
+    }
+  }
+  const relevantNodes = safeNodes
+    .filter((n) => n?.id && relevantIds.has(String(n.id)))
+    .map((n) =>
+      [
+        String(n.id),
+        String(n.type || ''),
+        String(n.name || ''),
+        String(n.role || ''),
+        String(n.status || ''),
+        String(n.statusEvent || ''),
+        String(n.speechStyle || ''),
+        String(n.goals || ''),
+        String(n.desc || '').slice(0, 140),
+      ].join('|')
+    )
+    .sort();
+  relevantLinks.sort();
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ nodes: relevantNodes, links: relevantLinks }))
+    .digest('hex');
+}
 
 const AIMLAPI_URL = 'https://api.aimlapi.com/v1/chat/completions';
 const AI_PROVIDER_TIMEOUT_MS = 150000;
@@ -850,6 +931,8 @@ async function generateAIResponse({
   staticSystemPrefix = '',
   dynamicSystemSuffix = '',
   messages,
+  temperature = 0.85,
+  seed,
 }) {
   const fullSystemPrompt =
     staticSystemPrefix && dynamicSystemSuffix
@@ -873,7 +956,8 @@ async function generateAIResponse({
             content: message.content,
           })),
         ],
-        temperature: 0.85,
+        temperature,
+        ...(typeof seed === 'number' ? { seed } : {}),
         max_tokens: 8192,
       }),
       signal: AbortSignal.timeout(AI_PROVIDER_TIMEOUT_MS),
@@ -952,13 +1036,15 @@ async function generateAIResponse({
       const chatConfig = cachedContentName
         ? {
             cachedContent: cachedContentName,
-            temperature: 0.85,
+            temperature,
+            ...(typeof seed === 'number' ? { seed } : {}),
             maxOutputTokens: 8192,
             httpOptions: { timeout: AI_PROVIDER_TIMEOUT_MS },
           }
         : {
             systemInstruction: fullSystemPrompt,
-            temperature: 0.85,
+            temperature,
+            ...(typeof seed === 'number' ? { seed } : {}),
             maxOutputTokens: 8192,
             httpOptions: { timeout: AI_PROVIDER_TIMEOUT_MS },
           };
@@ -2369,6 +2455,7 @@ async function analyzeChapterText(req, res, next) {
       nodes = [],
       links = [],
       chapters = [],
+      forceRefresh = false,
     } = req.body || {};
 
     const MAX_CHAPTER_ANALYSIS_CHARS = 40000;
@@ -2855,11 +2942,42 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
 
     const userPrompt = `Hãy kiểm tra tính nhất quán và trích xuất node/sự kiện cho Chương ${resolvedChapterNumber}${chapterTitle ? `: "${chapterTitle}"` : ''} dưới đây:\n\n${boundedChapterText}`;
 
+    // Skip wasteful AI re-runs when relevant graph entities are unchanged AND text delta is trivial
+    const normalizedChapterText = normalizeAnalysisText(boundedChapterText);
+    const relevantGraphHash = buildRelevantGraphFingerprint(
+      boundedChapterText,
+      safeNodes,
+      safeLinks
+    );
+    const analysisCacheKey = crypto
+      .createHash('sha256')
+      .update(`${req.user?.id || 'anon'}::${String(projectTitle).trim()}::${resolvedChapterNumber}`)
+      .digest('hex');
+    const cachedAnalysis = chapterAnalysisCache.get(analysisCacheKey);
+    if (
+      !forceRefresh &&
+      cachedAnalysis &&
+      cachedAnalysis.expiresAt > Date.now() &&
+      cachedAnalysis.relevantGraphHash === relevantGraphHash &&
+      isMinorTextDelta(cachedAnalysis.normalizedText, normalizedChapterText)
+    ) {
+      if (req.aiQuota && req.user?.id) {
+        void refundDailyAiQuota(req.user.id, req.aiQuota.date);
+      }
+      return res.status(200).json({
+        success: true,
+        cached: true,
+        data: cachedAnalysis.data,
+      });
+    }
+
     const aiRes = await generateAIResponse({
       provider,
       apiKey,
       contextText: contextPrompt,
       messages: [{ role: 'user', content: userPrompt }],
+      temperature: 0,
+      seed: 42,
     });
 
     let parsed = null;
@@ -3062,18 +3180,31 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         reason: cleanField(sc.reason),
       }));
 
+    const responseData = {
+      chapterNumber: resolvedChapterNumber,
+      summary: String(parsed.summary || '').trim(),
+      issues,
+      suggestedNodes,
+      suggestedEvents: normalizedEvents,
+      characterStatusChanges,
+      contextOmissions,
+      model: aiRes.model,
+    };
+
+    if (chapterAnalysisCache.size >= CHAPTER_ANALYSIS_CACHE_MAX_ENTRIES) {
+      const oldestKey = chapterAnalysisCache.keys().next().value;
+      if (oldestKey) chapterAnalysisCache.delete(oldestKey);
+    }
+    chapterAnalysisCache.set(analysisCacheKey, {
+      relevantGraphHash,
+      normalizedText: normalizedChapterText,
+      data: responseData,
+      expiresAt: Date.now() + CHAPTER_ANALYSIS_CACHE_TTL_MS,
+    });
+
     return res.status(200).json({
       success: true,
-      data: {
-        chapterNumber: resolvedChapterNumber,
-        summary: String(parsed.summary || '').trim(),
-        issues,
-        suggestedNodes,
-        suggestedEvents: normalizedEvents,
-        characterStatusChanges,
-        contextOmissions,
-        model: aiRes.model,
-      },
+      data: responseData,
     });
   } catch (error) {
     next(error);

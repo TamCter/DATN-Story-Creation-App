@@ -352,8 +352,14 @@ class WebApiClient {
     nodes?: StoryNode[];
     links?: StoryLink[];
     chapters?: StoryChapter[];
+    forceRefresh?: boolean;
   }) {
-    return this.request<{ success: boolean; data: ChapterAnalysisResult; message?: string }>(
+    return this.request<{
+      success: boolean;
+      cached?: boolean;
+      data: ChapterAnalysisResult;
+      message?: string;
+    }>(
       '/ai/analyze-chapter',
       {
         method: 'POST',

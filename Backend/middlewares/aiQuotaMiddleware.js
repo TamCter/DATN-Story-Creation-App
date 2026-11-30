@@ -108,7 +108,28 @@ async function getDailyAiQuotaStatus(req, res, next) {
   }
 }
 
+/**
+ * Refunds 1 daily AI quota unit when a request is served directly from cache (0 AI tokens used).
+ */
+async function refundDailyAiQuota(userId, date = getTodayDateKey()) {
+  if (!userId) return;
+  try {
+    await runQuery(
+      `
+      MATCH (q:DailyAIUsage { userId: $userId, date: $date })
+      WHERE q.count > 0
+      SET q.count = q.count - 1, q.updatedAt = $now
+      `,
+      { userId, date, now: Date.now() },
+      'WRITE'
+    );
+  } catch (err) {
+    console.warn('[AI Quota] Không thể hoàn lượt quota cache:', err.message);
+  }
+}
+
 module.exports = {
   enforceDailyAiQuota,
   getDailyAiQuotaStatus,
+  refundDailyAiQuota,
 };

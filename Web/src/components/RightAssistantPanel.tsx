@@ -163,7 +163,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     });
   }, [nodes, worldQuery, worldType]);
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (forceRefresh = false) => {
     if (!user) {
       onOpenAuth();
       return;
@@ -193,6 +193,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           ...c,
           content: c.id === activeChapter.id ? activeChapter.content : (c.content || '').slice(0, 1200),
         })),
+        forceRefresh,
       });
       if (analysisReqRef.current !== reqId || activeChapterIdRef.current !== targetChapterId) {
         return;
@@ -206,6 +207,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         setSelectedEventIdxs(new Set((res.data.suggestedEvents || []).map((_, i) => i)));
         setSelectedStatusIdxs(new Set((res.data.characterStatusChanges || []).map((_, i) => i)));
         setSavedExtractedDone(false);
+        if (res.cached) {
+          onNotify('Nội dung & thực thể liên quan gần như không đổi — giữ nguyên kết quả cũ (0 lượt AI).');
+        }
       }
     } catch (err: unknown) {
       if (analysisReqRef.current !== reqId || activeChapterIdRef.current !== targetChapterId) {
@@ -588,8 +592,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               type="button"
               className="primary-btn"
               style={{ width: '100%' }}
-              disabled={analyzing}
-              onClick={handleAnalyze}
+              disabled={analyzing || aiBusy}
+              onClick={() => void handleAnalyze(false)}
             >
               {analyzing ? (
                 <>
@@ -601,6 +605,18 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                 </>
               )}
             </button>
+            {analysis && !analyzing && (
+              <button
+                type="button"
+                className="icon-btn bordered"
+                style={{ width: '100%', marginTop: 6, justifyContent: 'center', fontSize: 12 }}
+                disabled={analyzing || aiBusy}
+                onClick={() => void handleAnalyze(true)}
+                title="Bỏ qua bộ nhớ đệm và yêu cầu AI quét lại toàn bộ chương"
+              >
+                Phân tích lại từ đầu (bỏ qua cache)
+              </button>
+            )}
             {analysisError && (
               <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 8 }}>{analysisError}</div>
             )}
