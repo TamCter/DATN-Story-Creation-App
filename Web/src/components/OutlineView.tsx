@@ -27,9 +27,12 @@ import {
   AI_OUTLINE_COOLDOWN_MS,
   buildFallbackChapterOutlineTemplate,
   buildFallbackStoryOutlineTemplate,
-  CHAPTER_GUIDED_QUESTIONS,
   classifyUserPromptInput,
-  STORY_GUIDED_QUESTIONS,
+  MAX_CHAPTER_OUTLINE_PROMPT_CHARS,
+  MAX_PREV_SUMMARY_CHARS_EACH,
+  MAX_RECENT_PREV_CHAPTERS,
+  selectRelevantNodesForChapter,
+  truncateCompact,
 } from '../utils/outlineAiGuard';
 import { parseStringList } from '../constants/nodeOptions';
 import {
@@ -941,9 +944,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (outline.inspirationRefs.trim()) coreLines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
     const existingText = coreLines.join('\n');
 
-    // Local guard (0 AI tokens): if input is gibberish OR both prompt and core outline are empty,
-    // fill system guided template instead of burning AI quota
+    // Local guard (0 AI tokens): block Q&A questions and redirect to RightAssistantPanel AI Chat
     const promptQuality = classifyUserPromptInput(storyAiPrompt);
+    if (promptQuality === 'question') {
+      onNotify(
+        'Ô này chỉ dùng để nhập ý tưởng lập dàn ý, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
+      );
+      return;
+    }
+
+    // If input is gibberish OR both prompt and core outline are empty, fill system template instead of calling AI
     if (promptQuality === 'gibberish' || (promptQuality === 'empty' && !existingText)) {
       const tpl = buildFallbackStoryOutlineTemplate(project.title, project.genre);
       const fallbackPatch: Partial<Omit<ProjectOutline, 'chapters'>> = {};
@@ -1057,9 +1067,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
     const originProjectId = project.id;
     const capturedClearGen = castClearGenRef.current;
+    const castPromptQuality = classifyUserPromptInput(castAiPrompt);
+    if (castPromptQuality === 'question') {
+      onNotify(
+        'Ô này chỉ dùng để mô tả nhân vật/phe phái cần tạo nháp, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
+      );
+      return;
+    }
     const masterText = buildMasterOutlineText();
-    if (!masterText && !castAiPrompt.trim()) {
-      onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.');
+    if (castPromptQuality === 'gibberish' || (!masterText && castPromptQuality === 'empty')) {
+      onNotify(
+        castPromptQuality === 'gibberish'
+          ? 'Mô tả tạo node chưa rõ nghĩa — hệ thống không gọi AI. Hãy nhập mô tả cụ thể hơn.'
+          : 'Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.'
+      );
       return;
     }
 
@@ -1415,7 +1436,35 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const capturedSceneRev = sceneEditRevRef.current[ch.id] || 0;
     const capturedSummaryRev = summaryEditRevRef.current[ch.id] || 0;
     const userNote = (chapterAiPrompts[ch.id] || '').trim();
-    const masterText = buildMasterOutlineText();
+
+    // Compact master outline (bounded size, excludes heavy references) so chapter 3, 10, 50+ stay fast
+    const compactMasterLines: string[] = [];
+    if (outline.premise.trim()) {
+      compactMasterLines.push(`- Tiền đề: ${truncateCompact(outline.premise, 500)}`);
+    }
+    if (outline.worldSetting.trim()) {
+      compactMasterLines.push(`- Bối cảnh: ${truncateCompact(outline.worldSetting, 400)}`);
+    }
+    if (outline.writingStyle.trim()) {
+      compactMasterLines.push(`- Giọng văn & POV: ${truncateCompact(outline.writingStyle, 300)}`);
+    }
+    if (outline.storyLogic.trim()) {
+      compactMasterLines.push(`- Luật lệ thế giới: ${truncateCompact(outline.storyLogic, 500)}`);
+    }
+    if (draftNodes.length > 0) {
+      const compactDrafts = draftNodes
+        .filter((n) => n.name.trim())
+        .slice(0, 12)
+        .map((n) => {
+          const brief = [n.role, n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '']
+            .filter(Boolean)
+            .join(' | ');
+          return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
+        })
+        .join('\n');
+      if (compactDrafts) compactMasterLines.push(`- Thực thể trọng tâm (nháp):\n${compactDrafts}`);
+    }
+    const masterText = compactMasterLines.join('\n');
 
     // Gather any content the author has already written in this chapter so AI builds upon it
     const currentChOutline: ChapterOutline = {
@@ -1423,6 +1472,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       ...(outline.chapters[ch.id] || {}),
     };
     const currentScenes = getChapterScenes(currentChOutline);
+    const mentionedInChapter: string[] = [];
     const existingChapterParts: string[] = [];
     if (currentChOutline.axisType) {
       const axisLabel =
@@ -1431,33 +1481,48 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       existingChapterParts.push(`- Kiểu trục liên kết đã chọn: ${axisLabel}`);
     }
     if (currentChOutline.chapterAxis.trim()) {
-      existingChapterParts.push(`- Sợi dây liên kết đã ghi: ${currentChOutline.chapterAxis.trim()}`);
+      existingChapterParts.push(
+        `- Sợi dây liên kết đã ghi: ${truncateCompact(currentChOutline.chapterAxis, 300)}`
+      );
     }
     if (currentScenes.length > 0) {
       const sceneLines = currentScenes
+        .slice(0, 8)
         .map((sc, idx) => {
           const details: string[] = [];
           const setting = (sc.setting ?? sc.settingAndCast ?? '').trim();
           const cast = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
-          if (setting) details.push(`Bối cảnh: ${setting}`);
+          mentionedInChapter.push(...cast);
+          if (sc.povCharacter?.trim()) mentionedInChapter.push(sc.povCharacter.trim());
+          if (setting) details.push(`Bối cảnh: ${truncateCompact(setting, 140)}`);
           if (cast.length > 0) details.push(`Nhân vật: ${cast.join(', ')}`);
           if (sc.povCharacter?.trim()) details.push(`POV: ${sc.povCharacter.trim()}`);
           const ev = (sc.eventAndPurpose || sc.summary || '').trim();
-          if (ev) details.push(`Sự kiện & Mục đích: ${ev}`);
-          if (sc.microResult?.trim()) details.push(`Kết quả nhỏ: ${sc.microResult.trim()}`);
-          if (sc.transition?.trim()) details.push(`Chuyển cảnh: ${sc.transition.trim()}`);
+          if (ev) details.push(`Sự kiện: ${truncateCompact(ev, 200)}`);
+          if (sc.microResult?.trim()) details.push(`Kết quả: ${truncateCompact(sc.microResult, 140)}`);
+          if (sc.transition?.trim()) details.push(`Chuyển cảnh: ${truncateCompact(sc.transition, 100)}`);
           return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${details.length ? ` — ${details.join(' | ')}` : ''}`;
         })
         .join('\n');
       existingChapterParts.push(`- Các cảnh tác giả đã ghi sẵn:\n${sceneLines}`);
     }
     if (currentChOutline.chapterSummary.trim()) {
-      existingChapterParts.push(`- Kết quả tổng đã ghi: ${currentChOutline.chapterSummary.trim()}`);
+      existingChapterParts.push(
+        `- Kết quả tổng đã ghi: ${truncateCompact(currentChOutline.chapterSummary, 300)}`
+      );
     }
     const existingChapterText = existingChapterParts.join('\n');
 
-    // Local guard (0 AI tokens): block gibberish or completely empty spam and provide guided system template instead
+    // Local guard (0 AI tokens): block Q&A questions -> redirect to AI Assistant panel
     const noteQuality = classifyUserPromptInput(userNote);
+    if (noteQuality === 'question') {
+      onNotify(
+        'Ô này chỉ dùng để nhập ý tưởng lập dàn ý chương, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
+      );
+      return;
+    }
+
+    // Block gibberish or completely empty spam -> fill system template instead of calling AI
     if (
       noteQuality === 'gibberish' ||
       (noteQuality === 'empty' && !existingChapterText && !masterText)
@@ -1473,8 +1538,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
       onNotify(
         noteQuality === 'gibberish'
-          ? 'Ý tưởng chương chưa rõ nghĩa — hệ thống không gọi AI để tránh quá tải. Hãy chọn câu hỏi gợi ý hoặc điền vào khung mẫu sẵn.'
-          : 'Chưa có ý tưởng hay khung truyện — hệ thống đã điền khung mẫu 3 cảnh kèm câu hỏi gợi ý (không tốn lượt AI).'
+          ? 'Ý tưởng chương chưa rõ nghĩa — hệ thống không gọi AI để tránh quá tải. Hãy nhập ý tưởng cụ thể hoặc sửa trực tiếp khung mẫu.'
+          : 'Chưa có ý tưởng hay khung truyện — hệ thống đã điền khung mẫu 3 cảnh sẵn (không tốn lượt AI).'
       );
       return;
     }
@@ -1492,32 +1557,38 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const buildChapterPrompt = (summariesBlock: string) =>
       `Dự án: "${project.title}"\n` +
       `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
-      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
-      `${summariesBlock ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${summariesBlock}\n` : ''}` +
+      `${masterText ? `\n[KHUNG CỐT LÕI RÚT GỌN]\n${masterText}\n` : ''}` +
+      `${summariesBlock ? `\n[TÓM TẮT ${MAX_RECENT_PREV_CHAPTERS} CHƯƠNG GẦN NHẤT]\n${summariesBlock}\n` : ''}` +
       `${existingChapterText ? `\n[NỘI DUNG HIỆN CÓ CỦA CHƯƠNG NÀY — hãy giữ lại ý tưởng tác giả đã ghi và phát triển tiếp nối]\n${existingChapterText}\n` : ''}` +
       `${userNote ? `\nYêu cầu / ý tưởng bổ sung của tác giả cho chương này: ${userNote}\n` : ''}` +
       `\nHãy kết hợp các nội dung tác giả đã ghi sẵn (nếu có) cùng yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
 
     const basePrompt = buildChapterPrompt('');
-    if (basePrompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+    if (basePrompt.length > MAX_CHAPTER_OUTLINE_PROMPT_CHARS) {
       onNotify(
-        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
+        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt mức tối ưu ${MAX_CHAPTER_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự. Hãy rút gọn bớt ghi chú chương trước khi gửi.`
       );
       return;
     }
 
     lastAiCallAtRef.current['chapter'] = nowMs;
 
-    // Reserve budget for required instructions & current chapter, then fit prior summaries into remaining space
-    const summaryHeaderOverhead = '\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n\n'.length;
-    let remainingSummaryBudget = MAX_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead;
+    // Sliding window: only include up to 3 most recent previous chapters, each capped at 320 chars
+    const summaryHeaderOverhead = `\n[TÓM TẮT ${MAX_RECENT_PREV_CHAPTERS} CHƯƠNG GẦN NHẤT]\n\n`.length;
+    let remainingSummaryBudget = Math.min(
+      1400,
+      MAX_CHAPTER_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead
+    );
     const prevSummaryLines = chapters
       .filter((c) => c.chapterNumber < ch.chapterNumber)
       .sort((a, b) => a.chapterNumber - b.chapterNumber)
+      .slice(-MAX_RECENT_PREV_CHAPTERS)
       .map((c) => {
         const co = outline.chapters[c.id];
         const sum = co?.chapterSummary?.trim() || c.desc?.trim();
-        return sum ? `- Chương ${c.chapterNumber} (${c.title}): ${sum}` : null;
+        return sum
+          ? `- Chương ${c.chapterNumber} (${c.title}): ${truncateCompact(sum, MAX_PREV_SUMMARY_CHARS_EACH)}`
+          : null;
       })
       .filter((line): line is string => Boolean(line));
 
@@ -1537,7 +1608,15 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         break;
       }
     }
-    const prompt = buildChapterPrompt(fittedSummaries.join('\n'));
+    const summariesText = fittedSummaries.join('\n');
+    const prompt = buildChapterPrompt(summariesText);
+
+    // Relevance filter: send at most 18 relevant nodes instead of dumping 60 nodes every call
+    const relevantNodes = selectRelevantNodesForChapter(
+      nodes,
+      mentionedInChapter,
+      `${ch.title} ${userNote} ${existingChapterText} ${summariesText}`
+    );
 
     setGeneratingChapterId(ch.id);
     try {
@@ -1549,7 +1628,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           projectTitle: project.title,
           chapterNumber: ch.chapterNumber,
           chapterTitle: ch.title,
-          nodes: nodes.slice(0, 60),
+          nodes: relevantNodes,
         },
       });
       if (!isMountedRef.current || activeProjectIdRef.current !== originProjectId) return;
@@ -1776,25 +1855,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </>
                   )}
                 </button>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Gợi ý câu hỏi:</span>
-                {STORY_GUIDED_QUESTIONS.map((q) => (
-                  <button
-                    key={q.label}
-                    type="button"
-                    className="chip-btn"
-                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                    disabled={generatingStoryOutline || locked}
-                    onClick={() =>
-                      setStoryAiPrompt((prev) =>
-                        prev.trim() ? `${prev.trim()} ${q.template}` : q.template
-                      )
-                    }
-                  >
-                    + {q.label}
-                  </button>
-                ))}
               </div>
 
               <div className="outline-grid">
@@ -2396,27 +2456,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           </>
                         )}
                       </button>
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, alignItems: 'center' }}>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Gợi ý câu hỏi:</span>
-                      {CHAPTER_GUIDED_QUESTIONS.map((q) => (
-                        <button
-                          key={q.label}
-                          type="button"
-                          className="chip-btn"
-                          style={{ fontSize: 11.5, padding: '3px 8px' }}
-                          disabled={Boolean(generatingChapterId) || chapterLocked}
-                          onClick={() =>
-                            setChapterAiPrompts((prev) => {
-                              const cur = (prev[ch.id] || '').trim();
-                              return { ...prev, [ch.id]: cur ? `${cur} ${q.template}` : q.template };
-                            })
-                          }
-                        >
-                          + {q.label}
-                        </button>
-                      ))}
                     </div>
 
                     {isGeneratingThis && (

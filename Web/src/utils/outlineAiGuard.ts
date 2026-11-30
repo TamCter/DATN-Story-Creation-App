@@ -1,46 +1,12 @@
-import type { ChapterOutline, OutlineScene, ProjectOutline } from '../types/story';
+import type { ChapterOutline, OutlineScene, ProjectOutline, StoryNode } from '../types/story';
 
-export type PromptQuality = 'empty' | 'gibberish' | 'valid';
+export type PromptQuality = 'empty' | 'gibberish' | 'question' | 'valid';
 
 export const AI_OUTLINE_COOLDOWN_MS = 10_000;
-
-export const STORY_GUIDED_QUESTIONS: Array<{ label: string; template: string }> = [
-  {
-    label: 'Mâu thuẫn chính?',
-    template: 'Mâu thuẫn chính của truyện là: ',
-  },
-  {
-    label: 'Bối cảnh & luật thế giới?',
-    template: 'Bối cảnh thế giới & quy tắc bất di bất dịch: ',
-  },
-  {
-    label: 'Nhân vật chính muốn gì?',
-    template: 'Nhân vật chính khao khát điều gì và thế lực nào cản trở: ',
-  },
-  {
-    label: 'Giọng văn & không khí?',
-    template: 'Giọng văn, ngôi kể và bầu không khí chủ đạo (u tối/hài hước/hồi hộp...): ',
-  },
-];
-
-export const CHAPTER_GUIDED_QUESTIONS: Array<{ label: string; template: string }> = [
-  {
-    label: 'Biến cố mở màn?',
-    template: 'Chương mở màn bằng sự kiện: ',
-  },
-  {
-    label: 'Xung đột chính?',
-    template: 'Xung đột trọng tâm trong chương (ai đối đầu ai / vì điều gì): ',
-  },
-  {
-    label: 'Gieo manh mối ẩn?',
-    template: 'Chi tiết/manh mối ẩn cần cài cắm cho các chương sau: ',
-  },
-  {
-    label: 'Kết quả cuối chương?',
-    template: 'Cuối chương nhân vật mất/nhận được gì hoặc quyết định bước ngoặt nào: ',
-  },
-];
+export const MAX_RECENT_PREV_CHAPTERS = 3;
+export const MAX_PREV_SUMMARY_CHARS_EACH = 320;
+export const MAX_CHAPTER_CONTEXT_NODES = 18;
+export const MAX_CHAPTER_OUTLINE_PROMPT_CHARS = 6500;
 
 const VIETNAMESE_OR_LATIN_VOWEL_RE =
   /[aeiouyàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹ]/i;
@@ -48,19 +14,28 @@ const VIETNAMESE_OR_LATIN_VOWEL_RE =
 const KEYBOARD_MASH_RE =
   /^(?:[asdfghjklzxcvbnmqwertyuiop]{5,}|[0-9\W_]+)$/i;
 
+const QUESTION_LEADING_RE =
+  /^(?:tại sao|vì sao|làm sao|làm thế nào|như thế nào|cho (?:tôi |mình |em )?hỏi|hỏi chút|hỏi xíu|giải thích|ai là|cái gì|khi nào|ở đâu|bao nhiêu|có nên|có phải|liệu có|what\b|why\b|how\b|who\b|where\b|when\b|which\b|can you\b|could you\b|is it\b|are there\b)/i;
+
+const QUESTION_CONTAINS_RE =
+  /(?:\b(?:tại sao|vì sao|làm thế nào|như thế nào|là gì|là ai|ở đâu|khi nào|có nên|có phải không|được không|không nhỉ|nhỉ|sao vậy|thế nào)\b)/i;
+
 /**
- * Local heuristic guard (zero AI tokens) to detect empty or gibberish/spam input
- * before hitting the backend AI endpoint.
+ * Local heuristic guard (zero AI tokens) to detect:
+ * - 'empty': blank input
+ * - 'question': conversational Q&A (should be redirected to RightAssistantPanel AI Chat)
+ * - 'gibberish': random keyboard mash / spam / symbols
+ * - 'valid': actionable creative outline idea
  */
 export function classifyUserPromptInput(raw: string): PromptQuality {
   const trimmed = raw.trim();
   if (!trimmed) return 'empty';
 
-  // Extract Unicode letters only
+  // Detect questions before gibberish check if it ends with '?' and has real words
   const lettersOnly = trimmed.replace(/[^\p{L}]/gu, '');
   if (lettersOnly.length < 4) return 'gibberish';
 
-  // Reject excessive repeated single characters (e.g. "aaaaaaa", "hahahahaha" spam, "111111")
+  // Reject excessive repeated single characters (e.g. "aaaaaaa", "111111")
   if (/(.)\1{4,}/u.test(trimmed)) return 'gibberish';
 
   // Reject very low character diversity on medium/long strings (e.g. "ababababab")
@@ -70,11 +45,10 @@ export function classifyUserPromptInput(raw: string): PromptQuality {
   // Must contain at least one Vietnamese/Latin vowel
   if (!VIETNAMESE_OR_LATIN_VOWEL_RE.test(lettersOnly)) return 'gibberish';
 
-  // Reject single unbroken keyboard-mash token (e.g. "asdfghjklzxcv", "qweqweqweqwe")
+  // Reject single unbroken keyboard-mash token
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length === 1 && lettersOnly.length >= 12) return 'gibberish';
 
-  // Reject keyboard mash where there are no spaces and vowel ratio is abnormally low (< 12%)
   if (words.length === 1 && KEYBOARD_MASH_RE.test(trimmed)) {
     const vowelMatches = lettersOnly.match(
       /[aeiouyàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹ]/gi
@@ -89,12 +63,64 @@ export function classifyUserPromptInput(raw: string): PromptQuality {
     return 'gibberish';
   }
 
+  // Detect conversational questions that belong in the AI Assistant panel, not Outline generators
+  if (
+    /[?？]\s*$/.test(trimmed) ||
+    QUESTION_LEADING_RE.test(trimmed) ||
+    (words.length <= 18 && QUESTION_CONTAINS_RE.test(trimmed))
+  ) {
+    return 'question';
+  }
+
   return 'valid';
+}
+
+export function truncateCompact(text: string, maxChars: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, maxChars - 3)).trimEnd()}...`;
+}
+
+/**
+ * Selects only the most relevant nodes (max 18) for a chapter outline request so
+ * context stays constant-size even when a project grows to 50+ chapters and 100+ nodes.
+ */
+export function selectRelevantNodesForChapter(
+  allNodes: StoryNode[],
+  mentionedNames: string[],
+  searchBlob: string,
+  maxNodes = MAX_CHAPTER_CONTEXT_NODES
+): StoryNode[] {
+  if (allNodes.length <= maxNodes) return allNodes;
+  const mentionedSet = new Set(mentionedNames.map((n) => n.trim().toLowerCase()).filter(Boolean));
+  const blobLower = searchBlob.toLowerCase();
+
+  const scored = allNodes.map((node, idx) => {
+    let score = 0;
+    const nameLower = node.name.trim().toLowerCase();
+    if (nameLower && mentionedSet.has(nameLower)) score += 100;
+    else if (nameLower && nameLower.length >= 2 && blobLower.includes(nameLower)) score += 60;
+
+    if (node.type === 'character') {
+      const roleUpper = (node.role || '').toUpperCase();
+      if (roleUpper.includes('CHÍNH') || roleUpper.includes('PHẢN DIỆN')) score += 30;
+      else score += 15;
+    } else if (node.type === 'faction') {
+      score += 12;
+    } else if (node.type === 'location') {
+      score += 8;
+    } else if (node.type === 'item') {
+      score += 5;
+    }
+    return { node, score, idx };
+  });
+
+  scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+  return scored.slice(0, maxNodes).map((s) => s.node);
 }
 
 /**
  * System-provided fallback template for Section 1 & 4 when user input is empty/gibberish.
- * Guides the author with concrete questions without spending AI quota.
  */
 export function buildFallbackStoryOutlineTemplate(
   projectTitle: string,
@@ -103,32 +129,28 @@ export function buildFallbackStoryOutlineTemplate(
   const titleLabel = projectTitle.trim() || 'Câu chuyện này';
   const genreHint = genre?.trim() ? ` (${genre.trim()})` : '';
   const premise =
-    `[Khung gợi ý cho "${titleLabel}"${genreHint}]\n` +
-    `- Câu hỏi trung tâm: Điều gì buộc nhân vật chính phải rời khỏi vùng an toàn?\n` +
-    `- Mâu thuẫn chính: Nhân vật chính muốn đạt được [mục tiêu] nhưng bị cản trở bởi [thế lực/bí mật].\n` +
-    `- Cú móc (Hook): Biến cố bất ngờ nào mở đầu toàn bộ hành trình?`;
+    `[Khung mẫu cho "${titleLabel}"${genreHint}]\n` +
+    `- Mâu thuẫn trung tâm: Nhân vật chính muốn đạt [mục tiêu] nhưng bị cản trở bởi [thế lực / bí mật].\n` +
+    `- Biến cố khởi đầu (Hook): Sự kiện bất ngờ buộc nhân vật phải bước vào hành trình.`;
   return {
     premise,
     storyFramework: premise,
     worldSetting:
-      `- Không gian & Thời gian: Câu chuyện diễn ra ở đâu và vào thời kỳ nào?\n` +
-      `- Bầu không khí chủ đạo (Tone): U tối, căng thẳng, kỳ ảo hay đời thường pha hài hước?`,
+      `- Không gian & Thời gian: [Địa điểm, bối cảnh thời đại]\n` +
+      `- Bầu không khí chủ đạo (Tone): [U tối / kịch tính / đời thường / kỳ ảo]`,
     writingStyle:
-      `- Ngôi kể (POV): Ngôi thứ nhất hay ngôi thứ ba giới hạn?\n` +
-      `- Nhịp điệu: Thiên về hành động gấp gáp, đối thoại sắc bén hay đào sâu nội tâm?`,
+      `- Ngôi kể (POV): [Ngôi thứ nhất / Ngôi thứ ba giới hạn]\n` +
+      `- Nhịp điệu văn phong: [Gấp gáp hành động / Chậm rãi nội tâm]`,
     storyLogic:
-      `- Quy tắc bất di bất dịch (hệ thống sức mạnh / luật pháp / công nghệ): ...\n` +
-      `- Giới hạn & cái giá phải trả (để tránh phá vỡ logic ở các chương sau): ...`,
-    realWorldRefs:
-      `- Tư liệu lịch sử / khoa học / văn hóa ngoài đời cần tham khảo (nếu có): ...`,
-    inspirationRefs:
-      `- 1–2 tác phẩm có không khí hoặc cấu trúc tương đồng để định hình chất liệu: ...`,
+      `- Quy tắc bất di bất dịch (hệ thống sức mạnh / luật pháp / công nghệ): [...]\n` +
+      `- Giới hạn & cái giá phải trả: [...]`,
+    realWorldRefs: `- Tư liệu thực tế tham khảo (nếu có): [...]`,
+    inspirationRefs: `- Tác phẩm / phong cách tham chiếu (nếu có): [...]`,
   };
 }
 
 /**
  * System-provided fallback template for a Chapter (Section 3) when user input is empty/gibberish.
- * Produces 3 structured Input -> Output scenes with guiding questions (zero AI tokens).
  */
 export function buildFallbackChapterOutlineTemplate(
   chapterNumber: number,
@@ -142,50 +164,46 @@ export function buildFallbackChapterOutlineTemplate(
     {
       id: `sc-tpl-${now}-1`,
       title: 'Cảnh 1: Mở màn & Thiết lập tình huống',
-      setting: '[Gợi ý] Địa điểm, thời điểm và bầu không khí khi mở đầu chương...',
+      setting: '[Điền địa điểm, thời điểm, bầu không khí mở đầu chương]',
       characters: cast,
       povCharacter: leadChar,
       settingAndCast: leadChar ? `Nhân vật: ${leadChar} | POV: ${leadChar}` : '',
-      eventAndPurpose:
-        '[Câu hỏi gợi ý] Nhân vật đang làm gì trước khi biến cố xảy ra? Chi tiết nào hé lộ mục tiêu hiện tại?',
-      microResult: 'Nhân vật nhận được tín hiệu/thông tin bất thường đầu tiên.',
-      transition: 'Chuyển thẳng sang địa điểm hoặc cuộc gặp kế tiếp.',
+      eventAndPurpose: '[Điền tình huống mở màn và mục tiêu trước mắt của nhân vật]',
+      microResult: 'Nhân vật phát hiện tín hiệu hoặc manh mối bất thường đầu tiên.',
+      transition: 'Chuyển sang địa điểm hoặc cuộc gặp kế tiếp.',
       summary: 'Mở màn tình huống và kích hoạt mục tiêu chương.',
     },
     {
       id: `sc-tpl-${now}-2`,
       title: 'Cảnh 2: Va chạm & Thử thách trọng tâm',
-      setting: '[Gợi ý] Không gian diễn ra cuộc đối đầu hoặc điều tra...',
+      setting: '[Điền không gian diễn ra xung đột hoặc điều tra]',
       characters: cast,
       povCharacter: leadChar,
       settingAndCast: leadChar ? `Nhân vật: ${leadChar} | POV: ${leadChar}` : '',
-      eventAndPurpose:
-        '[Câu hỏi gợi ý] Ai hoặc điều gì cản trở nhân vật? Xung đột/lựa chọn khó khăn nào buộc phải đối mặt?',
-      microResult: 'Tình thế leo thang; mối quan hệ hoặc lòng tin giữa các nhân vật thay đổi.',
+      eventAndPurpose: '[Điền trở ngại / cuộc đối đầu chính trong chương]',
+      microResult: 'Tình thế leo thang; lòng tin hoặc quan hệ giữa các nhân vật thay đổi.',
       transition: 'Hệ quả trực tiếp dẫn tới bước ngoặt cuối chương.',
       summary: 'Xung đột trọng tâm và thử thách chính của chương.',
     },
     {
       id: `sc-tpl-${now}-3`,
       title: 'Cảnh 3: Bước ngoặt & Dư âm chuyển chương',
-      setting: '[Gợi ý] Bối cảnh lắng xuống hoặc bất ngờ đổi chiều ở cuối chương...',
+      setting: '[Điền bối cảnh lắng xuống hoặc đổi chiều cuối chương]',
       characters: cast,
       povCharacter: leadChar,
       settingAndCast: leadChar ? `Nhân vật: ${leadChar} | POV: ${leadChar}` : '',
-      eventAndPurpose:
-        '[Câu hỏi gợi ý] Nhân vật phát hiện sự thật gì hoặc đưa ra quyết định nào tạo lực đẩy sang chương sau?',
-      microResult: 'Xác lập mục tiêu ngắn hạn mới và câu hỏi bỏ ngỏ cho chương kế tiếp.',
-      transition: 'Khép chương bằng một hình ảnh hoặc lời thoại gợi tò mò.',
+      eventAndPurpose: '[Điền phát hiện hoặc quyết định bước ngoặt khép lại chương]',
+      microResult: 'Xác lập mục tiêu mới cho chương tiếp theo.',
+      transition: 'Khép chương bằng hình ảnh hoặc lời thoại tạo lực hút.',
       summary: 'Bước ngoặt cuối chương và lực đẩy sang chương sau.',
     },
   ];
 
   return {
     axisType: 'hidden_causality',
-    chapterAxis: `[Khung gợi ý cho ${chapterTitle || `Chương ${chapterNumber}`}] Sợi dây liên kết xuyên suốt 3 cảnh của chương này là gì?`,
+    chapterAxis: `[Khung mẫu cho ${chapterTitle || `Chương ${chapterNumber}`}] Sợi dây liên kết gom các cảnh trong chương này thành một khối thống nhất.`,
     scenes,
     roughEvents: scenes.map((s) => `- ${s.title}: ${s.eventAndPurpose}`).join('\n'),
-    chapterSummary:
-      '[Câu hỏi gợi ý] Sau chương này, nhân vật nắm thêm thông tin gì và cục diện câu chuyện thay đổi ra sao?',
+    chapterSummary: '[Tóm tắt những thay đổi quan trọng nhất cần mang sang chương tiếp theo]',
   };
 }
