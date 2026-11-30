@@ -381,6 +381,12 @@ class WebApiClient {
       nodes?: StoryNode[];
     };
   }) {
+    const isLongOutlineOrDraft =
+      payload.mode === 'web_outline_story' ||
+      payload.mode === 'web_outline_cast' ||
+      payload.mode === 'web_outline_chapter' ||
+      payload.mode === 'web_draft_write' ||
+      payload.mode === 'web_draft_rewrite';
     return this.request<{
       success: boolean;
       data: {
@@ -394,7 +400,7 @@ class WebApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      payload.mode === 'web_outline_cast' ? 180000 : 120000
+      isLongOutlineOrDraft ? 180000 : 120000
     );
   }
 }
