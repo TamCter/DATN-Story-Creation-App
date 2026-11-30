@@ -1,4 +1,4 @@
-import type { ChapterOutline, OutlineScene, ProjectOutline, StoryNode } from '../types/story';
+import type { ChapterOutline, OutlineScene, ProjectOutline, StoryChapter, StoryNode } from '../types/story';
 
 export type PromptQuality = 'empty' | 'gibberish' | 'question' | 'valid';
 
@@ -117,6 +117,152 @@ export function selectRelevantNodesForChapter(
 
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
   return scored.slice(0, maxNodes).map((s) => s.node);
+}
+
+export interface StoryCorePayload {
+  premise?: string;
+  worldSetting?: string;
+  writingStyle?: string;
+  storyLogic?: string;
+}
+
+/**
+ * Layer 1 (Fixed / Cacheable): Extracts Section 1 Story Core to send in systemInstruction
+ * so Gemini Implicit/Explicit Context Caching can reuse it across chapters.
+ */
+export function buildStoryCorePayload(outline: ProjectOutline): StoryCorePayload | undefined {
+  const core: StoryCorePayload = {};
+  if (outline.premise.trim()) core.premise = outline.premise.trim();
+  if (outline.worldSetting.trim()) core.worldSetting = outline.worldSetting.trim();
+  if (outline.writingStyle.trim()) core.writingStyle = outline.writingStyle.trim();
+  if (outline.storyLogic.trim()) core.storyLogic = outline.storyLogic.trim();
+  return Object.keys(core).length > 0 ? core : undefined;
+}
+
+/**
+ * Extracts the last N words of text (e.g. 250 words of Chapter N-1) as a style/transition primer.
+ */
+export function extractTrailingWords(text: string, maxWords = 250): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) return trimmed;
+  return `... ${words.slice(-maxWords).join(' ')}`;
+}
+
+/**
+ * Layer 2 (Micro-Result + Transition) & Layer 3 (Character-Tag Filter):
+ * - For Chapter N-1 (immediately preceding): extracts scene microResults + final scene transition
+ *   (falling back to chapterSummary / chapter.desc).
+ * - For older chapters (< N-1): when activeCharacterNames are known, ONLY includes microResults
+ *   of prior scenes tagged with at least one of those characters (skipping unrelated subplots!).
+ *   Falls back to concise chapterSummary of the 2 nearest older chapters when no tags exist.
+ */
+export function buildCompressedChapterHistory(
+  chapters: StoryChapter[],
+  outline: ProjectOutline,
+  currentChapterNumber: number,
+  activeCharacterNames: string[],
+  maxChars = 1500
+): string {
+  const priorChapters = chapters
+    .filter((c) => c.chapterNumber < currentChapterNumber)
+    .sort((a, b) => a.chapterNumber - b.chapterNumber);
+  if (priorChapters.length === 0 || maxChars <= 0) return '';
+
+  const activeCharSet = new Set(
+    activeCharacterNames.map((name) => name.trim().toLowerCase()).filter(Boolean)
+  );
+  const immediatePrev = priorChapters[priorChapters.length - 1];
+  const olderChapters = priorChapters.slice(0, -1);
+
+  const blocks: string[] = [];
+
+  // Layer 3: Filter older chapters strictly by character tags when available
+  if (olderChapters.length > 0) {
+    const taggedLines: string[] = [];
+    if (activeCharSet.size > 0) {
+      for (const ch of olderChapters) {
+        const co = outline.chapters[ch.id];
+        const scenes = Array.isArray(co?.scenes) ? co.scenes : [];
+        const matchedResults: string[] = [];
+        for (const sc of scenes) {
+          const sceneTags = [
+            ...(Array.isArray(sc.characters) ? sc.characters : []),
+            ...(sc.povCharacter ? [sc.povCharacter] : []),
+          ]
+            .map((n) => n.trim().toLowerCase())
+            .filter(Boolean);
+          const hasMatch = sceneTags.some((t) => activeCharSet.has(t));
+          if (hasMatch && sc.microResult?.trim()) {
+            matchedResults.push(truncateCompact(sc.microResult, 160));
+          }
+        }
+        if (matchedResults.length > 0) {
+          taggedLines.push(`- C${ch.chapterNumber}: ${matchedResults.join(' ')}`);
+        }
+      }
+    }
+
+    if (taggedLines.length > 0) {
+      // Keep most recent character-relevant history within budget
+      blocks.push(...taggedLines.slice(-6));
+    } else {
+      // Fallback for chapters without character tags: at most 2 nearest older chapter summaries
+      const recentOlder = olderChapters.slice(-2);
+      for (const ch of recentOlder) {
+        const co = outline.chapters[ch.id];
+        const sum = co?.chapterSummary?.trim() || ch.desc?.trim();
+        if (sum) {
+          blocks.push(`- C${ch.chapterNumber}: ${truncateCompact(sum, 220)}`);
+        }
+      }
+    }
+  }
+
+  // Layer 2: Immediately preceding chapter (N-1) — Micro-Results + Transition of final scene
+  if (immediatePrev) {
+    const co = outline.chapters[immediatePrev.id];
+    const scenes = Array.isArray(co?.scenes) ? co.scenes : [];
+    const microResults = scenes
+      .map((sc) => sc.microResult?.trim() || '')
+      .filter(Boolean)
+      .map((r) => truncateCompact(r, 180));
+    const lastTransition =
+      scenes.length > 0 ? scenes[scenes.length - 1]?.transition?.trim() || '' : '';
+
+    if (microResults.length > 0) {
+      blocks.push(`- C${immediatePrev.chapterNumber} (kết quả các cảnh): ${microResults.join(' ')}`);
+    } else {
+      const sum = co?.chapterSummary?.trim() || immediatePrev.desc?.trim();
+      if (sum) {
+        blocks.push(`- C${immediatePrev.chapterNumber}: ${truncateCompact(sum, MAX_PREV_SUMMARY_CHARS_EACH)}`);
+      }
+    }
+    if (lastTransition) {
+      blocks.push(`- Điểm nối cuối C${immediatePrev.chapterNumber}: ${truncateCompact(lastTransition, 200)}`);
+    }
+  }
+
+  // Fit from most recent backward to never exceed maxChars
+  const fitted: string[] = [];
+  let remaining = maxChars;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    if (remaining <= 0) break;
+    const line = blocks[i];
+    const cost = line.length + (fitted.length > 0 ? 1 : 0);
+    if (cost <= remaining) {
+      fitted.unshift(line);
+      remaining -= cost;
+    } else if (remaining > 45) {
+      const sep = fitted.length > 0 ? 1 : 0;
+      fitted.unshift(`${line.slice(0, remaining - sep - 3).trimEnd()}...`);
+      remaining = 0;
+    } else {
+      break;
+    }
+  }
+  return fitted.join('\n');
 }
 
 /**

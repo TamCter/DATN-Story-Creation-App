@@ -378,6 +378,12 @@ class WebApiClient {
       chapterNumber?: number;
       chapterTitle?: string;
       chapterDesc?: string;
+      storyCore?: {
+        premise?: string;
+        worldSetting?: string;
+        writingStyle?: string;
+        storyLogic?: string;
+      };
       nodes?: StoryNode[];
     };
   }) {

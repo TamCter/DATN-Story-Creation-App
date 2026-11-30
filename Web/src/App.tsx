@@ -1955,6 +1955,7 @@ export default function App() {
             user={user}
             project={activeProject}
             chapter={activeChapter}
+            chapters={chapters}
             nodes={nodes}
             outline={projectOutline}
             prefs={prefs}

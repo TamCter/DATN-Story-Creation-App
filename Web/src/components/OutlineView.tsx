@@ -25,12 +25,12 @@ import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
 import {
   AI_OUTLINE_COOLDOWN_MS,
+  buildCompressedChapterHistory,
   buildFallbackChapterOutlineTemplate,
   buildFallbackStoryOutlineTemplate,
+  buildStoryCorePayload,
   classifyUserPromptInput,
   MAX_CHAPTER_OUTLINE_PROMPT_CHARS,
-  MAX_PREV_SUMMARY_CHARS_EACH,
-  MAX_RECENT_PREV_CHAPTERS,
   selectRelevantNodesForChapter,
   truncateCompact,
 } from '../utils/outlineAiGuard';
@@ -1437,34 +1437,23 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const capturedSummaryRev = summaryEditRevRef.current[ch.id] || 0;
     const userNote = (chapterAiPrompts[ch.id] || '').trim();
 
-    // Compact master outline (bounded size, excludes heavy references) so chapter 3, 10, 50+ stay fast
-    const compactMasterLines: string[] = [];
-    if (outline.premise.trim()) {
-      compactMasterLines.push(`- Tiền đề: ${truncateCompact(outline.premise, 500)}`);
-    }
-    if (outline.worldSetting.trim()) {
-      compactMasterLines.push(`- Bối cảnh: ${truncateCompact(outline.worldSetting, 400)}`);
-    }
-    if (outline.writingStyle.trim()) {
-      compactMasterLines.push(`- Giọng văn & POV: ${truncateCompact(outline.writingStyle, 300)}`);
-    }
-    if (outline.storyLogic.trim()) {
-      compactMasterLines.push(`- Luật lệ thế giới: ${truncateCompact(outline.storyLogic, 500)}`);
-    }
-    if (draftNodes.length > 0) {
-      const compactDrafts = draftNodes
-        .filter((n) => n.name.trim())
-        .slice(0, 12)
-        .map((n) => {
-          const brief = [n.role, n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '']
-            .filter(Boolean)
-            .join(' | ');
-          return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
-        })
-        .join('\n');
-      if (compactDrafts) compactMasterLines.push(`- Thực thể trọng tâm (nháp):\n${compactDrafts}`);
-    }
-    const masterText = compactMasterLines.join('\n');
+    // Layer 1 (Cached System Prompt): Section 1 Story Core is sent via projectContext.storyCore
+    // Only lightweight staged draft nodes stay in user prompt if not yet committed to DB
+    const storyCorePayload = buildStoryCorePayload(outline);
+    const compactDrafts =
+      draftNodes.length > 0
+        ? draftNodes
+            .filter((n) => n.name.trim())
+            .slice(0, 12)
+            .map((n) => {
+              const brief = [n.role, n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '']
+                .filter(Boolean)
+                .join(' | ');
+              return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
+            })
+            .join('\n')
+        : '';
+    const hasStoryFoundation = Boolean(storyCorePayload || compactDrafts);
 
     // Gather any content the author has already written in this chapter so AI builds upon it
     const currentChOutline: ChapterOutline = {
@@ -1525,7 +1514,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     // Block gibberish or completely empty spam -> fill system template instead of calling AI
     if (
       noteQuality === 'gibberish' ||
-      (noteQuality === 'empty' && !existingChapterText && !masterText)
+      (noteQuality === 'empty' && !existingChapterText && !hasStoryFoundation)
     ) {
       if (!existingChapterText) {
         const tpl = buildFallbackChapterOutlineTemplate(
@@ -1554,14 +1543,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
 
-    const buildChapterPrompt = (summariesBlock: string) =>
+    const buildChapterPrompt = (historyBlock: string) =>
       `Dự án: "${project.title}"\n` +
       `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
-      `${masterText ? `\n[KHUNG CỐT LÕI RÚT GỌN]\n${masterText}\n` : ''}` +
-      `${summariesBlock ? `\n[TÓM TẮT ${MAX_RECENT_PREV_CHAPTERS} CHƯƠNG GẦN NHẤT]\n${summariesBlock}\n` : ''}` +
+      `${compactDrafts ? `\n[THỰC THỂ TRỌNG TÂM NHÁP]\n${compactDrafts}\n` : ''}` +
+      `${historyBlock ? `\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n${historyBlock}\n` : ''}` +
       `${existingChapterText ? `\n[NỘI DUNG HIỆN CÓ CỦA CHƯƠNG NÀY — hãy giữ lại ý tưởng tác giả đã ghi và phát triển tiếp nối]\n${existingChapterText}\n` : ''}` +
       `${userNote ? `\nYêu cầu / ý tưởng bổ sung của tác giả cho chương này: ${userNote}\n` : ''}` +
-      `\nHãy kết hợp các nội dung tác giả đã ghi sẵn (nếu có) cùng yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+      `\nHãy dựa vào Khung cốt lõi trong System Prompt kết hợp nội dung tác giả đã ghi sẵn (nếu có) và yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
 
     const basePrompt = buildChapterPrompt('');
     if (basePrompt.length > MAX_CHAPTER_OUTLINE_PROMPT_CHARS) {
@@ -1573,49 +1562,26 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
     lastAiCallAtRef.current['chapter'] = nowMs;
 
-    // Sliding window: only include up to 3 most recent previous chapters, each capped at 320 chars
-    const summaryHeaderOverhead = `\n[TÓM TẮT ${MAX_RECENT_PREV_CHAPTERS} CHƯƠNG GẦN NHẤT]\n\n`.length;
-    let remainingSummaryBudget = Math.min(
+    // Layer 2 (Micro-Result + Transition of N-1) & Layer 3 (Character-Tag Filtered History)
+    const historyHeaderOverhead = '\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n\n'.length;
+    const historyBudget = Math.min(
       1400,
-      MAX_CHAPTER_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead
+      Math.max(0, MAX_CHAPTER_OUTLINE_PROMPT_CHARS - basePrompt.length - historyHeaderOverhead)
     );
-    const prevSummaryLines = chapters
-      .filter((c) => c.chapterNumber < ch.chapterNumber)
-      .sort((a, b) => a.chapterNumber - b.chapterNumber)
-      .slice(-MAX_RECENT_PREV_CHAPTERS)
-      .map((c) => {
-        const co = outline.chapters[c.id];
-        const sum = co?.chapterSummary?.trim() || c.desc?.trim();
-        return sum
-          ? `- Chương ${c.chapterNumber} (${c.title}): ${truncateCompact(sum, MAX_PREV_SUMMARY_CHARS_EACH)}`
-          : null;
-      })
-      .filter((line): line is string => Boolean(line));
-
-    const fittedSummaries: string[] = [];
-    for (let i = prevSummaryLines.length - 1; i >= 0; i -= 1) {
-      if (remainingSummaryBudget <= 0) break;
-      const line = prevSummaryLines[i];
-      const cost = line.length + (fittedSummaries.length > 0 ? 1 : 0);
-      if (cost <= remainingSummaryBudget) {
-        fittedSummaries.unshift(line);
-        remainingSummaryBudget -= cost;
-      } else if (remainingSummaryBudget > 40) {
-        const sep = fittedSummaries.length > 0 ? 1 : 0;
-        fittedSummaries.unshift(`${line.slice(0, remainingSummaryBudget - sep - 3).trimEnd()}...`);
-        remainingSummaryBudget = 0;
-      } else {
-        break;
-      }
-    }
-    const summariesText = fittedSummaries.join('\n');
-    const prompt = buildChapterPrompt(summariesText);
+    const compressedHistory = buildCompressedChapterHistory(
+      chapters,
+      outline,
+      ch.chapterNumber,
+      mentionedInChapter,
+      historyBudget
+    );
+    const prompt = buildChapterPrompt(compressedHistory);
 
     // Relevance filter: send at most 18 relevant nodes instead of dumping 60 nodes every call
     const relevantNodes = selectRelevantNodesForChapter(
       nodes,
       mentionedInChapter,
-      `${ch.title} ${userNote} ${existingChapterText} ${summariesText}`
+      `${ch.title} ${userNote} ${existingChapterText} ${compressedHistory}`
     );
 
     setGeneratingChapterId(ch.id);
@@ -1628,6 +1594,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           projectTitle: project.title,
           chapterNumber: ch.chapterNumber,
           chapterTitle: ch.title,
+          storyCore: storyCorePayload,
           nodes: relevantNodes,
         },
       });

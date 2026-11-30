@@ -1,5 +1,11 @@
+const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
 const { runQuery } = require('../config/neo4j');
+
+// In-memory registry of Gemini Explicit Context Caches (keyed by model + SHA-256 of static prefix)
+const GEMINI_EXPLICIT_CACHE_MIN_CHARS = 12000;
+const GEMINI_CACHE_TTL_MS = 25 * 60 * 1000;
+const geminiContextCacheStore = new Map();
 
 const AIMLAPI_URL = 'https://api.aimlapi.com/v1/chat/completions';
 const AI_PROVIDER_TIMEOUT_MS = 150000;
@@ -834,8 +840,22 @@ function normalizeEventCharacters(
 
 /**
  * Calls the selected AI provider and normalizes the response text.
+ * Supports Gemini Implicit Prefix Caching (stable staticSystemPrefix at start of systemInstruction)
+ * and optional Explicit Context Caching when staticSystemPrefix exceeds Gemini's minimum size.
  */
-async function generateAIResponse({ provider, apiKey, contextText, messages }) {
+async function generateAIResponse({
+  provider,
+  apiKey,
+  contextText,
+  staticSystemPrefix = '',
+  dynamicSystemSuffix = '',
+  messages,
+}) {
+  const fullSystemPrompt =
+    staticSystemPrefix && dynamicSystemSuffix
+      ? `${staticSystemPrefix}\n\n${dynamicSystemSuffix}`
+      : staticSystemPrefix || contextText;
+
   if (provider === 'aimlapi') {
     const model = process.env.AIMLAPI_MODEL || 'google/gemini-3-1-flash-lite';
     const response = await fetch(AIMLAPI_URL, {
@@ -847,7 +867,7 @@ async function generateAIResponse({ provider, apiKey, contextText, messages }) {
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: contextText },
+          { role: 'system', content: fullSystemPrompt },
           ...messages.map((message) => ({
             role: message.role,
             content: message.content,
@@ -890,15 +910,63 @@ async function generateAIResponse({ provider, apiKey, contextText, messages }) {
         parts: [{ text: message.content }],
       }));
 
+      // Attempt Explicit Context Caching only when static prefix is large enough & no dynamic suffix conflict
+      let cachedContentName = null;
+      if (
+        staticSystemPrefix &&
+        !dynamicSystemSuffix &&
+        staticSystemPrefix.length >= GEMINI_EXPLICIT_CACHE_MIN_CHARS &&
+        genAI.caches &&
+        typeof genAI.caches.create === 'function'
+      ) {
+        const cacheKey = `${modelName}::${crypto
+          .createHash('sha256')
+          .update(staticSystemPrefix)
+          .digest('hex')}`;
+        const existing = geminiContextCacheStore.get(cacheKey);
+        if (existing && existing.expiresAt > Date.now()) {
+          cachedContentName = existing.name;
+        } else {
+          try {
+            const createdCache = await genAI.caches.create({
+              model: modelName,
+              config: {
+                systemInstruction: staticSystemPrefix,
+                ttl: '1800s',
+              },
+            });
+            if (createdCache?.name) {
+              cachedContentName = createdCache.name;
+              geminiContextCacheStore.set(cacheKey, {
+                name: createdCache.name,
+                expiresAt: Date.now() + GEMINI_CACHE_TTL_MS,
+              });
+            }
+          } catch {
+            // Gracefully fall back to Implicit Prefix Caching via systemInstruction
+            cachedContentName = null;
+          }
+        }
+      }
+
+      const chatConfig = cachedContentName
+        ? {
+            cachedContent: cachedContentName,
+            temperature: 0.85,
+            maxOutputTokens: 8192,
+            httpOptions: { timeout: AI_PROVIDER_TIMEOUT_MS },
+          }
+        : {
+            systemInstruction: fullSystemPrompt,
+            temperature: 0.85,
+            maxOutputTokens: 8192,
+            httpOptions: { timeout: AI_PROVIDER_TIMEOUT_MS },
+          };
+
       const chat = genAI.chats.create({
         model: modelName,
         history,
-        config: {
-          systemInstruction: contextText,
-          temperature: 0.85,
-          maxOutputTokens: 8192,
-          httpOptions: { timeout: AI_PROVIDER_TIMEOUT_MS },
-        },
+        config: chatConfig,
       });
 
       const result = await chat.sendMessage({ message: messages[messages.length - 1].content });
@@ -968,19 +1036,50 @@ async function chatWithAI(req, res, next) {
       });
     }
 
-    let contextText = webModePrompt || SYSTEM_PROMPT;
+    // Layer 1 (Static / Cacheable System Prefix): Role prompt + Project title + Section 1 Story Core
+    // Keeping this prefix byte-identical across chapters maximizes Gemini Implicit & Explicit Context Caching
+    let staticSystemPrefix = webModePrompt || SYSTEM_PROMPT;
     if (projectContext.projectTitle) {
-      contextText += `\n\nDự án hiện tại: "${projectContext.projectTitle}"`;
+      staticSystemPrefix += `\n\nDự án hiện tại: "${projectContext.projectTitle}"`;
     }
+    if (
+      isWebWritingMode &&
+      projectContext.storyCore &&
+      typeof projectContext.storyCore === 'object' &&
+      !Array.isArray(projectContext.storyCore)
+    ) {
+      const sc = projectContext.storyCore;
+      const coreParts = [];
+      if (typeof sc.premise === 'string' && sc.premise.trim()) {
+        coreParts.push(`- Ý tưởng & Tiền đề (Premise): ${sc.premise.trim().slice(0, 2000)}`);
+      }
+      if (typeof sc.worldSetting === 'string' && sc.worldSetting.trim()) {
+        coreParts.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${sc.worldSetting.trim().slice(0, 2000)}`);
+      }
+      if (typeof sc.writingStyle === 'string' && sc.writingStyle.trim()) {
+        coreParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${sc.writingStyle.trim().slice(0, 1200)}`);
+      }
+      if (typeof sc.storyLogic === 'string' && sc.storyLogic.trim()) {
+        coreParts.push(`- Luật lệ thế giới & Thuật ngữ (Bất di bất dịch): ${sc.storyLogic.trim().slice(0, 2000)}`);
+      }
+      if (coreParts.length > 0) {
+        staticSystemPrefix += `\n\n[KHUNG CỐT LÕI & THIẾT LẬP THẾ GIỚI CỐ ĐỊNH — ÁP DỤNG XUYÊN SUỐT TRUYỆN]\n${coreParts.join('\n')}`;
+      }
+    }
+
+    let dynamicSystemSuffix = '';
     if (isWebWritingMode && (projectContext.chapterTitle || projectContext.chapterNumber)) {
       const chLabel = projectContext.chapterTitle
         ? `${projectContext.chapterTitle}${projectContext.chapterNumber ? ` (Chương ${projectContext.chapterNumber})` : ''}`
         : `Chương ${projectContext.chapterNumber}`;
-      contextText += `\nChương đang viết: ${chLabel}`;
+      dynamicSystemSuffix += `Chương đang viết: ${chLabel}`;
       if (typeof projectContext.chapterDesc === 'string' && projectContext.chapterDesc.trim()) {
-        contextText += `\nGhi chú / Tóm tắt chương: ${projectContext.chapterDesc.trim().slice(0, 800)}`;
+        dynamicSystemSuffix += `\nGhi chú / Tóm tắt chương: ${projectContext.chapterDesc.trim().slice(0, 800)}`;
       }
     }
+    let contextText = dynamicSystemSuffix
+      ? `${staticSystemPrefix}\n\n${dynamicSystemSuffix}`
+      : staticSystemPrefix;
 
     // Lấy danh sách thực thể THỰC TẾ của đúng projectId từ Neo4j (nếu dự án tồn tại trên DB)
     // kết hợp giữ lại các node pending của client chưa đồng bộ lên server theo ID
@@ -1057,6 +1156,24 @@ async function chatWithAI(req, res, next) {
         return t && !PLACEHOLDER_VALUE_PATTERN.test(t) ? t : '';
       };
       if (isWebWritingMode) {
+        const isScopedChapterTask =
+          mode === 'web_outline_chapter' ||
+          mode === 'web_draft_write' ||
+          mode === 'web_draft_rewrite';
+        // When client already relevance-filtered nodes for a chapter task, preserve that filter using authoritative DB data
+        let scopedNodes = effectiveNodes;
+        if (isScopedChapterTask && clientNodes.length > 0 && effectiveNodes.length > clientNodes.length) {
+          const clientIdSet = new Set(clientNodes.map((n) => String(n.id || '')).filter(Boolean));
+          const matched = effectiveNodes.filter((n) => clientIdSet.has(String(n.id || '')));
+          if (matched.length > 0) {
+            scopedNodes = matched;
+          }
+        }
+        const maxNodesForMode = isScopedChapterTask ? 24 : 80;
+        const maxLinksForMode = isScopedChapterTask ? 30 : 80;
+        const selectedNodes = scopedNodes.slice(0, maxNodesForMode);
+        const selectedNodeIdSet = new Set(selectedNodes.map((n) => String(n.id || '')).filter(Boolean));
+
         const typeLabelMap = {
           character: 'Nhân vật',
           faction: 'Tổ chức',
@@ -1064,8 +1181,7 @@ async function chatWithAI(req, res, next) {
           item: 'Vật phẩm',
           event: 'Sự kiện',
         };
-        const worldNotes = effectiveNodes
-          .slice(0, 80)
+        const worldNotes = selectedNodes
           .map((n) => {
             const parts = [];
             const role = cleanMetaVal(n.role);
@@ -1089,11 +1205,20 @@ async function chatWithAI(req, res, next) {
             return `- ${n.name} (${typeLabelMap[n.type] || n.type})${parts.length ? `: ${parts.join('; ')}` : ''}`;
           })
           .join('\n');
-        contextText += `\n\nHồ sơ thế giới truyện hiện có (tham chiếu để giữ đúng tính nhất quán khi viết):\n${worldNotes}`;
+        const worldBlock = `Hồ sơ thế giới truyện liên quan (tham chiếu để giữ đúng tính nhất quán):\n${worldNotes}`;
+        dynamicSystemSuffix = dynamicSystemSuffix ? `${dynamicSystemSuffix}\n\n${worldBlock}` : worldBlock;
+        contextText += `\n\n${worldBlock}`;
         if (effectiveLinks.length > 0) {
           const nodeNameById = new Map(effectiveNodes.map((n) => [String(n.id), n.name]));
-          const linkLines = effectiveLinks
-            .slice(0, 80)
+          const scopedLinks = isScopedChapterTask
+            ? effectiveLinks.filter(
+                (l) =>
+                  selectedNodeIdSet.has(String(l.source)) ||
+                  selectedNodeIdSet.has(String(l.target))
+              )
+            : effectiveLinks;
+          const linkLines = scopedLinks
+            .slice(0, maxLinksForMode)
             .map((l) => {
               const sName = l.sourceName || nodeNameById.get(String(l.source)) || String(l.source);
               const tName = l.targetName || nodeNameById.get(String(l.target)) || String(l.target);
@@ -1101,7 +1226,11 @@ async function chatWithAI(req, res, next) {
               return `- ${sName} —[${relLabel}]→ ${tName}`;
             })
             .join('\n');
-          contextText += `\n\nCác mối quan hệ hiện có trong đồ thị:\n${linkLines}`;
+          if (linkLines) {
+            const linkBlock = `Các mối quan hệ liên quan trong đồ thị:\n${linkLines}`;
+            dynamicSystemSuffix = dynamicSystemSuffix ? `${dynamicSystemSuffix}\n\n${linkBlock}` : linkBlock;
+            contextText += `\n\n${linkBlock}`;
+          }
         }
       } else {
         const nodesSummary = effectiveNodes
@@ -1166,6 +1295,8 @@ async function chatWithAI(req, res, next) {
         provider,
         apiKey,
         contextText,
+        staticSystemPrefix,
+        dynamicSystemSuffix,
         messages: normalizedMessages,
       });
       return res.status(200).json({
