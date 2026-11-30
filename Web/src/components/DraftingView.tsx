@@ -46,6 +46,9 @@ interface DraftingViewProps {
   outline: ProjectOutline;
   prefs: EditorPreferences;
   locked?: boolean;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
   onPublishToManuscript: (content: string, chapterId: string) => Promise<void>;
   onOpenOutline: () => void;
   onOpenAuth: () => void;
@@ -403,6 +406,9 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   outline,
   prefs,
   locked = false,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
   onPublishToManuscript,
   onOpenOutline,
   onOpenAuth,
@@ -855,6 +861,10 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
     if (!project || !chapter || generating || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const MAX_DRAFT_PROMPT_CHARS = 20000;
     const targetChapterId = chapter.id;
@@ -979,6 +989,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     const storyCorePayload = buildStoryCorePayload(outline);
 
     setGenerating(true);
+    onAiTaskChange?.(mode === 'generate_v1' ? 'Viết nháp v1' : 'AI viết lại nháp');
     try {
       const res = await webApi.chatWithAI({
         mode: mode === 'generate_v1' ? 'web_draft_write' : 'web_draft_rewrite',
@@ -1040,6 +1051,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI viết nháp lúc này.');
     } finally {
       setGenerating(false);
+      onAiTaskChange?.(null);
     }
   };
 

@@ -226,6 +226,9 @@ interface OutlineViewProps {
   outlineSaveError?: boolean;
   onRetrySaveOutline?: () => void;
   locked?: boolean;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
 }
 
 const MAX_OUTLINE_PROMPT_CHARS = 20000;
@@ -527,6 +530,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   outlineSaveError = false,
   onRetrySaveOutline,
   locked = false,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
 }) => {
   // Collapsible section toggles
   const [showSection1, setShowSection1] = useState(true);
@@ -934,6 +940,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingStoryOutline || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
     const originProjectId = project.id;
     const coreLines: string[] = [];
     if (outline.premise.trim()) coreLines.push(`- Ý tưởng & Tiền đề: ${outline.premise.trim()}`);
@@ -1001,6 +1011,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
     lastAiCallAtRef.current['story'] = nowMs;
     setGeneratingStoryOutline(true);
+    onAiTaskChange?.('Lập khung truyện');
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_story',
@@ -1054,6 +1065,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập khung truyện lúc này.');
     } finally {
       setGeneratingStoryOutline(false);
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1064,6 +1076,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingCast || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const originProjectId = project.id;
     const capturedClearGen = castClearGenRef.current;
@@ -1098,6 +1114,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
 
     setGeneratingCast(true);
+    onAiTaskChange?.('Tạo node trọng tâm');
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_cast',
@@ -1253,6 +1270,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo node trọng tâm.');
     } finally {
       setGeneratingCast(false);
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1430,6 +1448,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingChapterId || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const originProjectId = project.id;
     const capturedTitle = ch.title;
@@ -1585,6 +1607,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     );
 
     setGeneratingChapterId(ch.id);
+    onAiTaskChange?.(`Lập dàn ý Chương ${ch.chapterNumber}`);
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_chapter',
@@ -1730,6 +1753,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (isMountedRef.current) {
         setGeneratingChapterId(null);
       }
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1809,7 +1833,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 <button
                   type="button"
                   className="primary-btn"
-                  disabled={generatingStoryOutline || locked}
+                  disabled={generatingStoryOutline || aiBusy || locked}
                   onClick={() => void handleGenerateStoryOutline()}
                 >
                   {generatingStoryOutline ? (
@@ -2309,7 +2333,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         </div>
 
         <div className="outline-chapter-list">
-          {chapters.map((ch) => {
+          {chapters.map((ch, chIdx) => {
             const chOutline: ChapterOutline = {
               ...EMPTY_CHAPTER_OUTLINE,
               ...(outline.chapters[ch.id] || {}),
@@ -2318,6 +2342,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             const isCollapsed = Boolean(collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
+            const isLastChapter = chIdx === chapters.length - 1;
             const chapterLocked = locked || isGeneratingThis;
             const selectedAxisMeta = AXIS_OPTIONS.find((a) => a.value === chOutline.axisType);
 
@@ -2410,7 +2435,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         type="button"
                         className="icon-btn bordered"
                         style={{ height: 32, color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
-                        disabled={Boolean(generatingChapterId) || locked}
+                        disabled={Boolean(generatingChapterId) || aiBusy || locked}
                         onClick={() => void handleGenerateChapterOutline(ch)}
                       >
                         {isGeneratingThis ? (
@@ -2755,6 +2780,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </div>
                   </>
                 )}
+
+                {isLastChapter && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: '1px dashed var(--border-subtle)',
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      disabled={locked || Boolean(generatingChapterId)}
+                      onClick={() => void onCreateChapter()}
+                    >
+                      <Plus size={14} /> Thêm khung Chương {ch.chapterNumber + 1}
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -2762,7 +2808,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           {chapters.length === 0 && (
             <div className="card" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
               <FileEdit size={24} style={{ marginBottom: 8, opacity: 0.6 }} />
-              <div>Chưa có chương nào. Bấm “Thêm khung chương mới” để bắt đầu lập dàn ý.</div>
+              <div style={{ marginBottom: 12 }}>
+                Chưa có chương nào. Bấm nút bên dưới để tạo khung Chương 1.
+              </div>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={locked}
+                onClick={() => void onCreateChapter()}
+              >
+                <Plus size={14} /> Thêm khung Chương 1
+              </button>
             </div>
           )}
         </div>

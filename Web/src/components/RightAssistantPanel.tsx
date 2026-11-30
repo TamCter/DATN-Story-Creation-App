@@ -42,6 +42,9 @@ interface RightAssistantPanelProps {
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
   onAnalyzingChange?: (analyzing: boolean) => void;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
   onOpenAuth: () => void;
   onNotify: (msg: string) => void;
   onClose?: () => void;
@@ -76,6 +79,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   onReplaceQuote,
   onRefreshGraph,
   onAnalyzingChange,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
   onOpenAuth,
   onNotify,
   onClose,
@@ -166,9 +172,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       setAnalysisError('Hãy viết ít nhất vài câu trước khi kiểm tra chương.');
       return;
     }
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
     const targetChapterId = activeChapter.id;
     const reqId = ++analysisReqRef.current;
     setAnalyzingChapterId(targetChapterId);
+    onAiTaskChange?.('Phân tích chương');
     setAnalysisError('');
     try {
       const res = await webApi.analyzeChapterText({
@@ -204,6 +215,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     } finally {
       if (analysisReqRef.current === reqId) {
         setAnalyzingChapterId((curr) => (curr === targetChapterId ? null : curr));
+        onAiTaskChange?.(null);
       }
     }
   };
@@ -217,6 +229,10 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     const originChapterId = activeChapter?.id;
     const text = (customPrompt ?? chatInput).trim();
     if (!text || chatLoadingByProject[originProjectKey]) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const userMsg: AIChatMessage = {
       id: `u-${Date.now()}`,
@@ -232,6 +248,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     }));
     if (!customPrompt) setChatInput('');
     setChatLoadingByProject((prev) => ({ ...prev, [originProjectKey]: true }));
+    onAiTaskChange?.('Trợ lý AI');
 
     try {
       const chapterExcerpt = (activeChapter?.content || '').slice(-3500);
@@ -286,6 +303,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       }));
     } finally {
       setChatLoadingByProject((prev) => ({ ...prev, [originProjectKey]: false }));
+      onAiTaskChange?.(null);
     }
   };
 
