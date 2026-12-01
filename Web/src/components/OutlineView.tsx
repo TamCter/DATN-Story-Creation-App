@@ -1462,19 +1462,40 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     // Layer 1 (Cached System Prompt): Section 1 Story Core is sent via projectContext.storyCore
     // Only lightweight staged draft nodes stay in user prompt if not yet committed to DB
     const storyCorePayload = buildStoryCorePayload(outline);
-    const compactDrafts =
+    const stagedDraftNodesText =
       draftNodes.length > 0
         ? draftNodes
             .filter((n) => n.name.trim())
             .slice(0, 12)
             .map((n) => {
-              const brief = [n.role, n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '']
+              const brief = [
+                n.role,
+                n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '',
+                n.desc ? `Mô tả: ${truncateCompact(n.desc, 90)}` : '',
+                n.personality ? `Tính cách: ${truncateCompact(n.personality, 70)}` : '',
+                n.speechStyle ? `Cách nói: ${truncateCompact(n.speechStyle, 70)}` : '',
+              ]
                 .filter(Boolean)
                 .join(' | ');
               return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
             })
             .join('\n')
         : '';
+    const stagedDraftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+    const stagedDraftLinksText =
+      stagedDraftLinks.length > 0
+        ? stagedDraftLinks
+            .filter((l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim())
+            .slice(0, 12)
+            .map((l) => `  · ${l.sourceName.trim()} --[${l.label.trim()}]--> ${l.targetName.trim()}`)
+            .join('\n')
+        : '';
+    const compactDrafts = [
+      stagedDraftNodesText,
+      stagedDraftLinksText ? `  Quan hệ nháp:\n${stagedDraftLinksText}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
     const hasStoryFoundation = Boolean(storyCorePayload || compactDrafts);
 
     // Gather any content the author has already written in this chapter so AI builds upon it

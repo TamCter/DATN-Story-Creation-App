@@ -17,16 +17,17 @@ function getTodayDateKey() {
 }
 
 /**
- * Atomic per-user daily AI quota middleware backed by Neo4j (:DailyAIUsage).
- * Blocks requests with HTTP 429 once a user exhausts their daily allowance.
+ * Atomically reserves 1 daily AI quota unit in Neo4j (:DailyAIUsage).
+ * Sends 401/429/503 and returns { ok: false } when reservation cannot be granted.
  */
-async function enforceDailyAiQuota(req, res, next) {
+async function reserveDailyAiQuota(req, res) {
   const userId = req.user?.id;
   if (!userId) {
-    return res.status(401).json({
+    res.status(401).json({
       success: false,
       message: 'Yêu cầu đăng nhập để sử dụng tính năng AI.',
     });
+    return { ok: false };
   }
 
   const limit = getDailyAiLimit();
@@ -52,12 +53,13 @@ async function enforceDailyAiQuota(req, res, next) {
       res.setHeader('X-AI-Quota-Limit', String(limit));
       res.setHeader('X-AI-Quota-Used', String(limit));
       res.setHeader('X-AI-Quota-Remaining', '0');
-      return res.status(429).json({
+      res.status(429).json({
         success: false,
         code: 'DAILY_AI_QUOTA_EXCEEDED',
         message: `Bạn đã dùng hết hạn mức ${limit} lượt AI trong ngày hôm nay. Hạn mức sẽ tự động làm mới vào ngày mai.`,
         quota: { limit, used: limit, remaining: 0, date },
       });
+      return { ok: false };
     }
 
     const used = Number(records[0].used) || 1;
@@ -66,11 +68,28 @@ async function enforceDailyAiQuota(req, res, next) {
     res.setHeader('X-AI-Quota-Used', String(used));
     res.setHeader('X-AI-Quota-Remaining', String(remaining));
     req.aiQuota = { limit, used, remaining, date };
-    return next();
+    return { ok: true, quota: req.aiQuota };
   } catch (err) {
-    console.warn('[AI Quota] Không thể kiểm tra hạn mức ngày trên Neo4j, tạm cho phép:', err.message);
-    return next();
+    console.error('[AI Quota] Không thể kiểm tra hạn mức ngày trên Neo4j:', err.message);
+    res.setHeader('Retry-After', '10');
+    res.status(503).json({
+      success: false,
+      code: 'AI_QUOTA_UNAVAILABLE',
+      message: 'Hệ thống kiểm tra hạn mức AI đang tạm gián đoạn. Vui lòng thử lại sau ít giây.',
+    });
+    return { ok: false };
   }
+}
+
+/**
+ * Atomic per-user daily AI quota middleware backed by Neo4j (:DailyAIUsage).
+ * Blocks requests with HTTP 429 once a user exhausts their daily allowance,
+ * or 503 if the quota backend is unavailable.
+ */
+async function enforceDailyAiQuota(req, res, next) {
+  const result = await reserveDailyAiQuota(req, res);
+  if (!result.ok) return;
+  return next();
 }
 
 /**
@@ -132,4 +151,5 @@ module.exports = {
   enforceDailyAiQuota,
   getDailyAiQuotaStatus,
   refundDailyAiQuota,
+  reserveDailyAiQuota,
 };

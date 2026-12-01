@@ -18,7 +18,10 @@ const QUESTION_LEADING_RE =
   /^(?:tại sao|vì sao|làm sao|làm thế nào|như thế nào|cho (?:tôi |mình |em )?hỏi|hỏi chút|hỏi xíu|giải thích|ai là|cái gì|khi nào|ở đâu|bao nhiêu|có nên|có phải|liệu có|what\b|why\b|how\b|who\b|where\b|when\b|which\b|can you\b|could you\b|is it\b|are there\b)/i;
 
 const QUESTION_CONTAINS_RE =
-  /(?:\b(?:tại sao|vì sao|làm thế nào|như thế nào|là gì|là ai|ở đâu|khi nào|có nên|có phải không|được không|không nhỉ|nhỉ|sao vậy|thế nào)\b)/i;
+  /(?:cho (?:tôi |mình |em )?hỏi|hỏi chút|hỏi xíu|giải thích giúp|trả lời giúp|tư vấn giúp|có phải không|được không|không nhỉ|sao vậy)/i;
+
+const CREATIVE_OUTLINE_CUE_RE =
+  /^(?:cốt truyện|ý tưởng|bối cảnh|nhân vật|chương\s+\d|cảnh\s+\d|viết về|kể về|một câu chuyện|thế giới|tóm tắt|dàn ý)/i;
 
 /**
  * Local heuristic guard (zero AI tokens) to detect:
@@ -63,11 +66,14 @@ export function classifyUserPromptInput(raw: string): PromptQuality {
     return 'gibberish';
   }
 
-  // Detect conversational questions that belong in the AI Assistant panel, not Outline generators
+  // Detect unambiguous conversational questions that belong in the AI Assistant panel,
+  // while avoiding false positives on declarative creative premises (e.g. "nhân vật đi tìm vì sao gia tộc sụp đổ")
+  const isMultiLine = trimmed.includes('\n');
+  const hasCreativeCue = CREATIVE_OUTLINE_CUE_RE.test(trimmed);
   if (
     /[?？]\s*$/.test(trimmed) ||
-    QUESTION_LEADING_RE.test(trimmed) ||
-    (words.length <= 18 && QUESTION_CONTAINS_RE.test(trimmed))
+    (!hasCreativeCue && QUESTION_LEADING_RE.test(trimmed)) ||
+    (!isMultiLine && !hasCreativeCue && words.length <= 18 && QUESTION_CONTAINS_RE.test(trimmed))
   ) {
     return 'question';
   }
@@ -126,9 +132,17 @@ export interface StoryCorePayload {
   storyLogic?: string;
 }
 
+export const STORY_CORE_FIELD_LIMITS = {
+  premise: 4000,
+  worldSetting: 4000,
+  writingStyle: 2500,
+  storyLogic: 4000,
+} as const;
+
 /**
  * Layer 1 (Fixed / Cacheable): Extracts Section 1 Story Core to send in systemInstruction
  * so Gemini Implicit/Explicit Context Caching can reuse it across chapters.
+ * Preserves each full trimmed field (never silently truncates); backend enforces STORY_CORE_FIELD_LIMITS.
  */
 export function buildStoryCorePayload(outline: ProjectOutline): StoryCorePayload | undefined {
   const core: StoryCorePayload = {};

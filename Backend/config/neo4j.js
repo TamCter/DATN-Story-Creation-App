@@ -174,12 +174,30 @@ async function testConnection() {
 }
 
 async function initConstraints() {
+  // Consolidate any pre-existing duplicate DailyAIUsage(userId, date) nodes before applying uniqueness constraint
+  await runQuery(
+    `
+    MATCH (q:DailyAIUsage)
+    WHERE q.userId IS NOT NULL AND q.date IS NOT NULL
+    WITH q.userId AS userId, q.date AS date, collect(q) AS nodes
+    WHERE size(nodes) > 1
+    WITH nodes[0] AS keeper, nodes[1..] AS dups,
+         reduce(total = 0, n IN nodes | total + coalesce(n.count, 0)) AS totalCount,
+         reduce(latest = 0, n IN nodes | CASE WHEN coalesce(n.updatedAt, 0) > latest THEN coalesce(n.updatedAt, 0) ELSE latest END) AS maxUpdatedAt
+    SET keeper.count = totalCount, keeper.updatedAt = maxUpdatedAt
+    WITH dups
+    UNWIND dups AS d
+    DETACH DELETE d
+    `
+  );
+
   const constraints = [
     'CREATE CONSTRAINT project_id_unique IF NOT EXISTS FOR (p:Project) REQUIRE p.id IS UNIQUE',
     'CREATE CONSTRAINT storynode_id_unique IF NOT EXISTS FOR (n:StoryNode) REQUIRE n.id IS UNIQUE',
     'CREATE CONSTRAINT chapter_id_unique IF NOT EXISTS FOR (c:Chapter) REQUIRE c.id IS UNIQUE',
     'CREATE CONSTRAINT user_id_unique IF NOT EXISTS FOR (u:User) REQUIRE u.id IS UNIQUE',
     'CREATE CONSTRAINT user_email_unique IF NOT EXISTS FOR (u:User) REQUIRE u.email IS UNIQUE',
+    'CREATE CONSTRAINT daily_ai_usage_user_date_unique IF NOT EXISTS FOR (q:DailyAIUsage) REQUIRE (q.userId, q.date) IS UNIQUE',
   ];
 
   for (const q of constraints) {

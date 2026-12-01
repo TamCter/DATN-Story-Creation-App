@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
 const { runQuery } = require('../config/neo4j');
-const { refundDailyAiQuota } = require('../middlewares/aiQuotaMiddleware');
+const { reserveDailyAiQuota } = require('../middlewares/aiQuotaMiddleware');
 
 // In-memory registry of Gemini Explicit Context Caches (keyed by model + SHA-256 of static prefix)
 const GEMINI_EXPLICIT_CACHE_MIN_CHARS = 12000;
@@ -44,6 +44,27 @@ function isMinorTextDelta(prevNorm, nextNorm) {
   );
 }
 
+function canReuseCachedAnalysis(cached, rawText, normalizedText) {
+  if (!cached || !cached.data) return false;
+  if (!isMinorTextDelta(cached.normalizedText, normalizedText)) return false;
+
+  const issues = Array.isArray(cached.data.issues) ? cached.data.issues : [];
+  const quotes = issues
+    .map((item) => (typeof item?.quote === 'string' ? item.quote.trim() : ''))
+    .filter(Boolean);
+
+  if (quotes.length === 0) {
+    return true;
+  }
+
+  if (cached.rawText === rawText) {
+    return true;
+  }
+
+  // Revalidate every quote verbatim against the current manuscript so stale quotes are never returned
+  return quotes.every((quote) => rawText.includes(quote));
+}
+
 function buildRelevantGraphFingerprint(cleanText, safeNodes, safeLinks) {
   const lowerText = cleanText.toLocaleLowerCase('vi');
   const directIds = new Set();
@@ -75,9 +96,51 @@ function buildRelevantGraphFingerprint(cleanText, safeNodes, safeLinks) {
         String(n.role || ''),
         String(n.status || ''),
         String(n.statusEvent || ''),
+        String(n.gender || ''),
+        String(n.dob || ''),
+        String(n.age || ''),
+        String(n.birthplace || ''),
+        String(n.weapon || ''),
+        String(n.sect || ''),
+        String(n.personality || ''),
         String(n.speechStyle || ''),
         String(n.goals || ''),
-        String(n.desc || '').slice(0, 140),
+        String(n.region || ''),
+        String(n.climate || ''),
+        String(n.terrain || ''),
+        String(n.dangerLevel || ''),
+        String(n.ruler || ''),
+        String(n.rarity || ''),
+        String(n.holderOrLocation || ''),
+        String(n.origin || ''),
+        String(n.element || ''),
+        String(n.power || ''),
+        String(n.subType || ''),
+        String(n.alignment || ''),
+        String(n.leader || ''),
+        String(n.seniorMembers || ''),
+        String(n.members || ''),
+        String(n.subFactions || ''),
+        String(n.headquarters || ''),
+        String(n.motto || ''),
+        String(n.chapter || ''),
+        String(n.sequenceOrder || ''),
+        String(n.eventType || ''),
+        String(n.importance || ''),
+        String(n.arcName || ''),
+        String(n.time || ''),
+        String(n.location || ''),
+        String(n.cause || ''),
+        String(n.conflict || ''),
+        String(n.charactersInvolved || ''),
+        String(n.characters || ''),
+        String(n.characterRoles || ''),
+        String(n.itemsInvolved || ''),
+        String(n.factionsInvolved || ''),
+        String(n.outcome || ''),
+        String(n.consequences || ''),
+        String(n.impact || ''),
+        String(n.desc || ''),
       ].join('|')
     )
     .sort();
@@ -1135,18 +1198,25 @@ async function chatWithAI(req, res, next) {
       !Array.isArray(projectContext.storyCore)
     ) {
       const sc = projectContext.storyCore;
+      const storyCoreSpecs = [
+        { key: 'premise', label: 'Ý tưởng & Tiền đề (Premise)', maxLen: 4000 },
+        { key: 'worldSetting', label: 'Bối cảnh & Phương hướng (Setting & Tone)', maxLen: 4000 },
+        { key: 'writingStyle', label: 'Giọng văn & Ngôi kể (Voice & POV)', maxLen: 2500 },
+        { key: 'storyLogic', label: 'Luật lệ thế giới & Thuật ngữ (Bất di bất dịch)', maxLen: 4000 },
+      ];
       const coreParts = [];
-      if (typeof sc.premise === 'string' && sc.premise.trim()) {
-        coreParts.push(`- Ý tưởng & Tiền đề (Premise): ${sc.premise.trim().slice(0, 2000)}`);
-      }
-      if (typeof sc.worldSetting === 'string' && sc.worldSetting.trim()) {
-        coreParts.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${sc.worldSetting.trim().slice(0, 2000)}`);
-      }
-      if (typeof sc.writingStyle === 'string' && sc.writingStyle.trim()) {
-        coreParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${sc.writingStyle.trim().slice(0, 1200)}`);
-      }
-      if (typeof sc.storyLogic === 'string' && sc.storyLogic.trim()) {
-        coreParts.push(`- Luật lệ thế giới & Thuật ngữ (Bất di bất dịch): ${sc.storyLogic.trim().slice(0, 2000)}`);
+      for (const spec of storyCoreSpecs) {
+        if (typeof sc[spec.key] === 'string' && sc[spec.key].trim()) {
+          const val = sc[spec.key].trim();
+          if (val.length > spec.maxLen) {
+            return res.status(400).json({
+              success: false,
+              code: 'STORY_CORE_FIELD_TOO_LONG',
+              message: `Trường "${spec.label}" dài ${val.length} ký tự, vượt giới hạn tối đa ${spec.maxLen} ký tự. Vui lòng rút gọn trước khi gọi AI.`,
+            });
+          }
+          coreParts.push(`- ${spec.label}: ${val}`);
+        }
       }
       if (coreParts.length > 0) {
         staticSystemPrefix += `\n\n[KHUNG CỐT LÕI & THIẾT LẬP THẾ GIỚI CỐ ĐỊNH — ÁP DỤNG XUYÊN SUỐT TRUYỆN]\n${coreParts.join('\n')}`;
@@ -2942,13 +3012,17 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
 
     const userPrompt = `Hãy kiểm tra tính nhất quán và trích xuất node/sự kiện cho Chương ${resolvedChapterNumber}${chapterTitle ? `: "${chapterTitle}"` : ''} dưới đây:\n\n${boundedChapterText}`;
 
-    // Skip wasteful AI re-runs when relevant graph entities are unchanged AND text delta is trivial
+    // Skip wasteful AI re-runs when relevant graph entities + preceding chapters are unchanged AND text delta is trivial
     const normalizedChapterText = normalizeAnalysisText(boundedChapterText);
     const relevantGraphHash = buildRelevantGraphFingerprint(
       boundedChapterText,
       safeNodes,
       safeLinks
     );
+    const chapterContextHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify({ chapterLines, chronologicalTimelineLines }))
+      .digest('hex');
     const analysisCacheKey = crypto
       .createHash('sha256')
       .update(`${req.user?.id || 'anon'}::${String(projectTitle).trim()}::${resolvedChapterNumber}`)
@@ -2959,17 +3033,19 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       cachedAnalysis &&
       cachedAnalysis.expiresAt > Date.now() &&
       cachedAnalysis.relevantGraphHash === relevantGraphHash &&
-      isMinorTextDelta(cachedAnalysis.normalizedText, normalizedChapterText)
+      cachedAnalysis.chapterContextHash === chapterContextHash &&
+      canReuseCachedAnalysis(cachedAnalysis, boundedChapterText, normalizedChapterText)
     ) {
-      if (req.aiQuota && req.user?.id) {
-        void refundDailyAiQuota(req.user.id, req.aiQuota.date);
-      }
       return res.status(200).json({
         success: true,
         cached: true,
         data: cachedAnalysis.data,
       });
     }
+
+    // Reserve daily AI quota only when an actual AI provider call is needed (cache miss or forced refresh)
+    const quotaResult = await reserveDailyAiQuota(req, res);
+    if (!quotaResult.ok) return;
 
     const aiRes = await generateAIResponse({
       provider,
@@ -3197,6 +3273,8 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
     }
     chapterAnalysisCache.set(analysisCacheKey, {
       relevantGraphHash,
+      chapterContextHash,
+      rawText: boundedChapterText,
       normalizedText: normalizedChapterText,
       data: responseData,
       expiresAt: Date.now() + CHAPTER_ANALYSIS_CACHE_TTL_MS,

@@ -47,7 +47,7 @@ router.delete('/chat-history/:projectId', clearChatHistory);
 router.post('/chat', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, chatWithAI);
 router.post('/generate-chapter-events', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterAndEvents);
 router.post('/generate-chapter-story', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterStory);
-router.post('/analyze-chapter', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, analyzeChapterText);
+router.post('/analyze-chapter', aiChatLimiter, aiChatAggregateLimiter, analyzeChapterText);
 
 module.exports = router;
 
