@@ -66,9 +66,19 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
   const derived = useMemo(() => {
     if (!node) return null;
     const nameLower = node.name.trim().toLowerCase();
+    const sameTypeSameNameCount = nameLower
+      ? nodes.filter(
+          (n) => n.type === node.type && n.name.trim().toLowerCase() === nameLower
+        ).length
+      : 0;
     const matchesSelf = (val?: string) => {
       const s = String(val || '').trim();
-      return Boolean(s && (s === node.id || s.toLowerCase() === nameLower));
+      if (!s) return false;
+      if (nodeById.has(s)) {
+        return s === node.id;
+      }
+      if (!nameLower || s.toLowerCase() !== nameLower) return false;
+      return sameTypeSameNameCount === 1;
     };
 
     // Connected links
@@ -108,7 +118,40 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
         }
       });
 
-      if (node.sect?.trim()) factions.push(...parseStringList(node.sect));
+      type FactionRole = 'Thủ lĩnh' | 'Thành viên cấp cao' | 'Thành viên';
+      const rolePriority: Record<FactionRole, number> = {
+        'Thủ lĩnh': 3,
+        'Thành viên cấp cao': 2,
+        'Thành viên': 1,
+      };
+      const factionNodes = nodes.filter((n) => n.type === 'faction');
+      const factionById = new Map<string, StoryNode>();
+      const factionByNameLower = new Map<string, StoryNode>();
+      factionNodes.forEach((f) => {
+        factionById.set(f.id, f);
+        const fName = f.name.trim().toLowerCase();
+        if (fName && !factionByNameLower.has(fName)) {
+          factionByNameLower.set(fName, f);
+        }
+      });
+      const factionMap = new Map<string, { displayName: string; role?: FactionRole }>();
+      const upsertFaction = (raw?: string, role?: FactionRole) => {
+        const trimmed = String(raw || '').trim();
+        if (!trimmed) return;
+        const matched = factionById.get(trimmed) || factionByNameLower.get(trimmed.toLowerCase());
+        const displayName = matched ? matched.name.trim() : trimmed;
+        const key = matched ? `id:${matched.id}` : `name:${displayName.toLowerCase()}`;
+        const existing = factionMap.get(key);
+        if (!existing) {
+          factionMap.set(key, { displayName, role });
+        } else if (role && (!existing.role || rolePriority[role] > rolePriority[existing.role])) {
+          factionMap.set(key, { displayName: existing.displayName, role });
+        }
+      };
+
+      if (node.sect?.trim()) {
+        parseStringList(node.sect).forEach((s) => upsertFaction(s));
+      }
       links.forEach((l) => {
         if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
@@ -117,21 +160,25 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
         if (!otherId) return;
         const other = nodeById.get(otherId);
         if (other && other.type === 'faction') {
-          const roleTag =
+          const roleTag: FactionRole =
             cat === 'LEADER_OF'
               ? 'Thủ lĩnh'
               : cat === 'SENIOR_MEMBER_OF'
-                ? 'Cấp cao'
+                ? 'Thành viên cấp cao'
                 : 'Thành viên';
-          factions.push(`${other.name} (${roleTag})`);
+          upsertFaction(other.id, roleTag);
         }
       });
-      nodes.forEach((n) => {
-        if (n.type !== 'faction') return;
-        if (matchesSelf(n.leader)) factions.push(`${n.name} (Thủ lĩnh)`);
-        else if (parseStringList(n.seniorMembers).some(matchesSelf)) factions.push(`${n.name} (Cấp cao)`);
-        else if (parseStringList(n.members).some(matchesSelf)) factions.push(`${n.name} (Thành viên)`);
+      factionNodes.forEach((n) => {
+        if (matchesSelf(n.leader)) upsertFaction(n.id, 'Thủ lĩnh');
+        if (parseStringList(n.seniorMembers).some(matchesSelf)) upsertFaction(n.id, 'Thành viên cấp cao');
+        if (parseStringList(n.members).some(matchesSelf)) upsertFaction(n.id, 'Thành viên');
       });
+      Array.from(factionMap.values())
+        .sort((a, b) => (b.role ? rolePriority[b.role] : 0) - (a.role ? rolePriority[a.role] : 0))
+        .forEach((entry) => {
+          factions.push(entry.role ? `${entry.displayName} (${entry.role})` : entry.displayName);
+        });
 
       const eventMap = new Map<string, StoryNode>();
       nodes.forEach((n) => {
