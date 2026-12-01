@@ -286,6 +286,13 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
         if (n.type === 'location' && matchesSelf(n.ruler)) {
           factionRuledLocs.push(n.name);
         }
+        if (
+          n.type === 'faction' &&
+          n.id !== node.id &&
+          parseStringList(n.subFactions).some(matchesSelf)
+        ) {
+          factionParents.push(n.name);
+        }
       });
     }
 
