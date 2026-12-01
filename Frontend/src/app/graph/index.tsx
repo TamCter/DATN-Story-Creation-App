@@ -3363,8 +3363,15 @@ export default function GraphScreen() {
                         if (timeA && timeB && timeA !== timeB) {
                           return timeA.localeCompare(timeB);
                         }
-                        const seqA = Number(a.sequenceOrder) || Number.MAX_SAFE_INTEGER;
-                        const seqB = Number(b.sequenceOrder) || Number.MAX_SAFE_INTEGER;
+                        const parseSeq = (val?: string | number) => {
+                          if (val === undefined || val === null) return Number.MAX_SAFE_INTEGER;
+                          const trimmed = String(val).trim();
+                          if (!trimmed) return Number.MAX_SAFE_INTEGER;
+                          const num = Number(trimmed);
+                          return Number.isFinite(num) ? num : Number.MAX_SAFE_INTEGER;
+                        };
+                        const seqA = parseSeq(a.sequenceOrder);
+                        const seqB = parseSeq(b.sequenceOrder);
                         if (seqA !== seqB) return seqA - seqB;
                         return (a.name || '').localeCompare(b.name || '', 'vi');
                       }

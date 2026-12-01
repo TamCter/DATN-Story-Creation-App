@@ -17,6 +17,14 @@ interface NodeDetailModalProps {
   onSelectNode: (nodeId: string) => void;
 }
 
+function parseSequenceOrder(raw?: string | number): number {
+  if (raw === undefined || raw === null) return Number.MAX_SAFE_INTEGER;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return Number.MAX_SAFE_INTEGER;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : Number.MAX_SAFE_INTEGER;
+}
+
 function getDateSortKey(raw?: string): string {
   const s = String(raw || '').trim();
   if (!s) return '';
@@ -86,6 +94,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
     if (node.type === 'character') {
       ownedItems.push(...parseStringList(node.weapon));
       links.forEach((l) => {
+        if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
         if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
         const otherId = l.source === node.id ? l.target : l.target === node.id ? l.source : null;
@@ -101,6 +110,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
 
       if (node.sect?.trim()) factions.push(...parseStringList(node.sect));
       links.forEach((l) => {
+        if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
         if (cat !== 'LEADER_OF' && cat !== 'SENIOR_MEMBER_OF' && cat !== 'MEMBER_OF') return;
         const otherId = l.source === node.id ? l.target : l.target === node.id ? l.source : null;
@@ -143,8 +153,8 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
           if (timeA && !timeB) return -1;
           if (!timeA && timeB) return 1;
           if (timeA && timeB && timeA !== timeB) return timeA.localeCompare(timeB);
-          const seqA = Number(a.sequenceOrder) || Number.MAX_SAFE_INTEGER;
-          const seqB = Number(b.sequenceOrder) || Number.MAX_SAFE_INTEGER;
+          const seqA = parseSequenceOrder(a.sequenceOrder);
+          const seqB = parseSequenceOrder(b.sequenceOrder);
           if (seqA !== seqB) return seqA - seqB;
           return (a.name || '').localeCompare(b.name || '', 'vi');
         })
@@ -156,6 +166,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
     if (node.type === 'item') {
       itemHolders.push(...parseStringList(node.holderOrLocation));
       links.forEach((l) => {
+        if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
         if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
         const otherId = l.source === node.id ? l.target : l.target === node.id ? l.source : null;
@@ -176,6 +187,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
     if (node.type === 'location') {
       if (node.ruler?.trim()) locRulers.push(...parseStringList(node.ruler));
       links.forEach((l) => {
+        if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
         const otherId = l.source === node.id ? l.target : l.target === node.id ? l.source : null;
         if (!otherId) return;
@@ -202,6 +214,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
       factionSeniors.push(...parseStringList(node.seniorMembers));
       factionMembers.push(...parseStringList(node.members));
       links.forEach((l) => {
+        if (l.source !== node.id && l.target !== node.id) return;
         const cat = (l.category || '').toUpperCase();
         if (cat === 'SUB_FACTION_OF') {
           if (l.source === node.id) {

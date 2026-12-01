@@ -243,10 +243,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
         if (data.type === 'READY') {
           iframeReadyRef.current = true;
-          syncGraphToIframe();
           if (pendingFocusRef.current) {
             const pending = pendingFocusRef.current;
             pendingFocusRef.current = null;
+            postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
             if (pending.kind === 'node') {
               postToGraph({ type: 'FOCUS_NODE', nodeId: pending.nodeId });
               setSelectedNodeId(pending.nodeId);
@@ -258,8 +258,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               });
               setSelectedNodeId(pending.sourceId);
             }
-          } else if (selectedNodeId) {
-            postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+          } else {
+            syncGraphToIframe();
+            if (selectedNodeId) {
+              postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+            }
           }
         } else if (data.type === 'NODE_CLICK') {
           setSelectedNodeId(data.nodeId || null);
@@ -282,12 +285,16 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
+  }, [links, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
 
   const handleFocusNodeOnGraph = (nodeId: string) => {
+    const wasFiltered = chapterFilter !== 'all';
     setChapterFilter('all');
     setSelectedNodeId(nodeId);
     if (subTab === 'graph' && iframeReadyRef.current) {
+      if (wasFiltered) {
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+      }
       postToGraph({ type: 'FOCUS_NODE', nodeId });
     } else {
       pendingFocusRef.current = { kind: 'node', nodeId };
@@ -296,9 +303,13 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   };
 
   const handleFocusRelationOnGraph = (sourceId: string, targetId: string) => {
+    const wasFiltered = chapterFilter !== 'all';
     setChapterFilter('all');
     setSelectedNodeId(sourceId);
     if (subTab === 'graph' && iframeReadyRef.current) {
+      if (wasFiltered) {
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+      }
       postToGraph({ type: 'FOCUS_RELATION', sourceId, targetId });
     } else {
       pendingFocusRef.current = { kind: 'relation', sourceId, targetId };
