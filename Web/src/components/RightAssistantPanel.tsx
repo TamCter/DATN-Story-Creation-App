@@ -42,6 +42,9 @@ interface RightAssistantPanelProps {
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
   onAnalyzingChange?: (analyzing: boolean) => void;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
   onOpenAuth: () => void;
   onNotify: (msg: string) => void;
   onClose?: () => void;
@@ -76,6 +79,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   onReplaceQuote,
   onRefreshGraph,
   onAnalyzingChange,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
   onOpenAuth,
   onNotify,
   onClose,
@@ -157,7 +163,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     });
   }, [nodes, worldQuery, worldType]);
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (forceRefresh = false) => {
     if (!user) {
       onOpenAuth();
       return;
@@ -166,9 +172,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       setAnalysisError('Hãy viết ít nhất vài câu trước khi kiểm tra chương.');
       return;
     }
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
     const targetChapterId = activeChapter.id;
     const reqId = ++analysisReqRef.current;
     setAnalyzingChapterId(targetChapterId);
+    onAiTaskChange?.('Phân tích chương');
     setAnalysisError('');
     try {
       const res = await webApi.analyzeChapterText({
@@ -182,6 +193,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           ...c,
           content: c.id === activeChapter.id ? activeChapter.content : (c.content || '').slice(0, 1200),
         })),
+        forceRefresh,
       });
       if (analysisReqRef.current !== reqId || activeChapterIdRef.current !== targetChapterId) {
         return;
@@ -195,6 +207,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         setSelectedEventIdxs(new Set((res.data.suggestedEvents || []).map((_, i) => i)));
         setSelectedStatusIdxs(new Set((res.data.characterStatusChanges || []).map((_, i) => i)));
         setSavedExtractedDone(false);
+        if (res.cached) {
+          onNotify('Nội dung & thực thể liên quan gần như không đổi — giữ nguyên kết quả cũ (0 lượt AI).');
+        }
       }
     } catch (err: unknown) {
       if (analysisReqRef.current !== reqId || activeChapterIdRef.current !== targetChapterId) {
@@ -204,6 +219,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     } finally {
       if (analysisReqRef.current === reqId) {
         setAnalyzingChapterId((curr) => (curr === targetChapterId ? null : curr));
+        onAiTaskChange?.(null);
       }
     }
   };
@@ -217,6 +233,10 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     const originChapterId = activeChapter?.id;
     const text = (customPrompt ?? chatInput).trim();
     if (!text || chatLoadingByProject[originProjectKey]) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const userMsg: AIChatMessage = {
       id: `u-${Date.now()}`,
@@ -232,6 +252,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     }));
     if (!customPrompt) setChatInput('');
     setChatLoadingByProject((prev) => ({ ...prev, [originProjectKey]: true }));
+    onAiTaskChange?.('Trợ lý AI');
 
     try {
       const chapterExcerpt = (activeChapter?.content || '').slice(-3500);
@@ -286,6 +307,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       }));
     } finally {
       setChatLoadingByProject((prev) => ({ ...prev, [originProjectKey]: false }));
+      onAiTaskChange?.(null);
     }
   };
 
@@ -570,8 +592,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               type="button"
               className="primary-btn"
               style={{ width: '100%' }}
-              disabled={analyzing}
-              onClick={handleAnalyze}
+              disabled={analyzing || aiBusy}
+              onClick={() => void handleAnalyze(false)}
             >
               {analyzing ? (
                 <>
@@ -583,6 +605,18 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                 </>
               )}
             </button>
+            {analysis && !analyzing && (
+              <button
+                type="button"
+                className="icon-btn bordered"
+                style={{ width: '100%', marginTop: 6, justifyContent: 'center', fontSize: 12 }}
+                disabled={analyzing || aiBusy}
+                onClick={() => void handleAnalyze(true)}
+                title="Bỏ qua bộ nhớ đệm và yêu cầu AI quét lại toàn bộ chương"
+              >
+                Phân tích lại từ đầu (bỏ qua cache)
+              </button>
+            )}
             {analysisError && (
               <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 8 }}>{analysisError}</div>
             )}

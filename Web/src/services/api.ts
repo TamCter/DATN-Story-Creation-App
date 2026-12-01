@@ -352,8 +352,14 @@ class WebApiClient {
     nodes?: StoryNode[];
     links?: StoryLink[];
     chapters?: StoryChapter[];
+    forceRefresh?: boolean;
   }) {
-    return this.request<{ success: boolean; data: ChapterAnalysisResult; message?: string }>(
+    return this.request<{
+      success: boolean;
+      cached?: boolean;
+      data: ChapterAnalysisResult;
+      message?: string;
+    }>(
       '/ai/analyze-chapter',
       {
         method: 'POST',
@@ -378,9 +384,21 @@ class WebApiClient {
       chapterNumber?: number;
       chapterTitle?: string;
       chapterDesc?: string;
+      storyCore?: {
+        premise?: string;
+        worldSetting?: string;
+        writingStyle?: string;
+        storyLogic?: string;
+      };
       nodes?: StoryNode[];
     };
   }) {
+    const isLongOutlineOrDraft =
+      payload.mode === 'web_outline_story' ||
+      payload.mode === 'web_outline_cast' ||
+      payload.mode === 'web_outline_chapter' ||
+      payload.mode === 'web_draft_write' ||
+      payload.mode === 'web_draft_rewrite';
     return this.request<{
       success: boolean;
       data: {
@@ -394,7 +412,7 @@ class WebApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      payload.mode === 'web_outline_cast' ? 180000 : 120000
+      isLongOutlineOrDraft ? 180000 : 120000
     );
   }
 }

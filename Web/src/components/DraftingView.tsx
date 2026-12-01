@@ -29,16 +29,26 @@ import type {
   StoryNode,
   StoryProject,
 } from '../types/story';
+import {
+  buildCompressedChapterHistory,
+  buildStoryCorePayload,
+  extractTrailingWords,
+  selectRelevantNodesForChapter,
+} from '../utils/outlineAiGuard';
 import { countWords } from '../utils/text';
 
 interface DraftingViewProps {
   user: AuthUser | null;
   project: StoryProject | null;
   chapter: StoryChapter | null;
+  chapters?: StoryChapter[];
   nodes: StoryNode[];
   outline: ProjectOutline;
   prefs: EditorPreferences;
   locked?: boolean;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
   onPublishToManuscript: (content: string, chapterId: string) => Promise<void>;
   onOpenOutline: () => void;
   onOpenAuth: () => void;
@@ -278,15 +288,9 @@ function buildOutlineContextBlock(
   parts.push(`Chương: ${chapter.title || `Chương ${chapter.chapterNumber}`}`);
   if (chapter.desc?.trim()) parts.push(`Tóm tắt chương: ${chapter.desc.trim()}`);
 
+  // Layer 1 (Section 1 Story Core: premise, worldSetting, writingStyle, storyLogic) is sent in
+  // projectContext.storyCore (cached System Prompt) to avoid repeating it on every chapter draft!
   const globalParts: string[] = [];
-  if (projectOutline.premise.trim())
-    globalParts.push(`- Ý tưởng & Tiền đề (Premise): ${projectOutline.premise.trim()}`);
-  if (projectOutline.worldSetting.trim())
-    globalParts.push(`- Bối cảnh & Phương hướng (Setting & Tone): ${projectOutline.worldSetting.trim()}`);
-  if (projectOutline.writingStyle.trim())
-    globalParts.push(`- Giọng văn & Ngôi kể (Voice & POV): ${projectOutline.writingStyle.trim()}`);
-  if (projectOutline.storyLogic.trim())
-    globalParts.push(`- Luật lệ thế giới & Thuật ngữ: ${projectOutline.storyLogic.trim()}`);
   if (Array.isArray(projectOutline.draftNodes) && projectOutline.draftNodes.length > 0) {
     const dnLines = projectOutline.draftNodes
       .filter((n) => n.name.trim())
@@ -397,10 +401,14 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
   user,
   project,
   chapter,
+  chapters = [],
   nodes,
   outline,
   prefs,
   locked = false,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
   onPublishToManuscript,
   onOpenOutline,
   onOpenAuth,
@@ -853,6 +861,10 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
     if (!project || !chapter || generating || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const MAX_DRAFT_PROMPT_CHARS = 20000;
     const targetChapterId = chapter.id;
@@ -865,11 +877,55 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
 
+    // Extract characters participating in Chapter N scenes for Layer 3 character-tag filtering
+    const chapterCastNames: string[] = [];
+    if (Array.isArray(chapterOutline.scenes)) {
+      chapterOutline.scenes.forEach((sc) => {
+        if (Array.isArray(sc.characters)) chapterCastNames.push(...sc.characters);
+        if (sc.povCharacter?.trim()) chapterCastNames.push(sc.povCharacter.trim());
+      });
+    }
+
+    // Layer 2 (Micro-Results + Transition of N-1) & Layer 3 (Character-tag filtered history)
+    const compressedHistory = buildCompressedChapterHistory(
+      chapters,
+      outline,
+      chapter.chapterNumber,
+      chapterCastNames,
+      1500
+    );
+
+    // Style Primer: last ~250 words of Chapter N-1 (manuscript or latest draft) for smooth transition on v1
+    let stylePrimerBlock = '';
+    if (mode === 'generate_v1' && chapters.length > 0) {
+      const prevChapter = chapters
+        .filter((c) => c.chapterNumber < chapter.chapterNumber)
+        .sort((a, b) => a.chapterNumber - b.chapterNumber)
+        .pop();
+      if (prevChapter) {
+        let prevText = (prevChapter.content || '').trim();
+        if (!prevText) {
+          const prevStore = webStorage.getChapterDraftVersions(prevChapter.id);
+          const latestPrevDraft = prevStore.versions[prevStore.versions.length - 1];
+          prevText = (latestPrevDraft?.content || '').trim();
+        }
+        const trailing = extractTrailingWords(prevText, 250);
+        if (trailing) {
+          stylePrimerBlock =
+            `\n\n[ĐOẠN MỒI VĂN PHONG — ~250 TỪ CUỐI CHƯƠNG ${prevChapter.chapterNumber} (để bắt nhịp chuyển cảnh mượt mà)]\n"""\n${trailing}\n"""`;
+        }
+      }
+    }
+
+    const historySection = compressedHistory
+      ? `\n\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n${compressedHistory}`
+      : '';
+
     const buildPromptWithOutline = (outlineText: string): string => {
       if (mode === 'generate_v1') {
         return (
-          `${outlineText}\n\n` +
-          `YÊU CẦU: Hãy dựa vào dàn ý và hồ sơ thế giới ở trên để viết bản nháp hoàn chỉnh (Version ${nextVersionNumber}) cho chương này.` +
+          `${outlineText}${historySection}${stylePrimerBlock}\n\n` +
+          `YÊU CẦU: Hãy dựa vào Khung cốt lõi (trong System Prompt), Lịch sử nén, Đoạn mồi văn phong (nếu có) và Dàn ý chương ở trên để viết bản nháp hoàn chỉnh (Version ${nextVersionNumber}) cho chương này.` +
           `${instruction ? `\nYêu cầu bổ sung của tác giả: ${instruction}` : ''}` +
           `\nHãy viết thẳng nội dung truyện hoàn chỉnh bằng tiếng Việt mượt mà, không thêm lời bình luận mở đầu hay kết thúc.`
         );
@@ -880,7 +936,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
           baseAnnotations
         );
         return (
-          `${outlineText}\n\n` +
+          `${outlineText}${historySection}\n\n` +
           `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${markedDraft}\n"""\n\n` +
           `[DANH SÁCH ĐOẠN ĐÁNH DẤU & GHI CHÚ SỬA (${baseAnnotations.length} đoạn)]\n${notesBlock}\n\n` +
           `${instruction ? `[YÊU CẦU CHUNG BỔ SUNG TỪ TÁC GIẢ]\n${instruction}\n\n` : ''}` +
@@ -889,7 +945,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         );
       }
       return (
-        `${outlineText}\n\n` +
+        `${outlineText}${historySection}\n\n` +
         `[BẢN NHÁP HIỆN TẠI — Version ${baseVersion?.versionNumber || 1}]\n"""\n${baseVersion?.content || ''}\n"""\n\n` +
         `YÊU CẦU VIẾT LẠI TỪ TÁC GIẢ: ${instruction}\n` +
         `Hãy viết lại toàn bộ bản nháp thành phiên bản mới hoàn chỉnh (giữ nguyên các đoạn đã ổn và sửa sâu những chỗ tác giả yêu cầu), trả thẳng nội dung chương truyện không rào đón.`
@@ -924,7 +980,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
 
+    // Layer 3 node relevance filter + Layer 1 cached storyCore
+    const relevantNodes = selectRelevantNodesForChapter(
+      nodes,
+      chapterCastNames,
+      `${chapter.title} ${fullOutlineBlock} ${compressedHistory} ${instruction}`
+    );
+    const storyCorePayload = buildStoryCorePayload(outline);
+
     setGenerating(true);
+    onAiTaskChange?.(mode === 'generate_v1' ? 'Viết nháp v1' : 'AI viết lại nháp');
     try {
       const res = await webApi.chatWithAI({
         mode: mode === 'generate_v1' ? 'web_draft_write' : 'web_draft_rewrite',
@@ -935,7 +1000,8 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
           chapterNumber: chapter.chapterNumber,
           chapterTitle: chapter.title,
           chapterDesc: chapter.desc,
-          nodes: nodes.slice(0, 60),
+          storyCore: storyCorePayload,
+          nodes: relevantNodes,
         },
       });
 
@@ -985,6 +1051,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI viết nháp lúc này.');
     } finally {
       setGenerating(false);
+      onAiTaskChange?.(null);
     }
   };
 

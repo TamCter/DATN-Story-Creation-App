@@ -11,6 +11,7 @@ const {
   saveChatHistory,
 } = require('../controllers/aiController');
 const { verifyToken } = require('../middlewares/authMiddleware');
+const { enforceDailyAiQuota, getDailyAiQuotaStatus } = require('../middlewares/aiQuotaMiddleware');
 
 const aiChatLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -39,12 +40,13 @@ const aiChatAggregateLimiter = rateLimit({
 });
 
 router.use(verifyToken);
+router.get('/quota', getDailyAiQuotaStatus);
 router.get('/chat-history/:projectId', getChatHistory);
 router.put('/chat-history/:projectId', saveChatHistory);
 router.delete('/chat-history/:projectId', clearChatHistory);
-router.post('/chat', aiChatLimiter, aiChatAggregateLimiter, chatWithAI);
-router.post('/generate-chapter-events', aiChatLimiter, aiChatAggregateLimiter, generateChapterAndEvents);
-router.post('/generate-chapter-story', aiChatLimiter, aiChatAggregateLimiter, generateChapterStory);
+router.post('/chat', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, chatWithAI);
+router.post('/generate-chapter-events', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterAndEvents);
+router.post('/generate-chapter-story', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterStory);
 router.post('/analyze-chapter', aiChatLimiter, aiChatAggregateLimiter, analyzeChapterText);
 
 module.exports = router;

@@ -147,6 +147,7 @@ export default function App() {
   const [guestDismissedAuth, setGuestDismissedAuth] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [syncingFromApp, setSyncingFromApp] = useState(false);
+  const [activeAiTask, setActiveAiTask] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<StoryProject[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -1865,6 +1866,23 @@ export default function App() {
               )}
             </span>
 
+            {activeAiTask && (
+              <span
+                className="brand-badge"
+                style={{
+                  color: 'var(--accent)',
+                  borderColor: 'var(--border-gold)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 11.5,
+                }}
+                title="Đang chạy tác vụ AI (chỉ cho phép 1 tác vụ AI tại một thời điểm để tránh quá tải)"
+              >
+                <RefreshCw size={11} className="spin" /> AI: {activeAiTask}...
+              </span>
+            )}
+
             {user ? (
               <button
                 type="button"
@@ -1949,16 +1967,23 @@ export default function App() {
             outlineSaveError={outlineSaveError}
             onRetrySaveOutline={handleRetrySaveOutline}
             locked={isAnalyzingChapter}
+            aiBusy={Boolean(activeAiTask)}
+            activeAiTask={activeAiTask}
+            onAiTaskChange={setActiveAiTask}
           />
         ) : workspaceMode === 'draft' ? (
           <DraftingView
             user={user}
             project={activeProject}
             chapter={activeChapter}
+            chapters={chapters}
             nodes={nodes}
             outline={projectOutline}
             prefs={prefs}
             locked={isAnalyzingChapter}
+            aiBusy={Boolean(activeAiTask)}
+            activeAiTask={activeAiTask}
+            onAiTaskChange={setActiveAiTask}
             onPublishToManuscript={handlePublishDraftToManuscript}
             onOpenOutline={() => setWorkspaceMode('outline')}
             onOpenAuth={() => setAuthModalOpen(true)}
@@ -2118,6 +2143,9 @@ export default function App() {
           await handleRefreshGraphOnly();
         }}
         onAnalyzingChange={setIsAnalyzingChapter}
+        aiBusy={Boolean(activeAiTask)}
+        activeAiTask={activeAiTask}
+        onAiTaskChange={setActiveAiTask}
         onOpenAuth={() => setAuthModalOpen(true)}
         onNotify={notify}
         onClose={() => setShowRight(false)}

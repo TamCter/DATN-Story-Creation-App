@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Compass,
   Edit3,
+  Eye,
   Link2,
   List,
   Loader2,
@@ -24,6 +25,7 @@ import {
   storyNodeToFormValues,
   type NodeFormValues,
 } from './NodeFormFields';
+import { NodeDetailModal } from './NodeDetailModal';
 import type {
   AuthUser,
   StoryChapter,
@@ -114,7 +116,8 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     | null
   >(null);
 
-  // Node CRUD Modal state
+  // Node CRUD Modal & Detail Modal state
+  const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   const [nodeModalOpen, setNodeModalOpen] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [form, setForm] = useState<NodeFormValues>(() => createEmptyNodeForm('character'));
@@ -140,6 +143,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setLinkLabel('');
     setChapterFilter('all');
     setSelectedNodeId(null);
+    setDetailNodeId(null);
     setNodeModalOpen(false);
     setEditingNodeId(null);
     setSavingNode(false);
@@ -239,10 +243,10 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
         if (data.type === 'READY') {
           iframeReadyRef.current = true;
-          syncGraphToIframe();
           if (pendingFocusRef.current) {
             const pending = pendingFocusRef.current;
             pendingFocusRef.current = null;
+            postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
             if (pending.kind === 'node') {
               postToGraph({ type: 'FOCUS_NODE', nodeId: pending.nodeId });
               setSelectedNodeId(pending.nodeId);
@@ -254,8 +258,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               });
               setSelectedNodeId(pending.sourceId);
             }
-          } else if (selectedNodeId) {
-            postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+          } else {
+            syncGraphToIframe();
+            if (selectedNodeId) {
+              postToGraph({ type: 'SELECT_NODE', nodeId: selectedNodeId });
+            }
           }
         } else if (data.type === 'NODE_CLICK') {
           setSelectedNodeId(data.nodeId || null);
@@ -278,12 +285,16 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
+  }, [links, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
 
   const handleFocusNodeOnGraph = (nodeId: string) => {
+    const wasFiltered = chapterFilter !== 'all';
     setChapterFilter('all');
     setSelectedNodeId(nodeId);
     if (subTab === 'graph' && iframeReadyRef.current) {
+      if (wasFiltered) {
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+      }
       postToGraph({ type: 'FOCUS_NODE', nodeId });
     } else {
       pendingFocusRef.current = { kind: 'node', nodeId };
@@ -292,9 +303,13 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   };
 
   const handleFocusRelationOnGraph = (sourceId: string, targetId: string) => {
+    const wasFiltered = chapterFilter !== 'all';
     setChapterFilter('all');
     setSelectedNodeId(sourceId);
     if (subTab === 'graph' && iframeReadyRef.current) {
+      if (wasFiltered) {
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+      }
       postToGraph({ type: 'FOCUS_RELATION', sourceId, targetId });
     } else {
       pendingFocusRef.current = { kind: 'relation', sourceId, targetId };
@@ -363,6 +378,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   }, [links, nodeById]);
 
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) || null : null;
+  const detailNode = detailNodeId ? nodeById.get(detailNodeId) || null : null;
 
   const openCreateNodeModal = (defaultType: StoryNodeType = 'character') => {
     if (!user || !project || project.isLocalOnly) {
@@ -441,6 +457,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     try {
       await webApi.deleteNode(node.id);
       if (selectedNodeId === node.id) setSelectedNodeId(null);
+      if (detailNodeId === node.id) setDetailNodeId(null);
       await onRefreshGraph();
       onNotify(`Đã xóa "${node.name}".`);
     } catch (err: unknown) {
@@ -649,6 +666,14 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                 <button
                   type="button"
                   className="icon-btn bordered"
+                  style={{ flex: 1, justifyContent: 'center', color: 'var(--accent)' }}
+                  onClick={() => setDetailNodeId(selectedNode.id)}
+                >
+                  <Eye size={13} /> Chi tiết
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn bordered"
                   style={{ flex: 1, justifyContent: 'center' }}
                   onClick={() => openEditNodeModal(selectedNode)}
                 >
@@ -726,11 +751,20 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                       {node.desc}
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="icon-btn bordered"
                       style={{ height: 28, fontSize: 12, color: 'var(--accent)' }}
+                      title="Xem chi tiết thực thể"
+                      onClick={() => setDetailNodeId(node.id)}
+                    >
+                      <Eye size={12} /> Chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn bordered"
+                      style={{ height: 28, fontSize: 12 }}
                       title="Định vị trên đồ thị"
                       onClick={() => handleFocusNodeOnGraph(node.id)}
                     >
@@ -1006,6 +1040,17 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* NODE DETAIL MODAL (đồng bộ từ Mobile App) */}
+      <NodeDetailModal
+        node={detailNode}
+        nodes={nodes}
+        links={links}
+        onClose={() => setDetailNodeId(null)}
+        onEdit={(target) => openEditNodeModal(target)}
+        onFocusOnGraph={(nodeId) => handleFocusNodeOnGraph(nodeId)}
+        onSelectNode={(nodeId) => setDetailNodeId(nodeId)}
+      />
 
       {/* NODE CREATE / EDIT MODAL */}
       {nodeModalOpen && (

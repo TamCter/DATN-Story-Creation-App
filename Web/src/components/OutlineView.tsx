@@ -14,6 +14,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Lock,
   Plus,
   Sparkles,
   Trash2,
@@ -22,6 +23,17 @@ import {
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
+import {
+  AI_OUTLINE_COOLDOWN_MS,
+  buildCompressedChapterHistory,
+  buildFallbackChapterOutlineTemplate,
+  buildFallbackStoryOutlineTemplate,
+  buildStoryCorePayload,
+  classifyUserPromptInput,
+  MAX_CHAPTER_OUTLINE_PROMPT_CHARS,
+  selectRelevantNodesForChapter,
+  truncateCompact,
+} from '../utils/outlineAiGuard';
 import { parseStringList } from '../constants/nodeOptions';
 import {
   createEmptyNodeForm,
@@ -214,6 +226,9 @@ interface OutlineViewProps {
   outlineSaveError?: boolean;
   onRetrySaveOutline?: () => void;
   locked?: boolean;
+  aiBusy?: boolean;
+  activeAiTask?: string | null;
+  onAiTaskChange?: (task: string | null) => void;
 }
 
 const MAX_OUTLINE_PROMPT_CHARS = 20000;
@@ -515,6 +530,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   outlineSaveError = false,
   onRetrySaveOutline,
   locked = false,
+  aiBusy = false,
+  activeAiTask = null,
+  onAiTaskChange,
 }) => {
   // Collapsible section toggles
   const [showSection1, setShowSection1] = useState(true);
@@ -557,6 +575,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const castClearGenRef = useRef(0);
   const sceneEditRevRef = useRef<Record<string, number>>({});
   const summaryEditRevRef = useRef<Record<string, number>>({});
+  const lastAiCallAtRef = useRef<Record<string, number>>({});
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -921,6 +940,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingStoryOutline || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
     const originProjectId = project.id;
     const coreLines: string[] = [];
     if (outline.premise.trim()) coreLines.push(`- Ý tưởng & Tiền đề: ${outline.premise.trim()}`);
@@ -930,6 +953,48 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (outline.realWorldRefs.trim()) coreLines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
     if (outline.inspirationRefs.trim()) coreLines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
     const existingText = coreLines.join('\n');
+
+    // Local guard (0 AI tokens): block Q&A questions and redirect to RightAssistantPanel AI Chat
+    const promptQuality = classifyUserPromptInput(storyAiPrompt);
+    if (promptQuality === 'question') {
+      onNotify(
+        'Ô này chỉ dùng để nhập ý tưởng lập dàn ý, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
+      );
+      return;
+    }
+
+    // If input is gibberish OR both prompt and core outline are empty, fill system template instead of calling AI
+    if (promptQuality === 'gibberish' || (promptQuality === 'empty' && !existingText)) {
+      const tpl = buildFallbackStoryOutlineTemplate(project.title, project.genre);
+      const fallbackPatch: Partial<Omit<ProjectOutline, 'chapters'>> = {};
+      if (!outline.premise.trim() && tpl.premise) {
+        fallbackPatch.premise = tpl.premise;
+        fallbackPatch.storyFramework = tpl.premise;
+      }
+      if (!outline.worldSetting.trim() && tpl.worldSetting) fallbackPatch.worldSetting = tpl.worldSetting;
+      if (!outline.writingStyle.trim() && tpl.writingStyle) fallbackPatch.writingStyle = tpl.writingStyle;
+      if (!outline.storyLogic.trim() && tpl.storyLogic) fallbackPatch.storyLogic = tpl.storyLogic;
+      if (!outline.realWorldRefs.trim() && tpl.realWorldRefs) fallbackPatch.realWorldRefs = tpl.realWorldRefs;
+      if (!outline.inspirationRefs.trim() && tpl.inspirationRefs) fallbackPatch.inspirationRefs = tpl.inspirationRefs;
+      if (Object.keys(fallbackPatch).length > 0) {
+        onUpdateProjectOutline(fallbackPatch);
+      }
+      setShowSection1(true);
+      onNotify(
+        promptQuality === 'gibberish'
+          ? 'Nội dung nhập chưa rõ nghĩa — hệ thống đã điền khung mẫu kèm câu hỏi gợi ý (chưa gọi AI). Hãy trả lời ngắn gọn rồi bấm lại.'
+          : 'Bạn chưa nhập ý tưởng — hệ thống đã điền khung mẫu kèm câu hỏi gợi ý (chưa gọi AI). Hãy điền vài dòng rồi bấm lại.'
+      );
+      return;
+    }
+
+    const nowMs = Date.now();
+    const lastStoryCall = lastAiCallAtRef.current['story'] || 0;
+    const waitStorySec = Math.ceil((AI_OUTLINE_COOLDOWN_MS - (nowMs - lastStoryCall)) / 1000);
+    if (waitStorySec > 0) {
+      onNotify(`Vui lòng chờ ${waitStorySec} giây trước khi gọi AI lập khung truyện tiếp để tránh quá tải.`);
+      return;
+    }
 
     const prompt =
       `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
@@ -944,7 +1009,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
 
+    lastAiCallAtRef.current['story'] = nowMs;
     setGeneratingStoryOutline(true);
+    onAiTaskChange?.('Lập khung truyện');
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_story',
@@ -998,6 +1065,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập khung truyện lúc này.');
     } finally {
       setGeneratingStoryOutline(false);
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1008,12 +1076,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingCast || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const originProjectId = project.id;
     const capturedClearGen = castClearGenRef.current;
+    const castPromptQuality = classifyUserPromptInput(castAiPrompt);
+    if (castPromptQuality === 'question') {
+      onNotify(
+        'Ô này chỉ dùng để mô tả nhân vật/phe phái cần tạo nháp, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
+      );
+      return;
+    }
     const masterText = buildMasterOutlineText();
-    if (!masterText && !castAiPrompt.trim()) {
-      onNotify('Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.');
+    if (castPromptQuality === 'gibberish' || (!masterText && castPromptQuality === 'empty')) {
+      onNotify(
+        castPromptQuality === 'gibberish'
+          ? 'Mô tả tạo node chưa rõ nghĩa — hệ thống không gọi AI. Hãy nhập mô tả cụ thể hơn.'
+          : 'Hãy điền sơ bộ Khung cốt lõi hoặc nhập vài dòng mô tả để AI tạo node trọng tâm.'
+      );
       return;
     }
 
@@ -1031,6 +1114,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
 
     setGeneratingCast(true);
+    onAiTaskChange?.('Tạo node trọng tâm');
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_cast',
@@ -1186,6 +1270,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo node trọng tâm.');
     } finally {
       setGeneratingCast(false);
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1363,62 +1448,187 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
     if (generatingChapterId || locked) return;
+    if (aiBusy) {
+      onNotify(`Đang có tác vụ AI khác chạy (${activeAiTask || 'AI'}). Vui lòng chờ hoàn tất.`);
+      return;
+    }
 
     const originProjectId = project.id;
     const capturedTitle = ch.title;
     const capturedSceneRev = sceneEditRevRef.current[ch.id] || 0;
     const capturedSummaryRev = summaryEditRevRef.current[ch.id] || 0;
     const userNote = (chapterAiPrompts[ch.id] || '').trim();
-    const masterText = buildMasterOutlineText();
 
-    const buildChapterPrompt = (summariesBlock: string) =>
-      `Dự án: "${project.title}"\n` +
-      `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
-      `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
-      `${summariesBlock ? `\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n${summariesBlock}\n` : ''}` +
-      `${userNote ? `\nYêu cầu cụ thể của tác giả cho chương này: ${userNote}\n` : ''}` +
-      `\nHãy đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+    // Layer 1 (Cached System Prompt): Section 1 Story Core is sent via projectContext.storyCore
+    // Only lightweight staged draft nodes stay in user prompt if not yet committed to DB
+    const storyCorePayload = buildStoryCorePayload(outline);
+    const stagedDraftNodesText =
+      draftNodes.length > 0
+        ? draftNodes
+            .filter((n) => n.name.trim())
+            .slice(0, 12)
+            .map((n) => {
+              const brief = [
+                n.role,
+                n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '',
+                n.desc ? `Mô tả: ${truncateCompact(n.desc, 90)}` : '',
+                n.personality ? `Tính cách: ${truncateCompact(n.personality, 70)}` : '',
+                n.speechStyle ? `Cách nói: ${truncateCompact(n.speechStyle, 70)}` : '',
+              ]
+                .filter(Boolean)
+                .join(' | ');
+              return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
+            })
+            .join('\n')
+        : '';
+    const stagedDraftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+    const stagedDraftLinksText =
+      stagedDraftLinks.length > 0
+        ? stagedDraftLinks
+            .filter((l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim())
+            .slice(0, 12)
+            .map((l) => `  · ${l.sourceName.trim()} --[${l.label.trim()}]--> ${l.targetName.trim()}`)
+            .join('\n')
+        : '';
+    const compactDrafts = [
+      stagedDraftNodesText,
+      stagedDraftLinksText ? `  Quan hệ nháp:\n${stagedDraftLinksText}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const hasStoryFoundation = Boolean(storyCorePayload || compactDrafts);
 
-    const basePrompt = buildChapterPrompt('');
-    if (basePrompt.length > MAX_OUTLINE_PROMPT_CHARS) {
+    // Gather any content the author has already written in this chapter so AI builds upon it
+    const currentChOutline: ChapterOutline = {
+      ...EMPTY_CHAPTER_OUTLINE,
+      ...(outline.chapters[ch.id] || {}),
+    };
+    const currentScenes = getChapterScenes(currentChOutline);
+    const mentionedInChapter: string[] = [];
+    const existingChapterParts: string[] = [];
+    if (currentChOutline.axisType) {
+      const axisLabel =
+        AXIS_OPTIONS.find((a) => a.value === currentChOutline.axisType)?.label ||
+        currentChOutline.axisType;
+      existingChapterParts.push(`- Kiểu trục liên kết đã chọn: ${axisLabel}`);
+    }
+    if (currentChOutline.chapterAxis.trim()) {
+      existingChapterParts.push(
+        `- Sợi dây liên kết đã ghi: ${truncateCompact(currentChOutline.chapterAxis, 300)}`
+      );
+    }
+    if (currentScenes.length > 0) {
+      const sceneLines = currentScenes
+        .slice(0, 8)
+        .map((sc, idx) => {
+          const details: string[] = [];
+          const setting = (sc.setting ?? sc.settingAndCast ?? '').trim();
+          const cast = Array.isArray(sc.characters) ? sc.characters.filter(Boolean) : [];
+          mentionedInChapter.push(...cast);
+          if (sc.povCharacter?.trim()) mentionedInChapter.push(sc.povCharacter.trim());
+          if (setting) details.push(`Bối cảnh: ${truncateCompact(setting, 140)}`);
+          if (cast.length > 0) details.push(`Nhân vật: ${cast.join(', ')}`);
+          if (sc.povCharacter?.trim()) details.push(`POV: ${sc.povCharacter.trim()}`);
+          const ev = (sc.eventAndPurpose || sc.summary || '').trim();
+          if (ev) details.push(`Sự kiện: ${truncateCompact(ev, 200)}`);
+          if (sc.microResult?.trim()) details.push(`Kết quả: ${truncateCompact(sc.microResult, 140)}`);
+          if (sc.transition?.trim()) details.push(`Chuyển cảnh: ${truncateCompact(sc.transition, 100)}`);
+          return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${details.length ? ` — ${details.join(' | ')}` : ''}`;
+        })
+        .join('\n');
+      existingChapterParts.push(`- Các cảnh tác giả đã ghi sẵn:\n${sceneLines}`);
+    }
+    if (currentChOutline.chapterSummary.trim()) {
+      existingChapterParts.push(
+        `- Kết quả tổng đã ghi: ${truncateCompact(currentChOutline.chapterSummary, 300)}`
+      );
+    }
+    const existingChapterText = existingChapterParts.join('\n');
+
+    // Local guard (0 AI tokens): block Q&A questions -> redirect to AI Assistant panel
+    const noteQuality = classifyUserPromptInput(userNote);
+    if (noteQuality === 'question') {
       onNotify(
-        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt giới hạn ${MAX_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự.`
+        'Ô này chỉ dùng để nhập ý tưởng lập dàn ý chương, không dùng để đặt câu hỏi. Hãy chuyển sang tab Trợ lý AI ở thanh bên phải để hỏi đáp!'
       );
       return;
     }
 
-    // Reserve budget for required instructions & current chapter, then fit prior summaries into remaining space
-    const summaryHeaderOverhead = '\n[KẾT QUẢ TỔNG CÁC CHƯƠNG TRƯỚC]\n\n'.length;
-    let remainingSummaryBudget = MAX_OUTLINE_PROMPT_CHARS - basePrompt.length - summaryHeaderOverhead;
-    const prevSummaryLines = chapters
-      .filter((c) => c.chapterNumber < ch.chapterNumber)
-      .sort((a, b) => a.chapterNumber - b.chapterNumber)
-      .map((c) => {
-        const co = outline.chapters[c.id];
-        const sum = co?.chapterSummary?.trim() || c.desc?.trim();
-        return sum ? `- Chương ${c.chapterNumber} (${c.title}): ${sum}` : null;
-      })
-      .filter((line): line is string => Boolean(line));
-
-    const fittedSummaries: string[] = [];
-    for (let i = prevSummaryLines.length - 1; i >= 0; i -= 1) {
-      if (remainingSummaryBudget <= 0) break;
-      const line = prevSummaryLines[i];
-      const cost = line.length + (fittedSummaries.length > 0 ? 1 : 0);
-      if (cost <= remainingSummaryBudget) {
-        fittedSummaries.unshift(line);
-        remainingSummaryBudget -= cost;
-      } else if (remainingSummaryBudget > 40) {
-        const sep = fittedSummaries.length > 0 ? 1 : 0;
-        fittedSummaries.unshift(`${line.slice(0, remainingSummaryBudget - sep - 3).trimEnd()}...`);
-        remainingSummaryBudget = 0;
-      } else {
-        break;
+    // Block gibberish or completely empty spam -> fill system template instead of calling AI
+    if (
+      noteQuality === 'gibberish' ||
+      (noteQuality === 'empty' && !existingChapterText && !hasStoryFoundation)
+    ) {
+      if (!existingChapterText) {
+        const tpl = buildFallbackChapterOutlineTemplate(
+          ch.chapterNumber,
+          ch.title,
+          availableCharacterNames
+        );
+        onUpdateChapterOutline(ch.id, tpl);
+        setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
       }
+      onNotify(
+        noteQuality === 'gibberish'
+          ? 'Ý tưởng chương chưa rõ nghĩa — hệ thống không gọi AI để tránh quá tải. Hãy nhập ý tưởng cụ thể hoặc sửa trực tiếp khung mẫu.'
+          : 'Chưa có ý tưởng hay khung truyện — hệ thống đã điền khung mẫu 3 cảnh sẵn (không tốn lượt AI).'
+      );
+      return;
     }
-    const prompt = buildChapterPrompt(fittedSummaries.join('\n'));
+
+    const nowMs = Date.now();
+    const lastChapterCall = lastAiCallAtRef.current['chapter'] || 0;
+    const waitChapterSec = Math.ceil((AI_OUTLINE_COOLDOWN_MS - (nowMs - lastChapterCall)) / 1000);
+    if (waitChapterSec > 0) {
+      onNotify(
+        `Vui lòng chờ ${waitChapterSec} giây giữa các lần gọi AI lập dàn ý chương để tránh quá tải hệ thống.`
+      );
+      return;
+    }
+
+    const buildChapterPrompt = (historyBlock: string) =>
+      `Dự án: "${project.title}"\n` +
+      `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
+      `${compactDrafts ? `\n[THỰC THỂ TRỌNG TÂM NHÁP]\n${compactDrafts}\n` : ''}` +
+      `${historyBlock ? `\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n${historyBlock}\n` : ''}` +
+      `${existingChapterText ? `\n[NỘI DUNG HIỆN CÓ CỦA CHƯƠNG NÀY — hãy giữ lại ý tưởng tác giả đã ghi và phát triển tiếp nối]\n${existingChapterText}\n` : ''}` +
+      `${userNote ? `\nYêu cầu / ý tưởng bổ sung của tác giả cho chương này: ${userNote}\n` : ''}` +
+      `\nHãy dựa vào Khung cốt lõi trong System Prompt kết hợp nội dung tác giả đã ghi sẵn (nếu có) và yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+
+    const basePrompt = buildChapterPrompt('');
+    if (basePrompt.length > MAX_CHAPTER_OUTLINE_PROMPT_CHARS) {
+      onNotify(
+        `Nội dung gửi AI (${basePrompt.length.toLocaleString('vi-VN')} ký tự) vượt mức tối ưu ${MAX_CHAPTER_OUTLINE_PROMPT_CHARS.toLocaleString('vi-VN')} ký tự. Hãy rút gọn bớt ghi chú chương trước khi gửi.`
+      );
+      return;
+    }
+
+    lastAiCallAtRef.current['chapter'] = nowMs;
+
+    // Layer 2 (Micro-Result + Transition of N-1) & Layer 3 (Character-Tag Filtered History)
+    const historyHeaderOverhead = '\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n\n'.length;
+    const historyBudget = Math.min(
+      1400,
+      Math.max(0, MAX_CHAPTER_OUTLINE_PROMPT_CHARS - basePrompt.length - historyHeaderOverhead)
+    );
+    const compressedHistory = buildCompressedChapterHistory(
+      chapters,
+      outline,
+      ch.chapterNumber,
+      mentionedInChapter,
+      historyBudget
+    );
+    const prompt = buildChapterPrompt(compressedHistory);
+
+    // Relevance filter: send at most 18 relevant nodes instead of dumping 60 nodes every call
+    const relevantNodes = selectRelevantNodesForChapter(
+      nodes,
+      mentionedInChapter,
+      `${ch.title} ${userNote} ${existingChapterText} ${compressedHistory}`
+    );
 
     setGeneratingChapterId(ch.id);
+    onAiTaskChange?.(`Lập dàn ý Chương ${ch.chapterNumber}`);
     try {
       const res = await webApi.chatWithAI({
         mode: 'web_outline_chapter',
@@ -1428,7 +1638,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           projectTitle: project.title,
           chapterNumber: ch.chapterNumber,
           chapterTitle: ch.title,
-          nodes: nodes.slice(0, 60),
+          storyCore: storyCorePayload,
+          nodes: relevantNodes,
         },
       });
       if (!isMountedRef.current || activeProjectIdRef.current !== originProjectId) return;
@@ -1563,6 +1774,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (isMountedRef.current) {
         setGeneratingChapterId(null);
       }
+      onAiTaskChange?.(null);
     }
   };
 
@@ -1642,7 +1854,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 <button
                   type="button"
                   className="primary-btn"
-                  disabled={generatingStoryOutline || locked}
+                  disabled={generatingStoryOutline || aiBusy || locked}
                   onClick={() => void handleGenerateStoryOutline()}
                 >
                   {generatingStoryOutline ? (
@@ -2142,7 +2354,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         </div>
 
         <div className="outline-chapter-list">
-          {chapters.map((ch) => {
+          {chapters.map((ch, chIdx) => {
             const chOutline: ChapterOutline = {
               ...EMPTY_CHAPTER_OUTLINE,
               ...(outline.chapters[ch.id] || {}),
@@ -2151,12 +2363,15 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             const isCollapsed = Boolean(collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
+            const isLastChapter = chIdx === chapters.length - 1;
+            const chapterLocked = locked || isGeneratingThis;
             const selectedAxisMeta = AXIS_OPTIONS.find((a) => a.value === chOutline.axisType);
 
             return (
               <article
                 key={ch.id}
                 className={`outline-chapter-card ${isCurrent ? 'active' : ''}`}
+                style={isGeneratingThis ? { borderColor: 'var(--border-gold)' } : undefined}
               >
                 <div className="outline-chapter-head">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, flex: 1, minWidth: 200 }}>
@@ -2173,12 +2388,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     <input
                       className="outline-chapter-title-input"
                       value={ch.title}
-                      readOnly={locked}
+                      readOnly={chapterLocked}
+                      disabled={chapterLocked}
                       onChange={(e) => onRenameChapter(ch.id, e.target.value)}
                       placeholder={`Chương ${ch.chapterNumber}...`}
                       aria-label={`Tên chương ${ch.chapterNumber}`}
                     />
-                    {scenes.length > 0 && (
+                    {isGeneratingThis && (
+                      <span
+                        className="brand-badge"
+                        style={{
+                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <Lock size={11} /> Đang khóa · AI đang lập...
+                      </span>
+                    )}
+                    {!isGeneratingThis && scenes.length > 0 && (
                       <span className="brand-badge" style={{ flexShrink: 0 }}>
                         {scenes.length} cảnh
                       </span>
@@ -2189,7 +2419,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     <button
                       type="button"
                       className="icon-btn bordered"
-                      disabled={locked}
+                      disabled={chapterLocked}
                       onClick={() => onOpenChapterDraft(ch.id)}
                       title="Mở phòng viết nháp (AI v1 → v2 → Lưu bản chính) cho chương này"
                     >
@@ -2199,7 +2429,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     <button
                       type="button"
                       className="icon-btn bordered"
-                      disabled={locked}
+                      disabled={chapterLocked}
                       onClick={() => onOpenChapterManuscript(ch.id)}
                       title="Mở bản thảo chính thức của chương này"
                     >
@@ -2226,7 +2456,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         type="button"
                         className="icon-btn bordered"
                         style={{ height: 32, color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
-                        disabled={Boolean(generatingChapterId) || locked}
+                        disabled={Boolean(generatingChapterId) || aiBusy || locked}
                         onClick={() => void handleGenerateChapterOutline(ch)}
                       >
                         {isGeneratingThis ? (
@@ -2241,13 +2471,38 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                       </button>
                     </div>
 
+                    {isGeneratingThis && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          background: 'var(--accent-soft)',
+                          border: '1px solid var(--border-gold)',
+                          fontSize: 12.5,
+                          color: 'var(--text-primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Lock size={13} color="var(--accent)" />
+                        <span>
+                          AI đang tổng hợp thông tin bạn đã ghi và lập dàn ý cho Chương {ch.chapterNumber}. Toàn bộ trường trong chương này tạm khóa cho đến khi hoàn tất.
+                        </span>
+                      </div>
+                    )}
+
                     {/* 3.1 Trục liên kết cho cả chương */}
-                    <div className="outline-grid" style={{ marginTop: 12 }}>
+                    <div
+                      className="outline-grid"
+                      style={{ marginTop: 12, opacity: isGeneratingThis ? 0.65 : 1 }}
+                    >
                       <div className="outline-field">
                         <label className="outline-label">3.1 Kiểu trục liên kết chương</label>
                         <select
                           className="select-input"
-                          disabled={locked}
+                          disabled={chapterLocked}
                           value={chOutline.axisType}
                           onChange={(e) =>
                             onUpdateChapterOutline(ch.id, {
@@ -2268,7 +2523,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
-                          readOnly={locked}
+                          readOnly={chapterLocked}
+                          disabled={chapterLocked}
                           value={chOutline.chapterAxis}
                           onChange={(e) =>
                             onUpdateChapterOutline(ch.id, { chapterAxis: e.target.value })
@@ -2291,7 +2547,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                             type="button"
                             className="icon-btn bordered"
                             style={{ height: 26, fontSize: 12 }}
-                            disabled={locked || isGeneratingThis}
+                            disabled={chapterLocked}
                             onClick={() => handleAddScene(ch.id, chOutline)}
                           >
                             <Plus size={12} /> Thêm cảnh
@@ -2312,7 +2568,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                   <input
                                     className="scene-title-input"
                                     value={scene.title}
-                                    readOnly={locked}
+                                    readOnly={chapterLocked}
+                                    disabled={chapterLocked}
                                     onChange={(e) =>
                                       handleUpdateScene(ch.id, chOutline, scene.id, {
                                         title: e.target.value,
@@ -2325,7 +2582,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       type="button"
                                       className="icon-btn"
                                       style={{ height: 24, padding: '0 4px' }}
-                                      disabled={locked || idx === 0}
+                                      disabled={chapterLocked || idx === 0}
                                       title="Đẩy cảnh lên"
                                       onClick={() => handleMoveScene(ch.id, chOutline, idx, -1)}
                                     >
@@ -2335,7 +2592,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       type="button"
                                       className="icon-btn"
                                       style={{ height: 24, padding: '0 4px' }}
-                                      disabled={locked || idx === scenes.length - 1}
+                                      disabled={chapterLocked || idx === scenes.length - 1}
                                       title="Đẩy cảnh xuống"
                                       onClick={() => handleMoveScene(ch.id, chOutline, idx, 1)}
                                     >
@@ -2345,7 +2602,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       type="button"
                                       className="icon-btn"
                                       style={{ height: 24, padding: '0 4px', color: 'var(--danger)' }}
-                                      disabled={locked}
+                                      disabled={chapterLocked}
                                       title="Xóa cảnh"
                                       onClick={() => handleDeleteScene(ch.id, chOutline, scene.id)}
                                     >
@@ -2360,7 +2617,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     <AutoGrowTextarea
                                       className="outline-textarea"
                                       rows={2}
-                                      readOnly={locked}
+                                      readOnly={chapterLocked}
+                                      disabled={chapterLocked}
                                       value={scene.setting ?? scene.settingAndCast ?? ''}
                                       onChange={(e) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
@@ -2393,7 +2651,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       return (
                                         <select
                                           className="select-input"
-                                          disabled={locked}
+                                          disabled={chapterLocked}
                                           value={pov}
                                           onChange={(e) => {
                                             const chosen = e.target.value;
@@ -2449,7 +2707,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       }
                                       povCharacter={scene.povCharacter || ''}
                                       availableCharacters={availableCharacterNames}
-                                      disabled={locked}
+                                      disabled={chapterLocked}
                                       onChangeCharacters={(nextChars, nextPov) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
                                           characters: nextChars,
@@ -2469,7 +2727,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     <AutoGrowTextarea
                                       className="outline-textarea"
                                       rows={2}
-                                      readOnly={locked}
+                                      readOnly={chapterLocked}
+                                      disabled={chapterLocked}
                                       value={scene.eventAndPurpose}
                                       onChange={(e) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
@@ -2485,7 +2744,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     <AutoGrowTextarea
                                       className="outline-textarea"
                                       rows={2}
-                                      readOnly={locked}
+                                      readOnly={chapterLocked}
+                                      disabled={chapterLocked}
                                       value={scene.microResult}
                                       onChange={(e) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
@@ -2501,7 +2761,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     <AutoGrowTextarea
                                       className="outline-textarea"
                                       rows={2}
-                                      readOnly={locked}
+                                      readOnly={chapterLocked}
+                                      disabled={chapterLocked}
                                       value={scene.transition}
                                       onChange={(e) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
@@ -2526,7 +2787,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         <AutoGrowTextarea
                           className="outline-textarea"
                           rows={2}
-                          readOnly={locked}
+                          readOnly={chapterLocked}
+                          disabled={chapterLocked}
                           value={chOutline.chapterSummary}
                           onChange={(e) => {
                             summaryEditRevRef.current[ch.id] =
@@ -2539,6 +2801,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </div>
                   </>
                 )}
+
+                {isLastChapter && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: '1px dashed var(--border-subtle)',
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      disabled={locked || Boolean(generatingChapterId)}
+                      onClick={() => void onCreateChapter()}
+                    >
+                      <Plus size={14} /> Thêm khung Chương {ch.chapterNumber + 1}
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -2546,7 +2829,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           {chapters.length === 0 && (
             <div className="card" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
               <FileEdit size={24} style={{ marginBottom: 8, opacity: 0.6 }} />
-              <div>Chưa có chương nào. Bấm “Thêm khung chương mới” để bắt đầu lập dàn ý.</div>
+              <div style={{ marginBottom: 12 }}>
+                Chưa có chương nào. Bấm nút bên dưới để tạo khung Chương 1.
+              </div>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={locked}
+                onClick={() => void onCreateChapter()}
+              >
+                <Plus size={14} /> Thêm khung Chương 1
+              </button>
             </div>
           )}
         </div>
