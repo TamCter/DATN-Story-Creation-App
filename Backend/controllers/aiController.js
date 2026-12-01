@@ -47,6 +47,7 @@ function isMinorTextDelta(prevNorm, nextNorm) {
 function canReuseCachedAnalysis(cached, rawText, normalizedText) {
   if (!cached || !cached.data) return false;
   if (!isMinorTextDelta(cached.normalizedText, normalizedText)) return false;
+  if (cached.normalizedText !== normalizedText) return false;
 
   const issues = Array.isArray(cached.data.issues) ? cached.data.issues : [];
   const quotes = issues

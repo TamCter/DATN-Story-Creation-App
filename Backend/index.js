@@ -123,13 +123,16 @@ app.use((req, res) => {
 // Middleware xử lý lỗi tập trung
 app.use(errorHandler);
 
-// Khởi chạy server và kiểm tra kết nối Neo4j
-app.listen(PORT, async () => {
-  console.log(`====================================================`);
-  console.log(`🚀 Backend Server đang chạy tại: http://localhost:${PORT}`);
-  console.log(`📡 Health Check: http://localhost:${PORT}/api/health`);
-  console.log(`====================================================`);
-
-  // Kiểm tra kết nối tới Neo4j
+// Kiểm tra kết nối & khởi tạo constraints Neo4j trước khi mở cổng nhận request
+async function startServer() {
   await testConnection();
-});
+
+  app.listen(PORT, () => {
+    console.log(`====================================================`);
+    console.log(`🚀 Backend Server đang chạy tại: http://localhost:${PORT}`);
+    console.log(`📡 Health Check: http://localhost:${PORT}/api/health`);
+    console.log(`====================================================`);
+  });
+}
+
+startServer();

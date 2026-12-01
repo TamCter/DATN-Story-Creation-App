@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Compass,
   Edit3,
+  Eye,
   Link2,
   List,
   Loader2,
@@ -24,6 +25,7 @@ import {
   storyNodeToFormValues,
   type NodeFormValues,
 } from './NodeFormFields';
+import { NodeDetailModal } from './NodeDetailModal';
 import type {
   AuthUser,
   StoryChapter,
@@ -114,7 +116,8 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     | null
   >(null);
 
-  // Node CRUD Modal state
+  // Node CRUD Modal & Detail Modal state
+  const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   const [nodeModalOpen, setNodeModalOpen] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [form, setForm] = useState<NodeFormValues>(() => createEmptyNodeForm('character'));
@@ -140,6 +143,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setLinkLabel('');
     setChapterFilter('all');
     setSelectedNodeId(null);
+    setDetailNodeId(null);
     setNodeModalOpen(false);
     setEditingNodeId(null);
     setSavingNode(false);
@@ -363,6 +367,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
   }, [links, nodeById]);
 
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) || null : null;
+  const detailNode = detailNodeId ? nodeById.get(detailNodeId) || null : null;
 
   const openCreateNodeModal = (defaultType: StoryNodeType = 'character') => {
     if (!user || !project || project.isLocalOnly) {
@@ -441,6 +446,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     try {
       await webApi.deleteNode(node.id);
       if (selectedNodeId === node.id) setSelectedNodeId(null);
+      if (detailNodeId === node.id) setDetailNodeId(null);
       await onRefreshGraph();
       onNotify(`Đã xóa "${node.name}".`);
     } catch (err: unknown) {
@@ -649,6 +655,14 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                 <button
                   type="button"
                   className="icon-btn bordered"
+                  style={{ flex: 1, justifyContent: 'center', color: 'var(--accent)' }}
+                  onClick={() => setDetailNodeId(selectedNode.id)}
+                >
+                  <Eye size={13} /> Chi tiết
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn bordered"
                   style={{ flex: 1, justifyContent: 'center' }}
                   onClick={() => openEditNodeModal(selectedNode)}
                 >
@@ -726,11 +740,20 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                       {node.desc}
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="icon-btn bordered"
                       style={{ height: 28, fontSize: 12, color: 'var(--accent)' }}
+                      title="Xem chi tiết thực thể"
+                      onClick={() => setDetailNodeId(node.id)}
+                    >
+                      <Eye size={12} /> Chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn bordered"
+                      style={{ height: 28, fontSize: 12 }}
                       title="Định vị trên đồ thị"
                       onClick={() => handleFocusNodeOnGraph(node.id)}
                     >
@@ -1006,6 +1029,17 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* NODE DETAIL MODAL (đồng bộ từ Mobile App) */}
+      <NodeDetailModal
+        node={detailNode}
+        nodes={nodes}
+        links={links}
+        onClose={() => setDetailNodeId(null)}
+        onEdit={(target) => openEditNodeModal(target)}
+        onFocusOnGraph={(nodeId) => handleFocusNodeOnGraph(nodeId)}
+        onSelectNode={(nodeId) => setDetailNodeId(nodeId)}
+      />
 
       {/* NODE CREATE / EDIT MODAL */}
       {nodeModalOpen && (

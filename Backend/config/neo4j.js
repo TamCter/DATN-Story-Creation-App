@@ -174,17 +174,21 @@ async function testConnection() {
 }
 
 async function initConstraints() {
-  // Consolidate any pre-existing duplicate DailyAIUsage(userId, date) nodes before applying uniqueness constraint
+  // Consolidate any pre-existing duplicate DailyAIUsage(userId, date) nodes before applying uniqueness constraint.
+  // Acquire write locks on all duplicate nodes before reading counts so concurrent increments cannot be lost.
   await runQuery(
     `
     MATCH (q:DailyAIUsage)
     WHERE q.userId IS NOT NULL AND q.date IS NOT NULL
     WITH q.userId AS userId, q.date AS date, collect(q) AS nodes
     WHERE size(nodes) > 1
-    WITH nodes[0] AS keeper, nodes[1..] AS dups,
+    FOREACH (n IN nodes | SET n._consolidating = true)
+    WITH nodes[0] AS keeper, nodes[1..] AS dups, nodes
+    WITH keeper, dups,
          reduce(total = 0, n IN nodes | total + coalesce(n.count, 0)) AS totalCount,
          reduce(latest = 0, n IN nodes | CASE WHEN coalesce(n.updatedAt, 0) > latest THEN coalesce(n.updatedAt, 0) ELSE latest END) AS maxUpdatedAt
     SET keeper.count = totalCount, keeper.updatedAt = maxUpdatedAt
+    REMOVE keeper._consolidating
     WITH dups
     UNWIND dups AS d
     DETACH DELETE d
