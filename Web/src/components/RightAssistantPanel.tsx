@@ -18,11 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
+import { webStorage } from '../services/storage';
 import type {
   AIChatMessage,
   AuthUser,
   ChapterAnalysisIssue,
   ChapterAnalysisResult,
+  PersistedChapterAnalysis,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -108,6 +110,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [selectedNodeIdxs, setSelectedNodeIdxs] = useState<Set<number>>(() => new Set());
   const [selectedEventIdxs, setSelectedEventIdxs] = useState<Set<number>>(() => new Set());
   const [selectedStatusIdxs, setSelectedStatusIdxs] = useState<Set<number>>(() => new Set());
+  const [selectedItemStatusIdxs, setSelectedItemStatusIdxs] = useState<Set<number>>(() => new Set());
   const [savingExtracted, setSavingExtracted] = useState(false);
   const [savedExtractedDone, setSavedExtractedDone] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
@@ -125,15 +128,72 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [worldType, setWorldType] = useState<StoryNodeType | 'all'>('all');
   const [selectedWorldNodeId, setSelectedWorldNodeId] = useState<string | null>(null);
 
-  // Clear visible chapter-specific error & applied-issue state when switching chapters
+  const persistAnalysisSnapshot = (
+    chapterId: string,
+    result: ChapterAnalysisResult,
+    nextAppliedIds: Set<string>,
+    nextSavedDone: boolean
+  ) => {
+    const snapshot: PersistedChapterAnalysis = {
+      result,
+      appliedIssueIds: Array.from(nextAppliedIds),
+      savedExtractedDone: nextSavedDone,
+      updatedAt: Date.now(),
+    };
+    webStorage.saveChapterAnalysis(chapterId, snapshot);
+    if (user && activeProject && !activeProject.isLocalOnly && !activeChapter?.isLocalOnly) {
+      void webApi.updateChapter(chapterId, { lastAnalysis: snapshot }).catch(() => {
+        // Giữ bản lưu cục bộ nếu mạng tạm gián đoạn
+      });
+    }
+  };
+
+  // Restore persisted chapter analysis when switching chapters or reloading the page
   useEffect(() => {
     setAnalysisError('');
-    setAppliedIssueIds(new Set());
-    setSelectedNodeIdxs(new Set());
-    setSelectedEventIdxs(new Set());
-    setSelectedStatusIdxs(new Set());
-    setSavedExtractedDone(false);
-  }, [activeChapterId]);
+    if (!activeChapterId) {
+      setAnalysisState(null);
+      setAppliedIssueIds(new Set());
+      setSelectedNodeIdxs(new Set());
+      setSelectedEventIdxs(new Set());
+      setSelectedStatusIdxs(new Set());
+      setSelectedItemStatusIdxs(new Set());
+      setSavedExtractedDone(false);
+      return;
+    }
+
+    const localSnap = webStorage.getChapterAnalysis(activeChapterId);
+    const remoteSnap = activeChapter?.lastAnalysis?.result ? activeChapter.lastAnalysis : null;
+    const chosen =
+      localSnap && remoteSnap
+        ? localSnap.updatedAt >= remoteSnap.updatedAt
+          ? localSnap
+          : remoteSnap
+        : localSnap || remoteSnap;
+
+    if (chosen && chosen.result) {
+      const nextId = ++analysisReqRef.current;
+      setAnalysisState({
+        analysisId: nextId,
+        chapterId: activeChapterId,
+        result: chosen.result,
+      });
+      setAppliedIssueIds(new Set(chosen.appliedIssueIds || []));
+      setSelectedNodeIdxs(new Set((chosen.result.suggestedNodes || []).map((_, i) => i)));
+      setSelectedEventIdxs(new Set((chosen.result.suggestedEvents || []).map((_, i) => i)));
+      setSelectedStatusIdxs(new Set((chosen.result.characterStatusChanges || []).map((_, i) => i)));
+      setSelectedItemStatusIdxs(new Set((chosen.result.itemStatusChanges || []).map((_, i) => i)));
+      setSavedExtractedDone(Boolean(chosen.savedExtractedDone));
+    } else {
+      setAnalysisState(null);
+      setAppliedIssueIds(new Set());
+      setSelectedNodeIdxs(new Set());
+      setSelectedEventIdxs(new Set());
+      setSelectedStatusIdxs(new Set());
+      setSelectedItemStatusIdxs(new Set());
+      setSavedExtractedDone(false);
+    }
+  }, [activeChapterId, activeChapter?.lastAnalysis]);
 
   useEffect(() => {
     setSelectedWorldNodeId(null);
@@ -200,11 +260,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         setAnalysisError(res.message || 'Không thể phân tích chương lúc này.');
       } else {
         setAnalysisState({ analysisId: reqId, chapterId: targetChapterId, result: res.data });
-        setAppliedIssueIds(new Set());
+        const emptyApplied = new Set<string>();
+        setAppliedIssueIds(emptyApplied);
         setSelectedNodeIdxs(new Set((res.data.suggestedNodes || []).map((_, i) => i)));
         setSelectedEventIdxs(new Set((res.data.suggestedEvents || []).map((_, i) => i)));
         setSelectedStatusIdxs(new Set((res.data.characterStatusChanges || []).map((_, i) => i)));
+        setSelectedItemStatusIdxs(new Set((res.data.itemStatusChanges || []).map((_, i) => i)));
         setSavedExtractedDone(false);
+        persistAnalysisSnapshot(targetChapterId, res.data, emptyApplied, false);
         if (res.cached) {
           onNotify('Nội dung & thực thể liên quan gần như không đổi — giữ nguyên kết quả cũ (0 lượt AI).');
         }
@@ -325,7 +388,10 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const handleSaveExtractedToProject = async () => {
     if (!analysis || !analysisState) return;
     const totalSelected =
-      selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size;
+      selectedNodeIdxs.size +
+      selectedEventIdxs.size +
+      selectedStatusIdxs.size +
+      selectedItemStatusIdxs.size;
     if (totalSelected === 0 || savingExtracted) return;
 
     // Chế độ ngoại tuyến (chưa đăng nhập / dự án cục bộ): lưu trực tiếp vào danh sách node cục bộ
@@ -397,6 +463,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         onSaveLocalNodes?.(localCreated);
       }
       setSavedExtractedDone(true);
+      persistAnalysisSnapshot(analysisState.chapterId, analysis, appliedIssueIds, true);
       onNotify(
         `Đã tạo ${localCreated.length} node cục bộ (chế độ ngoại tuyến). Đăng nhập để đồng bộ lên App.`
       );
@@ -578,6 +645,30 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         }
       }
 
+      for (const idx of Array.from(selectedItemStatusIdxs)) {
+        const ic = analysis.itemStatusChanges?.[idx];
+        if (!ic || !ic.itemName?.trim()) continue;
+        const match = allCandidateNodes.find(
+          (n) =>
+            n.type === 'item' &&
+            n.name.trim().toLowerCase() === ic.itemName.trim().toLowerCase()
+        );
+        if (!match) {
+          failedCount += 1;
+          continue;
+        }
+        try {
+          await webApi.updateNode(match.id, {
+            status: ic.status,
+            statusEvent: ic.statusEvent || '',
+            holderOrLocation: ic.newHolderOrLocation || '',
+          });
+          updatedCount += 1;
+        } catch {
+          failedCount += 1;
+        }
+      }
+
       await onRefreshGraph();
 
       const isSameAnalysis =
@@ -588,6 +679,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         if (isSameAnalysis) {
           setSavedExtractedDone(true);
         }
+        persistAnalysisSnapshot(originChapterId, analysis, appliedIssueIds, true);
         onNotify(
           `Đã lưu ${createdCount} node mới${updatedCount > 0 ? ` và cập nhật ${updatedCount} trạng thái` : ''} vào dự án.`
         );
@@ -760,6 +852,12 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                               setAppliedIssueIds((prev) => {
                                 const next = new Set(prev);
                                 next.add(issue.id);
+                                persistAnalysisSnapshot(
+                                  analysisState.chapterId,
+                                  analysisState.result,
+                                  next,
+                                  savedExtractedDone
+                                );
                                 return next;
                               });
                               onNotify('Đã áp dụng gợi ý sửa vào bản thảo.');
@@ -786,7 +884,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
 
               {((analysis.suggestedNodes && analysis.suggestedNodes.length > 0) ||
                 (analysis.suggestedEvents && analysis.suggestedEvents.length > 0) ||
-                (analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0)) && (
+                (analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0) ||
+                (analysis.itemStatusChanges && analysis.itemStatusChanges.length > 0)) && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
                     Trích xuất Node từ chương
@@ -906,6 +1005,46 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     </div>
                   )}
 
+                  {analysis.itemStatusChanges && analysis.itemStatusChanges.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+                        TRẠNG THÁI VẬT PHẨM ({analysis.itemStatusChanges.length})
+                      </div>
+                      {analysis.itemStatusChanges.map((ic, idx) => (
+                        <label key={`${ic.itemName}-${idx}`} className="extract-check-row">
+                          <input
+                            type="checkbox"
+                            disabled={savedExtractedDone || savingExtracted}
+                            checked={selectedItemStatusIdxs.has(idx)}
+                            onChange={() =>
+                              setSelectedItemStatusIdxs((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(idx)) next.delete(idx);
+                                else next.add(idx);
+                                return next;
+                              })
+                            }
+                          />
+                          <div style={{ minWidth: 0, flex: 1, fontSize: 12.5 }}>
+                            <strong>{ic.itemName}</strong> →{' '}
+                            <span style={{ color: '#42b883', fontWeight: 600 }}>{ic.status}</span>
+                            {ic.newHolderOrLocation && (
+                              <div style={{ fontSize: 11.5, color: 'var(--accent)', marginTop: 2 }}>
+                                📍 {ic.status === 'Thất lạc' ? 'Đánh rơi tại' : 'Chủ mới / Vị trí'}:{' '}
+                                {ic.newHolderOrLocation}
+                              </div>
+                            )}
+                            {ic.reason && (
+                              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                                {ic.reason}
+                              </div>
+                            )}
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     className="primary-btn"
@@ -913,7 +1052,11 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     disabled={
                       savingExtracted ||
                       savedExtractedDone ||
-                      selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size === 0
+                      selectedNodeIdxs.size +
+                        selectedEventIdxs.size +
+                        selectedStatusIdxs.size +
+                        selectedItemStatusIdxs.size ===
+                        0
                     }
                     onClick={() => void handleSaveExtractedToProject()}
                   >
@@ -928,8 +1071,11 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     ) : (
                       <>
                         <CheckCircle2 size={14} /> Lưu{' '}
-                        {selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size} mục
-                        vào dự án
+                        {selectedNodeIdxs.size +
+                          selectedEventIdxs.size +
+                          selectedStatusIdxs.size +
+                          selectedItemStatusIdxs.size}{' '}
+                        mục vào dự án
                       </>
                     )}
                   </button>

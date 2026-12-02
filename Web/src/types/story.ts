@@ -33,6 +33,7 @@ export interface StoryChapter {
   desc?: string;
   content: string;
   events?: unknown[];
+  lastAnalysis?: PersistedChapterAnalysis | null;
   createdAt?: number;
   updatedAt?: number;
   isLocalOnly?: boolean;
@@ -177,7 +178,22 @@ export interface ChapterAnalysisResult {
     statusEvent?: string;
     reason?: string;
   }>;
+  itemStatusChanges?: Array<{
+    itemName: string;
+    status: 'Thất lạc' | 'Đã phá hủy' | 'Hư hại' | 'Nguyên vẹn' | string;
+    previousOwner?: string;
+    newHolderOrLocation?: string;
+    statusEvent?: string;
+    reason?: string;
+  }>;
   model?: string;
+}
+
+export interface PersistedChapterAnalysis {
+  result: ChapterAnalysisResult;
+  appliedIssueIds: string[];
+  savedExtractedDone: boolean;
+  updatedAt: number;
 }
 
 export interface AIChatMessage {

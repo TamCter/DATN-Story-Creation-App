@@ -1,6 +1,25 @@
 const crypto = require('crypto');
 const { runQuery } = require('../config/neo4j');
 
+function hydrateChapter(chapter) {
+  if (!chapter) return chapter;
+  if (typeof chapter.events === 'string') {
+    try {
+      chapter.events = JSON.parse(chapter.events);
+    } catch {
+      chapter.events = [];
+    }
+  }
+  if (typeof chapter.lastAnalysis === 'string') {
+    try {
+      chapter.lastAnalysis = JSON.parse(chapter.lastAnalysis);
+    } catch {
+      chapter.lastAnalysis = null;
+    }
+  }
+  return chapter;
+}
+
 /**
  * Lấy danh sách các Chapter của một Project
  */
@@ -15,17 +34,7 @@ async function getChaptersByProject(req, res, next) {
     `;
 
     const records = await runQuery(query, { projectId }, 'READ');
-    const chapters = records.map((r) => {
-      const chapter = r.c;
-      if (typeof chapter.events === 'string') {
-        try {
-          chapter.events = JSON.parse(chapter.events);
-        } catch {
-          chapter.events = [];
-        }
-      }
-      return chapter;
-    });
+    const chapters = records.map((r) => hydrateChapter(r.c));
 
     return res.json({
       success: true,
@@ -57,14 +66,7 @@ async function getChapterById(req, res, next) {
     }
 
     const row = records[0];
-    const chapter = row.c;
-    if (typeof chapter.events === 'string') {
-      try {
-        chapter.events = JSON.parse(chapter.events);
-      } catch {
-        chapter.events = [];
-      }
-    }
+    const chapter = hydrateChapter(row.c);
 
     return res.json({
       success: true,
@@ -181,7 +183,8 @@ async function createChapter(req, res, next) {
  */
 async function updateChapter(req, res, next) {
   const { id } = req.params;
-  const { chapterNumber, code, title, shortTitle, watermark, desc, content, events } = req.body || {};
+  const { chapterNumber, code, title, shortTitle, watermark, desc, content, events, lastAnalysis } =
+    req.body || {};
 
   let parsedChapterNumber = null;
   if (chapterNumber !== undefined) {
@@ -216,9 +219,14 @@ async function updateChapter(req, res, next) {
           c.desc = COALESCE($desc, c.desc),
           c.content = COALESCE($content, c.content),
           c.events = CASE WHEN $events IS NOT NULL THEN $events ELSE c.events END,
+          c.lastAnalysis = CASE WHEN $hasLastAnalysis THEN $lastAnalysis ELSE c.lastAnalysis END,
           c.updatedAt = timestamp()
       RETURN c
     `;
+
+    const hasLastAnalysis = lastAnalysis !== undefined;
+    const serializedLastAnalysis =
+      !hasLastAnalysis || lastAnalysis === null ? null : JSON.stringify(lastAnalysis);
 
     const records = await runQuery(query, {
       id,
@@ -230,20 +238,15 @@ async function updateChapter(req, res, next) {
       desc: desc ?? null,
       content: content ?? null,
       events: events !== undefined ? JSON.stringify(events) : null,
+      hasLastAnalysis,
+      lastAnalysis: serializedLastAnalysis,
     });
 
     if (!records.length || !records[0].c) {
       return res.status(404).json({ success: false, message: `Không tìm thấy chapter với ID: ${id}` });
     }
 
-    const updated = records[0].c;
-    if (typeof updated.events === 'string') {
-      try {
-        updated.events = JSON.parse(updated.events);
-      } catch {
-        updated.events = [];
-      }
-    }
+    const updated = hydrateChapter(records[0].c);
 
     return res.json({
       success: true,

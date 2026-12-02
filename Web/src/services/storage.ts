@@ -4,6 +4,7 @@ import type {
   ChapterOutline,
   DailyGoalState,
   EditorPreferences,
+  PersistedChapterAnalysis,
   ProjectOutline,
   StoryChapter,
   StoryProject,
@@ -19,6 +20,7 @@ const KEYS = {
   DRAFTS_PREFIX: 'story_web_draft_',
   OUTLINE_PREFIX: 'story_web_outline_',
   CHAPTER_VERSIONS_PREFIX: 'story_web_versions_',
+  CHAPTER_ANALYSIS_PREFIX: 'story_web_analysis_',
   LAST_PROJECT_ID: 'story_web_last_project_id',
   LAST_CHAPTER_ID: 'story_web_last_chapter_id',
 };
@@ -573,5 +575,24 @@ export const webStorage = {
 
   clearChapterDraftVersions(chapterId: string): void {
     safeRemove(KEYS.CHAPTER_VERSIONS_PREFIX + chapterId);
+  },
+
+  // Persisted Chapter Analysis (survives page reload & syncs with Neo4j :Chapter.lastAnalysis)
+  getChapterAnalysis(chapterId: string): PersistedChapterAnalysis | null {
+    const stored = safeRead<PersistedChapterAnalysis | null>(
+      KEYS.CHAPTER_ANALYSIS_PREFIX + chapterId,
+      null
+    );
+    if (!stored || typeof stored !== 'object' || !stored.result) return null;
+    return {
+      result: stored.result,
+      appliedIssueIds: Array.isArray(stored.appliedIssueIds) ? stored.appliedIssueIds : [],
+      savedExtractedDone: Boolean(stored.savedExtractedDone),
+      updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : 0,
+    };
+  },
+
+  saveChapterAnalysis(chapterId: string, snapshot: PersistedChapterAnalysis): boolean {
+    return safeWrite(KEYS.CHAPTER_ANALYSIS_PREFIX + chapterId, snapshot);
   },
 };

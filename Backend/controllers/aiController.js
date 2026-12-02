@@ -2907,6 +2907,7 @@ Phân loại mức độ severity:
   + Nhân quả & Mâu thuẫn: "cause" (nguyên nhân hoặc tên chính xác sự kiện trước để nối CAUSED_BY), "conflict", "outcome", "consequences", "impact".
   + Thực thể liên quan: "charactersInvolved" (mảng tên nhân vật tham gia để nối PARTICIPATED_IN), "characterRoles" (vai trò ngắn từng nhân vật), "itemsInvolved" (chỉ liệt kê tên các vật phẩm nhân vật tham gia thực sự mang theo/sử dụng trong sự kiện để hiển thị chuỗi Vật phẩm <--Sở hữu-- Nhân vật --Tham gia--> Sự kiện), "factionsInvolved" (chỉ liệt kê tên các tổ chức liên quan qua nhân vật tham gia để hiển thị chuỗi Tổ chức <--Tổ chức-- Nhân vật --Tham gia--> Sự kiện).
 - "characterStatusChanges": CHỈ ghi nhận khi diễn biến hiện tại trong chương thực sự làm nhân vật chuyển sang "Đã chết" hoặc "Hồi sinh" (không ghi vì hồi tưởng hay tin đồn).
+- "itemStatusChanges": CHỈ ghi nhận khi diễn biến hiện tại trong chương thực sự làm vật phẩm bị đánh rơi / đánh mất ("Thất lạc"), bị phá hủy ("Đã phá hủy"), bị hư hại ("Hư hại"), hoặc được chuyển giao / thu hồi về chủ mới ("Nguyên vẹn"). Ghi rõ previousOwner (chủ cũ nếu có), newHolderOrLocation (địa điểm đánh rơi hoặc chủ sở hữu mới, hoặc "" nếu không rõ), statusEvent và reason.
 
 DỮ LIỆU ĐỒ THỊ HIỆN TẠI CỦA DỰ ÁN:
 [Các chương trước]
@@ -3004,6 +3005,16 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
     {
       "characterName": "<Tên chính xác nhân vật>",
       "status": "Đã chết",
+      "statusEvent": "<Tên sự kiện gây ra thay đổi>",
+      "reason": "<Lý do ngắn gọn theo văn bản chương>"
+    }
+  ],
+  "itemStatusChanges": [
+    {
+      "itemName": "<Tên chính xác vật phẩm>",
+      "status": "<Thất lạc | Đã phá hủy | Hư hại | Nguyên vẹn>",
+      "previousOwner": "<Tên nhân vật vừa đánh rơi/chuyển giao hoặc chuỗi rỗng>",
+      "newHolderOrLocation": "<Tên địa điểm đánh rơi hoặc chủ sở hữu mới, hoặc chuỗi rỗng>",
       "statusEvent": "<Tên sự kiện gây ra thay đổi>",
       "reason": "<Lý do ngắn gọn theo văn bản chương>"
     }
@@ -3258,6 +3269,26 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         reason: cleanField(sc.reason),
       }));
 
+    const validItemStatuses = new Set(['Thất lạc', 'Đã phá hủy', 'Hư hại', 'Nguyên vẹn']);
+    const itemStatusChanges = (
+      Array.isArray(parsed.itemStatusChanges) ? parsed.itemStatusChanges : []
+    )
+      .filter(
+        (ic) =>
+          ic &&
+          typeof ic === 'object' &&
+          String(ic.itemName || '').trim() &&
+          validItemStatuses.has(String(ic.status || '').trim())
+      )
+      .map((ic) => ({
+        itemName: String(ic.itemName).trim(),
+        status: String(ic.status).trim(),
+        previousOwner: cleanField(ic.previousOwner),
+        newHolderOrLocation: cleanField(ic.newHolderOrLocation),
+        statusEvent: cleanField(ic.statusEvent),
+        reason: cleanField(ic.reason),
+      }));
+
     const responseData = {
       chapterNumber: resolvedChapterNumber,
       summary: String(parsed.summary || '').trim(),
@@ -3265,6 +3296,7 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       suggestedNodes,
       suggestedEvents: normalizedEvents,
       characterStatusChanges,
+      itemStatusChanges,
       contextOmissions,
       model: aiRes.model,
     };

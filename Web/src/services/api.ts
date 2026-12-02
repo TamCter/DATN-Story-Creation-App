@@ -346,7 +346,7 @@ class WebApiClient {
 
   async updateChapter(
     chapterId: string,
-    payload: Partial<Pick<StoryChapter, 'chapterNumber' | 'title' | 'desc' | 'content'>>
+    payload: Partial<Pick<StoryChapter, 'chapterNumber' | 'title' | 'desc' | 'content' | 'lastAnalysis'>>
   ) {
     return this.request<{ success: boolean; data: StoryChapter }>(
       `/chapters/${encodeURIComponent(chapterId)}`,

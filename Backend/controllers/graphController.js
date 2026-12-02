@@ -105,6 +105,13 @@ async function getProjectGraph(req, res, next) {
           chapter.events = [];
         }
       }
+      if (typeof chapter.lastAnalysis === 'string') {
+        try {
+          chapter.lastAnalysis = JSON.parse(chapter.lastAnalysis);
+        } catch {
+          chapter.lastAnalysis = null;
+        }
+      }
       return chapter;
     });
 

@@ -1186,37 +1186,155 @@ async function syncNodeRelationships(nodeId, projectId, nodeData) {
 
     // 2. VẬT PHẨM (Item)
     if (nodeType === 'item') {
-      // Người sở hữu -> Character
       const holder = cleanRelationalValue(nodeData.holderOrLocation);
-      if (holder) {
-        await runQuery(`
-          MATCH (c:StoryNode)-[r:RELATES_TO { category: 'OWNS' }]->(item:StoryNode { id: $nodeId })
-          WHERE c.name <> $holder AND c.id <> $holder
+      const itemStatusLower = String(nodeData.status || '').trim().toLowerCase();
+      const isLostOrDestroyed =
+        itemStatusLower.includes('thất lạc') ||
+        itemStatusLower.includes('đánh mất') ||
+        itemStatusLower.includes('đánh rơi') ||
+        itemStatusLower.includes('phá hủy') ||
+        itemStatusLower.includes('mất tích');
+
+      // Helper: gỡ tên vật phẩm khỏi trường weapon của các nhân vật không còn sở hữu
+      const stripItemFromFormerOwners = async (keepCharNameOrId = '') => {
+        const formerRows = await runQuery(
+          `
+          MATCH (c:StoryNode { type: 'character' })-[:BELONGS_TO]->(p:Project { id: $projectId })
+          WHERE c.weapon IS NOT NULL AND c.weapon <> ''
+            AND ($keep = '' OR (toLower(trim(c.name)) <> toLower($keep) AND c.id <> $keep))
+          RETURN c.id AS charId, c.weapon AS weapon
+          `,
+          { projectId, keep: keepCharNameOrId },
+          'READ'
+        );
+        const itemNameLower = nodeName.trim().toLowerCase();
+        for (const row of formerRows) {
+          const weapons = parseParticipantNames(row.weapon);
+          const filtered = weapons.filter(
+            (w) => w.trim().toLowerCase() !== itemNameLower && w.trim() !== nodeId
+          );
+          if (filtered.length !== weapons.length) {
+            const nextWeaponVal =
+              filtered.length === 0
+                ? ''
+                : filtered.length === 1
+                  ? filtered[0]
+                  : JSON.stringify(filtered);
+            await runQuery(
+              `MATCH (c:StoryNode { id: $charId }) SET c.weapon = $weapon, c.updatedAt = timestamp()`,
+              { charId: row.charId, weapon: nextWeaponVal },
+              'WRITE'
+            );
+          }
+        }
+      };
+
+      if (isLostOrDestroyed) {
+        // Cắt toàn bộ quan hệ sở hữu/trang bị hiện tại khi vật phẩm bị đánh rơi, thất lạc hoặc phá hủy
+        await runQuery(
+          `
+          MATCH (:StoryNode)-[r:RELATES_TO]->(item:StoryNode { id: $nodeId })
+          WHERE r.category IN ['OWNS', 'EQUIPPED']
           DELETE r
-        `, { nodeId, holder });
-        const charId = await findOrCreateProjectEntity(projectId, holder, 'character', {
-          role: 'TRUNG LẬP',
-          gender: 'Nam',
-          desc: `Người sở hữu ${nodeName}`,
-          status: 'Còn sống',
-        });
-        await runQuery(`
-          MATCH (item:StoryNode { id: $nodeId })
-          MATCH (c:StoryNode { id: $charId })
-          MERGE (c)-[r:RELATES_TO { category: 'OWNS' }]->(item)
-          ON CREATE SET r.id = 'link-' + c.id + '-' + item.id + '-holder',
-                        r.label = 'Sở hữu',
-                        r.type = 'solid',
-                        r.tone = 'possession',
-                        r.createdAt = timestamp()
-          ON MATCH SET r.label = 'Sở hữu',
-                       r.updatedAt = timestamp()
-        `, { nodeId, charId });
+          `,
+          { nodeId }
+        );
+        await stripItemFromFormerOwners('');
+
+        if (holder) {
+          await runQuery(
+            `
+            MATCH (item:StoryNode { id: $nodeId })-[r:RELATES_TO { category: 'DROPPED_AT' }]->(loc:StoryNode)
+            WHERE toLower(trim(loc.name)) <> toLower($holder) AND loc.id <> $holder
+            DELETE r
+            `,
+            { nodeId, holder }
+          );
+          const locId = await findOrCreateProjectEntity(projectId, holder, 'location', {
+            role: 'ĐỊA DANH',
+            region: 'Miền Đông',
+            dangerLevel: 'Bình thường',
+            climate: 'Ôn hòa',
+            desc: `Nơi đánh rơi / thất lạc ${nodeName}`,
+            status: 'Hoạt động',
+          });
+          await runQuery(
+            `
+            MATCH (item:StoryNode { id: $nodeId })
+            MATCH (loc:StoryNode { id: $locId })
+            MERGE (item)-[r:RELATES_TO { category: 'DROPPED_AT' }]->(loc)
+            ON CREATE SET r.id = 'link-' + item.id + '-' + loc.id + '-dropped',
+                          r.label = 'Đánh rơi tại',
+                          r.type = 'dashed',
+                          r.tone = 'location',
+                          r.createdAt = timestamp()
+            ON MATCH SET r.label = 'Đánh rơi tại',
+                         r.updatedAt = timestamp()
+            `,
+            { nodeId, locId }
+          );
+        } else {
+          await runQuery(
+            `
+            MATCH (item:StoryNode { id: $nodeId })-[r:RELATES_TO { category: 'DROPPED_AT' }]->(:StoryNode)
+            DELETE r
+            `,
+            { nodeId }
+          );
+        }
       } else {
-        await runQuery(`
-          MATCH (:StoryNode)-[r:RELATES_TO { category: 'OWNS' }]->(item:StoryNode { id: $nodeId })
+        // Vật phẩm đang hoạt động/nguyên vẹn: xóa cạnh đánh rơi cũ nếu đã được thu hồi
+        await runQuery(
+          `
+          MATCH (item:StoryNode { id: $nodeId })-[r:RELATES_TO { category: 'DROPPED_AT' }]->(:StoryNode)
           DELETE r
-        `, { nodeId });
+          `,
+          { nodeId }
+        );
+
+        // Người sở hữu -> Character
+        if (holder) {
+          await runQuery(
+            `
+            MATCH (c:StoryNode)-[r:RELATES_TO]->(item:StoryNode { id: $nodeId })
+            WHERE r.category IN ['OWNS', 'EQUIPPED']
+              AND toLower(trim(c.name)) <> toLower($holder) AND c.id <> $holder
+            DELETE r
+            `,
+            { nodeId, holder }
+          );
+          await stripItemFromFormerOwners(holder);
+          const charId = await findOrCreateProjectEntity(projectId, holder, 'character', {
+            role: 'TRUNG LẬP',
+            gender: 'Nam',
+            desc: `Người sở hữu ${nodeName}`,
+            status: 'Còn sống',
+          });
+          await runQuery(
+            `
+            MATCH (item:StoryNode { id: $nodeId })
+            MATCH (c:StoryNode { id: $charId })
+            MERGE (c)-[r:RELATES_TO { category: 'OWNS' }]->(item)
+            ON CREATE SET r.id = 'link-' + c.id + '-' + item.id + '-holder',
+                          r.label = 'Sở hữu',
+                          r.type = 'solid',
+                          r.tone = 'possession',
+                          r.createdAt = timestamp()
+            ON MATCH SET r.label = 'Sở hữu',
+                         r.updatedAt = timestamp()
+            `,
+            { nodeId, charId }
+          );
+        } else {
+          await runQuery(
+            `
+            MATCH (:StoryNode)-[r:RELATES_TO]->(item:StoryNode { id: $nodeId })
+            WHERE r.category IN ['OWNS', 'EQUIPPED']
+            DELETE r
+            `,
+            { nodeId }
+          );
+        }
       }
 
       // Nguồn gốc -> Location
