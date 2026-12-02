@@ -885,13 +885,12 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       }
 
       window.addEventListener('message', handleIncomingMessage);
-      sendToApp({ type: 'READY' });
-
       window.addEventListener('resize', resize);
       resize();
       initNodes(initialNodes);
       initEdges(initialEdges);
       wakePhysics();
+      sendToApp({ type: 'READY' });
       requestAnimationFrame(tick);
     })();
   </script>

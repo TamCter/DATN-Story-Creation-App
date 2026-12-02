@@ -427,9 +427,30 @@ export default function GraphScreen() {
     };
 
     chapterEventNodes.forEach((ev) => {
+      addMatchedByType(parseEventParticipants(ev.location), 'location');
       addMatchedByType(parseEventParticipants(ev.charactersInvolved || ev.characters), 'character');
       addMatchedByType(parseEventParticipants(ev.itemsInvolved), 'item');
       addMatchedByType(parseEventParticipants(ev.factionsInvolved), 'faction');
+    });
+
+    // Kéo thêm vũ khí / vật phẩm sở hữu của các nhân vật tham gia chương
+    const participatingCharIds = new Set(
+      Array.from(relatedNodeIds).filter((id) => nodeById.get(id)?.type === 'character')
+    );
+    visibleLinks.forEach((link) => {
+      const cat = (link.category || '').trim().toUpperCase();
+      if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
+      if (participatingCharIds.has(link.source) && nodeById.get(link.target)?.type === 'item') {
+        relatedNodeIds.add(link.target);
+      } else if (participatingCharIds.has(link.target) && nodeById.get(link.source)?.type === 'item') {
+        relatedNodeIds.add(link.source);
+      }
+    });
+    participatingCharIds.forEach((charId) => {
+      const charNode = nodeById.get(charId);
+      if (charNode?.weapon) {
+        addMatchedByType(parseEventParticipants(charNode.weapon), 'item');
+      }
     });
 
     return visibleNodes.filter((node) => relatedNodeIds.has(node.id));

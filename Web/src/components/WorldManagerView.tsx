@@ -17,6 +17,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { webApi } from '../services/api';
+import { parseStringList } from '../constants/nodeOptions';
 import { generateGraphHtml } from '../utils/generateGraphHtml';
 import {
   createEmptyNodeForm,
@@ -152,38 +153,209 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  // Filtered nodes & links for Graph Canvas (supporting chapter filter)
-  const visibleGraphNodes = useMemo(() => {
-    if (chapterFilter === 'all') return nodes;
+  // Full graph links with derived EVENT_LOCATION / PARTICIPATED_IN / EQUIPPED fallbacks
+  const fullGraphLinks = useMemo(() => {
+    const normKey = (s?: string) => String(s || '').normalize('NFC').trim().toLowerCase();
+    const nodeByTypeAndName = new Map<string, StoryNode>();
+    nodes.forEach((n) => {
+      const key = `${n.type}:${normKey(n.name)}`;
+      if (!nodeByTypeAndName.has(key)) nodeByTypeAndName.set(key, n);
+    });
+    const resolveByType = (raw: string, targetType: StoryNodeType): StoryNode | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const byId = nodeById.get(trimmed);
+      if (byId && byId.type === targetType) return byId;
+      return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
+    };
+
+    const toSemanticGroup = (cat?: string): string => {
+      const upper = (cat || '').trim().toUpperCase();
+      if (upper === 'OWNS' || upper === 'EQUIPPED') return 'POSSESSION';
+      return upper || 'RELATED';
+    };
+
+    const existingSemanticPairs = new Set<string>();
+    links.forEach((l) => {
+      const catUpper = (l.category || '').trim().toUpperCase();
+      if (catUpper && CHAPTER_HIDDEN_CATEGORIES.has(catUpper)) return;
+      const sem = toSemanticGroup(catUpper);
+      existingSemanticPairs.add(`${l.source}::${l.target}::${sem}`);
+      existingSemanticPairs.add(`${l.target}::${l.source}::${sem}`);
+    });
+    const extraLinks: StoryLink[] = [];
+    const addDerived = (dl: StoryLink) => {
+      const sem = toSemanticGroup(dl.category);
+      const pairKey = `${dl.source}::${dl.target}::${sem}`;
+      if (existingSemanticPairs.has(pairKey)) return;
+      existingSemanticPairs.add(pairKey);
+      existingSemanticPairs.add(`${dl.target}::${dl.source}::${sem}`);
+      extraLinks.push(dl);
+    };
+
+    nodes.forEach((n) => {
+      if (n.type === 'event') {
+        parseStringList(n.location).forEach((locName) => {
+          const loc = resolveByType(locName, 'location');
+          if (loc) {
+            addDerived({
+              id: `derived-loc-${n.id}-${loc.id}`,
+              source: n.id,
+              target: loc.id,
+              label: 'Diễn ra tại',
+              category: 'EVENT_LOCATION',
+              type: 'dashed',
+              tone: 'location',
+            });
+          }
+        });
+        parseStringList(n.charactersInvolved || n.characters).forEach((charName) => {
+          const ch = resolveByType(charName, 'character');
+          if (ch) {
+            addDerived({
+              id: `derived-part-${ch.id}-${n.id}`,
+              source: ch.id,
+              target: n.id,
+              label: 'Tham gia',
+              category: 'PARTICIPATED_IN',
+              type: 'solid',
+              tone: 'event',
+            });
+          }
+        });
+      } else if (n.type === 'character') {
+        parseStringList(n.weapon).forEach((weaponName) => {
+          const item = resolveByType(weaponName, 'item');
+          if (item) {
+            addDerived({
+              id: `derived-weapon-${n.id}-${item.id}`,
+              source: n.id,
+              target: item.id,
+              label: 'Sở hữu / Sử dụng',
+              category: 'EQUIPPED',
+              type: 'solid',
+              tone: 'possession',
+            });
+          }
+        });
+      }
+    });
+
+    return extraLinks.length > 0 ? [...links, ...extraLinks] : links;
+  }, [links, nodeById, nodes]);
+
+  // Filtered nodes & links for Graph Canvas (supporting both full graph & chapter filter)
+  const chapterFilteredGraph = useMemo(() => {
+    if (chapterFilter === 'all') {
+      return { nodes, links: fullGraphLinks };
+    }
+
+    const normKey = (s?: string) => String(s || '').normalize('NFC').trim().toLowerCase();
+    const nodeByTypeAndName = new Map<string, StoryNode>();
+    nodes.forEach((n) => {
+      const key = `${n.type}:${normKey(n.name)}`;
+      if (!nodeByTypeAndName.has(key)) nodeByTypeAndName.set(key, n);
+    });
+    const resolveByType = (raw: string, targetType: StoryNodeType): StoryNode | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const byId = nodeById.get(trimmed);
+      if (byId && byId.type === targetType) return byId;
+      return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
+    };
+
     const targetChapter = chapters.find((c) => c.id === chapterFilter);
-    const chEvents = nodes.filter(
-      (n) =>
-        n.type === 'event' &&
-        (n.chapter === chapterFilter ||
-          (targetChapter &&
-            (n.chapter === targetChapter.title ||
-              n.chapter === targetChapter.code ||
-              n.chapter === `Chương ${targetChapter.chapterNumber}`)))
-    );
+    const chTitleLower = normKey(targetChapter?.title);
+    const chCodeLower = normKey(targetChapter?.code);
+    const chNumStr = targetChapter ? String(targetChapter.chapterNumber) : '';
+    const chNumLabelLower = targetChapter ? `chương ${targetChapter.chapterNumber}` : '';
+    const chNumPrefixRe = targetChapter
+      ? new RegExp(`^chương\\s*0*${targetChapter.chapterNumber}(?:$|[:\\-\\s])`, 'i')
+      : null;
+
+    const chEvents = nodes.filter((n) => {
+      if (n.type !== 'event') return false;
+      const rawCh = String(n.chapter || '').trim();
+      if (!rawCh) return false;
+      if (rawCh === chapterFilter) return true;
+      const rawLower = normKey(rawCh);
+      return Boolean(
+        targetChapter &&
+          (rawLower === chNumStr ||
+            (chTitleLower && rawLower === chTitleLower) ||
+            (chCodeLower && rawLower === chCodeLower) ||
+            (chNumLabelLower && rawLower === chNumLabelLower) ||
+            (chNumPrefixRe && chNumPrefixRe.test(rawLower)))
+      );
+    });
+
     const eventIds = new Set<string>(chEvents.map((e) => e.id));
     const ids = new Set<string>(eventIds);
-    links.forEach((l) => {
+
+    // 1-hop neighbors directly linked to chapter events (including derived EVENT_LOCATION & PARTICIPATED_IN)
+    fullGraphLinks.forEach((l) => {
       if (eventIds.has(l.source)) ids.add(l.target);
       if (eventIds.has(l.target)) ids.add(l.source);
     });
-    return nodes.filter((n) => ids.has(n.id));
-  }, [chapterFilter, chapters, links, nodes]);
 
-  const visibleGraphLinks = useMemo(() => {
-    const visibleIds = new Set(visibleGraphNodes.map((n) => n.id));
-    return links.filter((l) => {
-      if (!visibleIds.has(l.source) || !visibleIds.has(l.target)) return false;
-      if (chapterFilter !== 'all' && l.category && CHAPTER_HIDDEN_CATEGORIES.has(l.category)) {
-        return false;
+    // Ensure EVERY event currently visible in the chapter graph also pulls its location, items, and factions
+    const visibleEventIds = new Set<string>(
+      Array.from(ids).filter((id) => nodeById.get(id)?.type === 'event')
+    );
+    fullGraphLinks.forEach((l) => {
+      const cat = (l.category || '').trim().toUpperCase();
+      if (cat !== 'EVENT_LOCATION') return;
+      if (visibleEventIds.has(l.source)) ids.add(l.target);
+      else if (visibleEventIds.has(l.target)) ids.add(l.source);
+    });
+    visibleEventIds.forEach((evId) => {
+      const ev = nodeById.get(evId);
+      if (!ev) return;
+      parseStringList(ev.location).forEach((locName) => {
+        const loc = resolveByType(locName, 'location');
+        if (loc) ids.add(loc.id);
+      });
+      parseStringList(ev.itemsInvolved).forEach((itemName) => {
+        const it = resolveByType(itemName, 'item');
+        if (it) ids.add(it.id);
+      });
+      parseStringList(ev.factionsInvolved).forEach((facName) => {
+        const fac = resolveByType(facName, 'faction');
+        if (fac) ids.add(fac.id);
+      });
+    });
+
+    // Pull weapons / owned items of characters participating in this chapter (2nd hop: Item <-- Character --> Event)
+    const participatingCharIds = new Set<string>(
+      Array.from(ids).filter((id) => nodeById.get(id)?.type === 'character')
+    );
+
+    fullGraphLinks.forEach((l) => {
+      const cat = (l.category || '').trim().toUpperCase();
+      if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
+      if (participatingCharIds.has(l.source) && nodeById.get(l.target)?.type === 'item') {
+        ids.add(l.target);
+      } else if (participatingCharIds.has(l.target) && nodeById.get(l.source)?.type === 'item') {
+        ids.add(l.source);
       }
+    });
+
+    const filteredNodes = nodes.filter((n) => ids.has(n.id));
+    const visibleIds = new Set(filteredNodes.map((n) => n.id));
+    const filteredLinks = fullGraphLinks.filter((l) => {
+      if (!visibleIds.has(l.source) || !visibleIds.has(l.target)) return false;
+      if (l.category && CHAPTER_HIDDEN_CATEGORIES.has(l.category.toUpperCase())) return false;
       return true;
     });
-  }, [chapterFilter, links, visibleGraphNodes]);
+
+    return {
+      nodes: filteredNodes,
+      links: filteredLinks,
+    };
+  }, [chapterFilter, chapters, fullGraphLinks, nodeById, nodes]);
+
+  const visibleGraphNodes = chapterFilteredGraph.nodes;
+  const visibleGraphLinks = chapterFilteredGraph.links;
 
   // Generate graph HTML once per mount; subsequent updates stream via postMessage
   const initialGraphHtml = useMemo(
@@ -246,7 +418,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
           if (pendingFocusRef.current) {
             const pending = pendingFocusRef.current;
             pendingFocusRef.current = null;
-            postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+            postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
             if (pending.kind === 'node') {
               postToGraph({ type: 'FOCUS_NODE', nodeId: pending.nodeId });
               setSelectedNodeId(pending.nodeId);
@@ -285,7 +457,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [links, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
+  }, [fullGraphLinks, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
 
   const handleFocusNodeOnGraph = (nodeId: string) => {
     const wasFiltered = chapterFilter !== 'all';
@@ -293,7 +465,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setSelectedNodeId(nodeId);
     if (subTab === 'graph' && iframeReadyRef.current) {
       if (wasFiltered) {
-        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
       }
       postToGraph({ type: 'FOCUS_NODE', nodeId });
     } else {
@@ -308,7 +480,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setSelectedNodeId(sourceId);
     if (subTab === 'graph' && iframeReadyRef.current) {
       if (wasFiltered) {
-        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
       }
       postToGraph({ type: 'FOCUS_RELATION', sourceId, targetId });
     } else {

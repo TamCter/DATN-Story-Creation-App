@@ -18,11 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
+import { webStorage } from '../services/storage';
 import type {
   AIChatMessage,
   AuthUser,
   ChapterAnalysisIssue,
   ChapterAnalysisResult,
+  PersistedChapterAnalysis,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -41,6 +43,7 @@ interface RightAssistantPanelProps {
   onInsertText: (text: string, expectedChapterId?: string) => boolean;
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
+  onSaveLocalNodes?: (newNodes: StoryNode[]) => void;
   onAnalyzingChange?: (analyzing: boolean) => void;
   aiBusy?: boolean;
   activeAiTask?: string | null;
@@ -78,6 +81,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   onInsertText,
   onReplaceQuote,
   onRefreshGraph,
+  onSaveLocalNodes,
   onAnalyzingChange,
   aiBusy = false,
   activeAiTask = null,
@@ -106,10 +110,12 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [selectedNodeIdxs, setSelectedNodeIdxs] = useState<Set<number>>(() => new Set());
   const [selectedEventIdxs, setSelectedEventIdxs] = useState<Set<number>>(() => new Set());
   const [selectedStatusIdxs, setSelectedStatusIdxs] = useState<Set<number>>(() => new Set());
+  const [selectedItemStatusIdxs, setSelectedItemStatusIdxs] = useState<Set<number>>(() => new Set());
   const [savingExtracted, setSavingExtracted] = useState(false);
   const [savedExtractedDone, setSavedExtractedDone] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const analysisReqRef = useRef(0);
+  const restoredAnalysisIdRef = useRef(-1);
   const savedKeysByAnalysisRef = useRef<Map<number, Set<string>>>(new Map());
   const savedNodesByAnalysisRef = useRef<Map<number, StoryNode[]>>(new Map());
 
@@ -123,15 +129,81 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [worldType, setWorldType] = useState<StoryNodeType | 'all'>('all');
   const [selectedWorldNodeId, setSelectedWorldNodeId] = useState<string | null>(null);
 
-  // Clear visible chapter-specific error & applied-issue state when switching chapters
+  const snapshotWriteChainRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  const persistAnalysisSnapshot = (
+    chapterId: string,
+    result: ChapterAnalysisResult,
+    nextAppliedIds: Set<string>,
+    nextSavedDone: boolean
+  ) => {
+    const snapshot: PersistedChapterAnalysis = {
+      result,
+      appliedIssueIds: Array.from(nextAppliedIds),
+      savedExtractedDone: nextSavedDone,
+      updatedAt: Date.now(),
+    };
+    webStorage.saveChapterAnalysis(chapterId, snapshot);
+    if (user && activeProject && !activeProject.isLocalOnly && !activeChapter?.isLocalOnly) {
+      const prev = snapshotWriteChainRef.current.get(chapterId) || Promise.resolve();
+      const next = prev
+        .catch(() => {})
+        .then(() =>
+          webApi.updateChapter(chapterId, { lastAnalysis: snapshot }).catch(() => {
+            // Giữ bản lưu cục bộ nếu mạng tạm gián đoạn
+          })
+        )
+        .then(() => {});
+      snapshotWriteChainRef.current.set(chapterId, next);
+    }
+  };
+
+  // Restore persisted chapter analysis when switching chapters or reloading the page
   useEffect(() => {
     setAnalysisError('');
-    setAppliedIssueIds(new Set());
-    setSelectedNodeIdxs(new Set());
-    setSelectedEventIdxs(new Set());
-    setSelectedStatusIdxs(new Set());
-    setSavedExtractedDone(false);
-  }, [activeChapterId]);
+    if (!activeChapterId) {
+      setAnalysisState(null);
+      setAppliedIssueIds(new Set());
+      setSelectedNodeIdxs(new Set());
+      setSelectedEventIdxs(new Set());
+      setSelectedStatusIdxs(new Set());
+      setSelectedItemStatusIdxs(new Set());
+      setSavedExtractedDone(false);
+      return;
+    }
+
+    const localSnap = webStorage.getChapterAnalysis(activeChapterId);
+    const remoteSnap = activeChapter?.lastAnalysis?.result ? activeChapter.lastAnalysis : null;
+    const chosen =
+      localSnap && remoteSnap
+        ? localSnap.updatedAt >= remoteSnap.updatedAt
+          ? localSnap
+          : remoteSnap
+        : localSnap || remoteSnap;
+
+    if (chosen && chosen.result) {
+      const nextId = restoredAnalysisIdRef.current--;
+      setAnalysisState({
+        analysisId: nextId,
+        chapterId: activeChapterId,
+        result: chosen.result,
+      });
+      setAppliedIssueIds(new Set(chosen.appliedIssueIds || []));
+      setSelectedNodeIdxs(new Set((chosen.result.suggestedNodes || []).map((_, i) => i)));
+      setSelectedEventIdxs(new Set((chosen.result.suggestedEvents || []).map((_, i) => i)));
+      setSelectedStatusIdxs(new Set((chosen.result.characterStatusChanges || []).map((_, i) => i)));
+      setSelectedItemStatusIdxs(new Set((chosen.result.itemStatusChanges || []).map((_, i) => i)));
+      setSavedExtractedDone(Boolean(chosen.savedExtractedDone));
+    } else {
+      setAnalysisState(null);
+      setAppliedIssueIds(new Set());
+      setSelectedNodeIdxs(new Set());
+      setSelectedEventIdxs(new Set());
+      setSelectedStatusIdxs(new Set());
+      setSelectedItemStatusIdxs(new Set());
+      setSavedExtractedDone(false);
+    }
+  }, [activeChapterId, activeChapter?.lastAnalysis]);
 
   useEffect(() => {
     setSelectedWorldNodeId(null);
@@ -164,10 +236,6 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   }, [nodes, worldQuery, worldType]);
 
   const handleAnalyze = async (forceRefresh = false) => {
-    if (!user) {
-      onOpenAuth();
-      return;
-    }
     if (!activeChapter || !activeChapter.content.trim()) {
       setAnalysisError('Hãy viết ít nhất vài câu trước khi kiểm tra chương.');
       return;
@@ -202,11 +270,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         setAnalysisError(res.message || 'Không thể phân tích chương lúc này.');
       } else {
         setAnalysisState({ analysisId: reqId, chapterId: targetChapterId, result: res.data });
-        setAppliedIssueIds(new Set());
+        const emptyApplied = new Set<string>();
+        setAppliedIssueIds(emptyApplied);
         setSelectedNodeIdxs(new Set((res.data.suggestedNodes || []).map((_, i) => i)));
         setSelectedEventIdxs(new Set((res.data.suggestedEvents || []).map((_, i) => i)));
         setSelectedStatusIdxs(new Set((res.data.characterStatusChanges || []).map((_, i) => i)));
+        setSelectedItemStatusIdxs(new Set((res.data.itemStatusChanges || []).map((_, i) => i)));
         setSavedExtractedDone(false);
+        persistAnalysisSnapshot(targetChapterId, res.data, emptyApplied, false);
         if (res.cached) {
           onNotify('Nội dung & thực thể liên quan gần như không đổi — giữ nguyên kết quả cũ (0 lượt AI).');
         }
@@ -325,17 +396,101 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   };
 
   const handleSaveExtractedToProject = async () => {
-    if (!user) {
-      onOpenAuth();
-      return;
-    }
-    if (!activeProject || activeProject.isLocalOnly || !analysis || !analysisState) {
-      onNotify('Hãy đăng nhập và mở dự án đồng bộ để lưu node vào đồ thị.');
-      return;
-    }
+    if (!analysis || !analysisState) return;
     const totalSelected =
-      selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size;
+      selectedNodeIdxs.size +
+      selectedEventIdxs.size +
+      selectedStatusIdxs.size +
+      selectedItemStatusIdxs.size;
     if (totalSelected === 0 || savingExtracted) return;
+
+    // Chế độ ngoại tuyến (chưa đăng nhập / dự án cục bộ): lưu trực tiếp vào danh sách node cục bộ
+    if (!user || !activeProject || activeProject.isLocalOnly) {
+      const existingLocalKeys = new Set(
+        nodes.map((n) => `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`)
+      );
+      const localCreated: StoryNode[] = [];
+      const now = Date.now();
+      for (const idx of Array.from(selectedNodeIdxs)) {
+        const sn = analysis.suggestedNodes?.[idx];
+        if (!sn || !sn.name?.trim()) continue;
+        const key = `${sn.type.toLowerCase()}::${sn.name.trim().toLowerCase()}`;
+        if (existingLocalKeys.has(key)) continue;
+        existingLocalKeys.add(key);
+        localCreated.push({
+          id: `local-node-${now}-${idx}`,
+          type: sn.type,
+          name: sn.name.trim(),
+          role: sn.role || '',
+          desc: sn.desc || '',
+          status: sn.status || '',
+          gender: sn.gender || '',
+          dob: sn.dob || '',
+          age: sn.age || '',
+          birthplace: sn.birthplace || '',
+          weapon: sn.weapon || '',
+          sect: sn.sect || '',
+          personality: sn.personality || '',
+          rarity: sn.rarity || '',
+          origin: sn.origin || '',
+          element: sn.element || '',
+          holderOrLocation: sn.holderOrLocation || '',
+          region: sn.region || '',
+          climate: sn.climate || '',
+          terrain: sn.terrain || '',
+          dangerLevel: sn.dangerLevel || '',
+          ruler: sn.ruler || '',
+          subType: sn.subType || '',
+          alignment: sn.alignment || '',
+          leader: sn.leader || '',
+          headquarters: sn.headquarters || '',
+          motto: sn.motto || '',
+        });
+      }
+      for (const idx of Array.from(selectedEventIdxs)) {
+        const ev = analysis.suggestedEvents?.[idx];
+        if (!ev || !ev.name?.trim()) continue;
+        const key = `event::${ev.name.trim().toLowerCase()}`;
+        if (existingLocalKeys.has(key)) continue;
+        existingLocalKeys.add(key);
+        localCreated.push({
+          id: `local-event-${now}-${idx}`,
+          type: 'event',
+          name: ev.name.trim(),
+          desc: ev.desc || '',
+          chapter: activeChapter?.title || `Chương ${activeChapter?.chapterNumber || 1}`,
+          time: ev.time || '',
+          location: ev.location || '',
+          eventType: ev.eventType || '',
+          importance: ev.importance || '',
+          arcName: ev.arcName || '',
+          sequenceOrder: ev.sequenceOrder || '',
+          cause: ev.cause || '',
+          conflict: ev.conflict || '',
+          outcome: ev.outcome || '',
+          consequences: ev.consequences || '',
+          impact: ev.impact || '',
+          charactersInvolved: Array.isArray(ev.charactersInvolved)
+            ? ev.charactersInvolved.join(', ')
+            : '',
+          characterRoles: ev.characterRoles || '',
+          itemsInvolved: Array.isArray(ev.itemsInvolved) ? ev.itemsInvolved.join(', ') : '',
+          factionsInvolved: Array.isArray(ev.factionsInvolved) ? ev.factionsInvolved.join(', ') : '',
+        });
+      }
+      if (localCreated.length === 0) {
+        onNotify('Các node đã chọn đều đã tồn tại trong dự án cục bộ.');
+        return;
+      }
+      onSaveLocalNodes?.(localCreated);
+      setSavedExtractedDone(true);
+      // Local nodes live in memory only, so keep savedExtractedDone=false in persisted snapshot across reloads
+      persistAnalysisSnapshot(analysisState.chapterId, analysis, appliedIssueIds, false);
+      onNotify(
+        `Đã tạo ${localCreated.length} node cục bộ (chế độ ngoại tuyến). Đăng nhập để đồng bộ lên App.`
+      );
+      return;
+    }
 
     const originAnalysisId = analysisState.analysisId;
     const originChapterId = analysisState.chapterId;
@@ -512,6 +667,44 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         }
       }
 
+      for (const idx of Array.from(selectedItemStatusIdxs)) {
+        const ic = analysis.itemStatusChanges?.[idx];
+        if (!ic || !ic.itemName?.trim()) continue;
+        const match = allCandidateNodes.find(
+          (n) =>
+            n.type === 'item' &&
+            n.name.trim().toLowerCase() === ic.itemName.trim().toLowerCase()
+        );
+        if (!match) {
+          failedCount += 1;
+          continue;
+        }
+        try {
+          const statusLower = String(ic.status || '').trim().toLowerCase();
+          const isLostOrDestroyed =
+            statusLower.includes('thất lạc') ||
+            statusLower.includes('đánh mất') ||
+            statusLower.includes('đánh rơi') ||
+            statusLower.includes('phá hủy') ||
+            statusLower.includes('mất tích');
+          const resolvedHolderOrLocation = isLostOrDestroyed
+            ? allowRelVal('location', ic.newHolderOrLocation)
+            : allowRelVal('character', ic.newHolderOrLocation);
+          await webApi.updateNode(match.id, {
+            status: ic.status,
+            ...(ic.statusEvent ? { statusEvent: ic.statusEvent } : {}),
+            ...(resolvedHolderOrLocation
+              ? { holderOrLocation: resolvedHolderOrLocation }
+              : isLostOrDestroyed
+                ? { holderOrLocation: '' }
+                : {}),
+          });
+          updatedCount += 1;
+        } catch {
+          failedCount += 1;
+        }
+      }
+
       await onRefreshGraph();
 
       const isSameAnalysis =
@@ -521,6 +714,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       if (failedCount === 0) {
         if (isSameAnalysis) {
           setSavedExtractedDone(true);
+          persistAnalysisSnapshot(originChapterId, analysis, appliedIssueIds, true);
         }
         onNotify(
           `Đã lưu ${createdCount} node mới${updatedCount > 0 ? ` và cập nhật ${updatedCount} trạng thái` : ''} vào dự án.`
@@ -588,6 +782,22 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
             <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '0 0 10px' }}>
               Kiểm tra mâu thuẫn bản thảo bạn tự viết và tự động trích xuất nhân vật, địa điểm, vật phẩm, tổ chức, sự kiện để lưu vào dự án.
             </p>
+            {!user && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: 'var(--accent)',
+                  background: 'var(--accent-soft, rgba(229,169,60,0.12))',
+                  border: '1px solid rgba(229,169,60,0.3)',
+                  borderRadius: 8,
+                  padding: '6px 9px',
+                  marginBottom: 10,
+                  lineHeight: 1.45,
+                }}
+              >
+                Chế độ ngoại tuyến: chỉ hỗ trợ <strong>Phân tích &amp; Tạo node</strong> (hạn mức giảm còn 5 lượt/ngày). Đăng nhập để mở khóa toàn bộ AI.
+              </div>
+            )}
             <button
               type="button"
               className="primary-btn"
@@ -665,21 +875,25 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                         <button
                           type="button"
                           className="icon-btn bordered"
-                          disabled={isApplied || analyzing}
+                          disabled={isApplied || analyzing || savingExtracted}
                           style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontSize: 12 }}
                           onClick={() => {
-                            if (isApplied || analyzing) return;
+                            if (isApplied || analyzing || savingExtracted) return;
                             const ok = onReplaceQuote(
                               issue.quote,
                               issue.suggestedRewrite!,
                               analysisState.chapterId
                             );
                             if (ok) {
-                              setAppliedIssueIds((prev) => {
-                                const next = new Set(prev);
-                                next.add(issue.id);
-                                return next;
-                              });
+                              const next = new Set(appliedIssueIds);
+                              next.add(issue.id);
+                              setAppliedIssueIds(next);
+                              persistAnalysisSnapshot(
+                                analysisState.chapterId,
+                                analysisState.result,
+                                next,
+                                savedExtractedDone
+                              );
                               onNotify('Đã áp dụng gợi ý sửa vào bản thảo.');
                             } else {
                               onNotify('Không tìm thấy chính xác đoạn trích dẫn trong bản thảo.');
@@ -704,7 +918,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
 
               {((analysis.suggestedNodes && analysis.suggestedNodes.length > 0) ||
                 (analysis.suggestedEvents && analysis.suggestedEvents.length > 0) ||
-                (analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0)) && (
+                (analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0) ||
+                (analysis.itemStatusChanges && analysis.itemStatusChanges.length > 0)) && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
                     Trích xuất Node từ chương
@@ -790,7 +1005,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     </div>
                   )}
 
-                  {analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0 && (
+                  {Boolean(user && activeProject && !activeProject.isLocalOnly) &&
+                    analysis.characterStatusChanges &&
+                    analysis.characterStatusChanges.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
                         CẬP NHẬT TRẠNG THÁI ({analysis.characterStatusChanges.length})
@@ -824,33 +1041,78 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    style={{ width: '100%' }}
-                    disabled={
-                      savingExtracted ||
-                      savedExtractedDone ||
-                      selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size === 0
-                    }
-                    onClick={() => void handleSaveExtractedToProject()}
-                  >
-                    {savingExtracted ? (
-                      <>
-                        <Loader2 size={14} className="spin" /> Đang lưu vào dự án...
-                      </>
-                    ) : savedExtractedDone ? (
-                      <>
-                        <Check size={14} /> Đã lưu vào dự án
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 size={14} /> Lưu{' '}
-                        {selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size} mục
-                        vào dự án
-                      </>
-                    )}
-                  </button>
+                  {Boolean(user && activeProject && !activeProject.isLocalOnly) &&
+                    analysis.itemStatusChanges &&
+                    analysis.itemStatusChanges.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+                        TRẠNG THÁI VẬT PHẨM ({analysis.itemStatusChanges.length})
+                      </div>
+                      {analysis.itemStatusChanges.map((ic, idx) => (
+                        <label key={`${ic.itemName}-${idx}`} className="extract-check-row">
+                          <input
+                            type="checkbox"
+                            disabled={savedExtractedDone || savingExtracted}
+                            checked={selectedItemStatusIdxs.has(idx)}
+                            onChange={() =>
+                              setSelectedItemStatusIdxs((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(idx)) next.delete(idx);
+                                else next.add(idx);
+                                return next;
+                              })
+                            }
+                          />
+                          <div style={{ minWidth: 0, flex: 1, fontSize: 12.5 }}>
+                            <strong>{ic.itemName}</strong> →{' '}
+                            <span style={{ color: '#42b883', fontWeight: 600 }}>{ic.status}</span>
+                            {ic.newHolderOrLocation && (
+                              <div style={{ fontSize: 11.5, color: 'var(--accent)', marginTop: 2 }}>
+                                📍 {ic.status === 'Thất lạc' ? 'Đánh rơi tại' : 'Chủ mới / Vị trí'}:{' '}
+                                {ic.newHolderOrLocation}
+                              </div>
+                            )}
+                            {ic.reason && (
+                              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                                {ic.reason}
+                              </div>
+                            )}
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {(() => {
+                    const isSyncedProject = Boolean(user && activeProject && !activeProject.isLocalOnly);
+                    const selectableTotal =
+                      selectedNodeIdxs.size +
+                      selectedEventIdxs.size +
+                      (isSyncedProject ? selectedStatusIdxs.size + selectedItemStatusIdxs.size : 0);
+                    return (
+                      <button
+                        type="button"
+                        className="primary-btn"
+                        style={{ width: '100%' }}
+                        disabled={savingExtracted || savedExtractedDone || selectableTotal === 0}
+                        onClick={() => void handleSaveExtractedToProject()}
+                      >
+                        {savingExtracted ? (
+                          <>
+                            <Loader2 size={14} className="spin" /> Đang lưu vào dự án...
+                          </>
+                        ) : savedExtractedDone ? (
+                          <>
+                            <Check size={14} /> Đã lưu vào dự án
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={14} /> Lưu {selectableTotal} mục vào dự án
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </>
@@ -861,7 +1123,20 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       {/* TAB 2: AI WRITING CHAT */}
       {tab === 'chat' && (
         <div className="panel-body" style={{ overflow: 'hidden' }}>
-          <div className="chat-messages">
+          {!user ? (
+            <div className="card" style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+              <MessageSquare size={24} color="var(--text-muted)" />
+              <strong style={{ fontSize: 13.5 }}>Trợ lý AI bị khóa ở chế độ ngoại tuyến</strong>
+              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                Chế độ viết ngoại tuyến chỉ cho phép dùng <strong>Phân tích &amp; Tạo node</strong> ở tab Kiểm tra. Hãy đăng nhập để mở khóa Trợ lý AI Chat.
+              </p>
+              <button type="button" className="primary-btn" onClick={onOpenAuth}>
+                Đăng nhập ngay
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="chat-messages">
             {chatMessages.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-muted)', fontSize: 13 }}>
                 Hỏi AI để gợi ý viết tiếp, chau chuốt câu chữ, hoặc kiểm tra ý tưởng cho chương hiện tại.
@@ -933,6 +1208,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               <Send size={14} />
             </button>
           </form>
+            </>
+          )}
         </div>
       )}
 

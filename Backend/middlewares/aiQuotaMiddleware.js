@@ -1,10 +1,16 @@
 const { runQuery } = require('../config/neo4j');
 
 const DEFAULT_DAILY_AI_LIMIT = 40;
+const DEFAULT_GUEST_DAILY_AI_LIMIT = 5;
 
 function getDailyAiLimit() {
   const parsed = Number.parseInt(process.env.DAILY_AI_LIMIT || '', 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_DAILY_AI_LIMIT;
+}
+
+function getGuestDailyAiLimit() {
+  const parsed = Number.parseInt(process.env.GUEST_DAILY_AI_LIMIT || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_GUEST_DAILY_AI_LIMIT;
 }
 
 function getTodayDateKey() {
@@ -21,8 +27,14 @@ function getTodayDateKey() {
  * Sends 401/429/503 and returns { ok: false } when reservation cannot be granted.
  */
 async function reserveDailyAiQuota(req, res) {
-  const userId = req.user?.id;
-  if (!userId) {
+  const isGuest = !req.user?.id && Boolean(req.isGuest);
+  const quotaActorId = req.user?.id
+    ? String(req.user.id)
+    : isGuest
+      ? `guest:${String(req.ip || 'unknown').trim()}`
+      : '';
+
+  if (!quotaActorId) {
     res.status(401).json({
       success: false,
       message: 'Yêu cầu đăng nhập để sử dụng tính năng AI.',
@@ -30,7 +42,7 @@ async function reserveDailyAiQuota(req, res) {
     return { ok: false };
   }
 
-  const limit = getDailyAiLimit();
+  const limit = isGuest ? getGuestDailyAiLimit() : getDailyAiLimit();
   const date = getTodayDateKey();
   const now = Date.now();
 
@@ -45,7 +57,7 @@ async function reserveDailyAiQuota(req, res) {
       SET q.count = q.count + 1, q.updatedAt = $now
       RETURN q.count AS used
       `,
-      { userId, date, limit, now },
+      { userId: quotaActorId, date, limit, now },
       'WRITE'
     );
 
@@ -56,8 +68,10 @@ async function reserveDailyAiQuota(req, res) {
       res.status(429).json({
         success: false,
         code: 'DAILY_AI_QUOTA_EXCEEDED',
-        message: `Bạn đã dùng hết hạn mức ${limit} lượt AI trong ngày hôm nay. Hạn mức sẽ tự động làm mới vào ngày mai.`,
-        quota: { limit, used: limit, remaining: 0, date },
+        message: isGuest
+          ? `Bạn đã dùng hết hạn mức ${limit} lượt Phân tích & Tạo node ngoại tuyến trong ngày hôm nay. Hãy đăng nhập để nhận ${getDailyAiLimit()} lượt/ngày!`
+          : `Bạn đã dùng hết hạn mức ${limit} lượt AI trong ngày hôm nay. Hạn mức sẽ tự động làm mới vào ngày mai.`,
+        quota: { limit, used: limit, remaining: 0, date, isGuest },
       });
       return { ok: false };
     }
@@ -67,7 +81,7 @@ async function reserveDailyAiQuota(req, res) {
     res.setHeader('X-AI-Quota-Limit', String(limit));
     res.setHeader('X-AI-Quota-Used', String(used));
     res.setHeader('X-AI-Quota-Remaining', String(remaining));
-    req.aiQuota = { limit, used, remaining, date };
+    req.aiQuota = { limit, used, remaining, date, isGuest };
     return { ok: true, quota: req.aiQuota };
   } catch (err) {
     console.error('[AI Quota] Không thể kiểm tra hạn mức ngày trên Neo4j:', err.message);

@@ -1334,15 +1334,20 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 className="outline-textarea"
                 rows={2}
                 value={aiPrompt}
-                disabled={generating || locked}
+                disabled={!user || generating || locked}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Ghi chú thêm cho AI (tùy chọn) — VD: Viết khoảng 1000 từ, mở đầu bằng cảnh đối thoại căng thẳng..."
+                placeholder={
+                  !user
+                    ? 'Chế độ ngoại tuyến không hỗ trợ AI viết nháp. Hãy đăng nhập hoặc bấm "Tự viết Version 1".'
+                    : 'Ghi chú thêm cho AI (tùy chọn) — VD: Viết khoảng 1000 từ, mở đầu bằng cảnh đối thoại căng thẳng...'
+                }
               />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="primary-btn"
-                  disabled={generating || locked}
+                  disabled={!user || generating || locked}
+                  title={!user ? 'Chế độ ngoại tuyến không hỗ trợ AI viết nháp — vui lòng đăng nhập' : undefined}
                   onClick={() => void handleAIGenerateOrRewrite('generate_v1')}
                 >
                   {generating ? (
@@ -1351,10 +1356,20 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> Nhờ AI viết nháp (Version 1)
+                      <Sparkles size={14} /> {!user ? 'AI viết nháp (cần đăng nhập)' : 'Nhờ AI viết nháp (Version 1)'}
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập để dùng AI
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn bordered"
@@ -1387,18 +1402,21 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 className="text-input"
                 style={{ flex: 1, minWidth: 220 }}
                 value={aiPrompt}
-                disabled={generating || locked}
+                disabled={!user || generating || locked}
                 onChange={(e) => setAiPrompt(e.target.value)}
                 placeholder={
-                  activeAnnotations.length > 0
-                    ? `Đã có ${activeAnnotations.length} đoạn đánh dấu · Nhập thêm yêu cầu chung (tùy chọn) rồi bấm AI viết lại...`
-                    : `Bôi đen đoạn cần sửa bên dưới hoặc nhập yêu cầu chung để AI viết lại thành v${nextVersionNumber}...`
+                  !user
+                    ? 'Chế độ ngoại tuyến không hỗ trợ AI viết lại — vui lòng đăng nhập.'
+                    : activeAnnotations.length > 0
+                      ? `Đã có ${activeAnnotations.length} đoạn đánh dấu · Nhập thêm yêu cầu chung (tùy chọn) rồi bấm AI viết lại...`
+                      : `Bôi đen đoạn cần sửa bên dưới hoặc nhập yêu cầu chung để AI viết lại thành v${nextVersionNumber}...`
                 }
               />
               <button
                 type="submit"
                 className="primary-btn"
-                disabled={generating || locked || (!aiPrompt.trim() && activeAnnotations.length === 0)}
+                disabled={!user || generating || locked || (!aiPrompt.trim() && activeAnnotations.length === 0)}
+                title={!user ? 'Chế độ ngoại tuyến không hỗ trợ AI viết lại — vui lòng đăng nhập' : undefined}
               >
                 {generating ? (
                   <>
@@ -1413,6 +1431,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                   </>
                 )}
               </button>
+              {!user && (
+                <button
+                  type="button"
+                  className="icon-btn bordered"
+                  style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                  onClick={onOpenAuth}
+                >
+                  Đăng nhập
+                </button>
+              )}
             </form>
           )}
         </div>

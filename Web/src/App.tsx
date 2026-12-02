@@ -26,6 +26,7 @@ import { AuthModal } from './components/AuthModal';
 import { DraftingView } from './components/DraftingView';
 import { LeftSidebar } from './components/LeftSidebar';
 import { OutlineView } from './components/OutlineView';
+import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
 import { ApiError, webApi } from './services/api';
@@ -146,6 +147,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [guestDismissedAuth, setGuestDismissedAuth] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [syncingFromApp, setSyncingFromApp] = useState(false);
   const [activeAiTask, setActiveAiTask] = useState<string | null>(null);
 
@@ -1153,6 +1155,8 @@ export default function App() {
     const okCh = webStorage.saveLocalChapters(localProj.id, [starterChapter]);
     setProjects(nextProjects);
     setActiveProjectId(localProj.id);
+    setNodes([]);
+    setLinks([]);
     setChapters([starterChapter]);
     setActiveChapterId(starterChapter.id);
     lastWordCountRef.current = 0;
@@ -1387,6 +1391,15 @@ export default function App() {
     void loadRemoteWorkspace(authedUser, nextGen);
   };
 
+  const handleUserUpdated = useCallback((nextUser: AuthUser, nextToken?: string) => {
+    const activeToken = nextToken || webApi.getToken();
+    if (nextToken) {
+      webApi.setToken(nextToken);
+    }
+    webStorage.setAuth(activeToken, nextUser);
+    setUser(nextUser);
+  }, []);
+
   const handleLogout = () => {
     if (isAnalyzingChapter) {
       notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
@@ -1398,6 +1411,7 @@ export default function App() {
     setGraphRefreshErrorProjectId(null);
     webApi.setToken(null);
     webStorage.setAuth(null, null);
+    webStorage.clearAllChapterAnalyses();
     setUser(null);
     setGuestDismissedAuth(false);
     loadLocalWorkspace();
@@ -1707,6 +1721,7 @@ export default function App() {
             webStorage.saveDailyGoal(next);
           }}
           onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenProfile={() => setProfileModalOpen(true)}
           onLogout={handleLogout}
           onClose={() => setShowLeft(false)}
           locked={isAnalyzingChapter}
@@ -2142,6 +2157,22 @@ export default function App() {
         onRefreshGraph={async () => {
           await handleRefreshGraphOnly();
         }}
+        onSaveLocalNodes={(newNodes) => {
+          setNodes((prev) => {
+            const seen = new Set(
+              prev.map((n) => `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`)
+            );
+            const merged = [...prev];
+            for (const n of newNodes) {
+              const key = `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                merged.push(n);
+              }
+            }
+            return merged;
+          });
+        }}
         onAnalyzingChange={setIsAnalyzingChapter}
         aiBusy={Boolean(activeAiTask)}
         activeAiTask={activeAiTask}
@@ -2200,6 +2231,15 @@ export default function App() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
+      />
+
+      <ProfileModal
+        open={profileModalOpen}
+        user={user}
+        onClose={() => setProfileModalOpen(false)}
+        onUserUpdated={handleUserUpdated}
+        onLogout={handleLogout}
+        onNotify={notify}
       />
 
       {toast && <div className="toast">{toast}</div>}

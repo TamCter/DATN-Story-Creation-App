@@ -34,6 +34,7 @@ interface LeftSidebarProps {
   onDeleteChapter: (chapterId: string) => Promise<void>;
   onUpdateGoalTarget: (targetWords: number) => void;
   onOpenAuth: () => void;
+  onOpenProfile: () => void;
   onLogout: () => void;
   onClose?: () => void;
   locked?: boolean;
@@ -55,6 +56,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onDeleteChapter,
   onUpdateGoalTarget,
   onOpenAuth,
+  onOpenProfile,
   onLogout,
   onClose,
   locked = false,
@@ -499,14 +501,71 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
         {user ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {user.penName}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {user.email}
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              title="Quản lý hồ sơ tài khoản"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                minWidth: 0,
+                flex: 1,
+                background: 'transparent',
+                border: '1px solid transparent',
+                borderRadius: 8,
+                padding: '4px 6px',
+                margin: '-4px -6px',
+                textAlign: 'left',
+                color: 'inherit',
+                cursor: 'pointer',
+              }}
+            >
+              <span
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  background: 'var(--accent-soft, rgba(229,169,60,0.16))',
+                  border: '1px solid var(--accent)',
+                  color: 'var(--accent)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+              >
+                {(user.penName || 'T').charAt(0).toUpperCase()}
+              </span>
+              <span style={{ minWidth: 0, flex: 1 }}>
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {user.penName}
+                </span>
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: 11,
+                    color: 'var(--text-muted)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {user.email}
+                </span>
+              </span>
+            </button>
             <button type="button" className="icon-btn" disabled={locked} title="Đăng xuất" onClick={onLogout}>
               <LogOut size={14} />
             </button>

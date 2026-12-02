@@ -22,13 +22,24 @@ import { AppFonts, ThemeColors } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/services/api';
 import { projectStore } from '@/services/project-store';
+import { isValidStrongPassword } from '@/utils/validation';
 
 export default function ProjectsScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, updateProfile, changePassword } = useAuth();
   const [projects, setProjects] = useState<StoryProject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [userModalVisible, setUserModalVisible] = useState(false);
+  const [profileTab, setProfileTab] = useState<'profile' | 'security'>('profile');
+  const [profilePenName, setProfilePenName] = useState('');
+  const [profileGenre, setProfileGenre] = useState('');
+  const [profileBio, setProfileBio] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileSuccess, setProfileSuccess] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newGenre, setNewGenre] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -63,6 +74,83 @@ export default function ProjectsScreen() {
       sub.remove();
     };
   }, [fetchUserProjects]);
+
+  const openUserProfileModal = () => {
+    setProfileTab('profile');
+    setProfilePenName(user?.penName || '');
+    setProfileGenre(user?.favoriteGenre || '');
+    setProfileBio(user?.bio || '');
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setProfileError('');
+    setProfileSuccess('');
+    setUserModalVisible(true);
+  };
+
+  const handleSaveProfile = async () => {
+    setProfileError('');
+    setProfileSuccess('');
+    const cleanName = profilePenName.trim();
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      setProfileError('Bút danh phải từ 2 đến 50 ký tự.');
+      return;
+    }
+    if (profileBio.trim().length > 300) {
+      setProfileError('Giới thiệu bản thân không được vượt quá 300 ký tự.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await updateProfile({
+        penName: cleanName,
+        favoriteGenre: profileGenre.trim(),
+        bio: profileBio.trim(),
+      });
+      if (!res.success) {
+        setProfileError(res.message || 'Không thể cập nhật hồ sơ.');
+        return;
+      }
+      setProfileSuccess('Đã lưu thông tin hồ sơ tác giả!');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setProfileError('');
+    setProfileSuccess('');
+    if (!currentPassword) {
+      setProfileError('Vui lòng nhập mật khẩu hiện tại.');
+      return;
+    }
+    if (!isValidStrongPassword(newPassword)) {
+      setProfileError('Mật khẩu mới phải có ít nhất 8 ký tự, bao gồm cả chữ cái và chữ số.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setProfileError('Mật khẩu mới nhập lại không trùng khớp.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setProfileError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await changePassword({ currentPassword, newPassword });
+      if (!res.success) {
+        setProfileError(res.message || 'Không thể đổi mật khẩu.');
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setProfileSuccess('Đổi mật khẩu thành công!');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleLogout = async () => {
     setUserModalVisible(false);
@@ -194,7 +282,7 @@ export default function ProjectsScreen() {
         showsVerticalScrollIndicator={false}>
         {/* Top Header */}
         <View style={styles.headerRow}>
-          <Pressable onPress={() => setUserModalVisible(true)} style={styles.headerUserPressable}>
+          <Pressable onPress={openUserProfileModal} style={styles.headerUserPressable}>
             <Text style={styles.greetingSub}>XIN CHÀO,</Text>
             <Text style={styles.userName} numberOfLines={1}>
               {displayName}
@@ -203,7 +291,7 @@ export default function ProjectsScreen() {
           <View style={styles.headerRightActions}>
             <Pressable
               style={styles.avatarCircle}
-              onPress={() => setUserModalVisible(true)}>
+              onPress={openUserProfileModal}>
               <Text style={styles.avatarText}>{displayInitial}</Text>
             </Pressable>
             <Pressable
@@ -426,7 +514,7 @@ export default function ProjectsScreen() {
         </View>
       </Modal>
 
-      {/* Modal Thông tin tác giả & Đăng xuất */}
+      {/* Modal Quản lý Profile tác giả & Đổi mật khẩu */}
       <Modal
         visible={userModalVisible}
         transparent
@@ -435,27 +523,217 @@ export default function ProjectsScreen() {
         <Pressable
           style={styles.modalOverlay}
           onPress={() => setUserModalVisible(false)}>
-          <Pressable style={styles.userModalCard} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.userModalAvatar}>
-              <Text style={styles.userModalAvatarText}>{displayInitial}</Text>
-            </View>
-            <Text style={styles.userModalName}>{displayName}</Text>
-            <Text style={styles.userModalEmail}>
-              {user?.email || 'Chưa có email'}
-            </Text>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' }}>
+            <Pressable style={[styles.userModalCard, { maxWidth: 420, maxHeight: '90%' }]} onPress={(e) => e.stopPropagation()}>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
+                <View style={{ alignItems: 'center' }}>
+                  <View style={styles.userModalAvatar}>
+                    <Text style={styles.userModalAvatarText}>{displayInitial}</Text>
+                  </View>
+                  <Text style={styles.userModalName}>{displayName}</Text>
+                  <Text style={styles.userModalEmail}>
+                    {user?.email || 'Chưa có Gmail'}
+                  </Text>
+                </View>
 
-            <View style={styles.userModalDivider} />
+                <View style={styles.profileStatsRow}>
+                  <View style={styles.profileStatBox}>
+                    <Text style={styles.profileStatVal}>{totalProjects}</Text>
+                    <Text style={styles.profileStatLabel}>Dự án</Text>
+                  </View>
+                  <View style={styles.profileStatBox}>
+                    <Text style={[styles.profileStatVal, { color: '#42b883' }]}>{totalNodes}</Text>
+                    <Text style={styles.profileStatLabel}>Thực thể</Text>
+                  </View>
+                </View>
 
-            <Pressable style={styles.userModalLogoutBtn} onPress={handleLogout}>
-              <Text style={styles.userModalLogoutText}>Đăng xuất khỏi thiết bị</Text>
+                {/* Tabs */}
+                <View style={styles.profileTabRow}>
+                  <Pressable
+                    style={[styles.profileTabBtn, profileTab === 'profile' && styles.profileTabBtnActive]}
+                    onPress={() => {
+                      setProfileTab('profile');
+                      setProfileError('');
+                      setProfileSuccess('');
+                    }}>
+                    <Text
+                      style={[
+                        styles.profileTabText,
+                        profileTab === 'profile' && styles.profileTabTextActive,
+                      ]}>
+                      Hồ sơ
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.profileTabBtn, profileTab === 'security' && styles.profileTabBtnActive]}
+                    onPress={() => {
+                      setProfileTab('security');
+                      setProfileError('');
+                      setProfileSuccess('');
+                    }}>
+                    <Text
+                      style={[
+                        styles.profileTabText,
+                        profileTab === 'security' && styles.profileTabTextActive,
+                      ]}>
+                      Đổi mật khẩu
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {!!profileError && (
+                  <View style={styles.profileErrorBox}>
+                    <Text style={styles.profileErrorText}>{profileError}</Text>
+                  </View>
+                )}
+                {!!profileSuccess && (
+                  <View style={styles.profileSuccessBox}>
+                    <Text style={styles.profileSuccessText}>{profileSuccess}</Text>
+                  </View>
+                )}
+
+                {profileTab === 'profile' ? (
+                  <View style={{ gap: 10, width: '100%' }}>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>Bút danh hiển thị *</Text>
+                      <TextInput
+                        style={styles.profileInput}
+                        value={profilePenName}
+                        onChangeText={(v) => {
+                          setProfilePenName(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="Bút danh (2-50 ký tự)"
+                        placeholderTextColor="#736a5c"
+                        maxLength={50}
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>Thể loại sở trường</Text>
+                      <TextInput
+                        style={styles.profileInput}
+                        value={profileGenre}
+                        onChangeText={(v) => {
+                          setProfileGenre(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="VD: Trinh thám, Tiên hiệp..."
+                        placeholderTextColor="#736a5c"
+                        maxLength={100}
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>
+                        Giới thiệu bản thân ({profileBio.length}/300)
+                      </Text>
+                      <TextInput
+                        style={[styles.profileInput, { minHeight: 70, textAlignVertical: 'top' }]}
+                        value={profileBio}
+                        onChangeText={(v) => {
+                          setProfileBio(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="Đôi dòng giới thiệu về phong cách sáng tác..."
+                        placeholderTextColor="#736a5c"
+                        multiline
+                        maxLength={300}
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <Pressable
+                      style={[styles.profileSaveBtn, profileSaving && { opacity: 0.6 }]}
+                      disabled={profileSaving}
+                      onPress={handleSaveProfile}>
+                      <Text style={styles.profileSaveBtnText}>
+                        {profileSaving ? 'Đang lưu...' : 'Lưu hồ sơ'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ gap: 10, width: '100%' }}>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>Mật khẩu hiện tại *</Text>
+                      <TextInput
+                        style={styles.profileInput}
+                        value={currentPassword}
+                        onChangeText={(v) => {
+                          setCurrentPassword(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="Nhập mật khẩu đang dùng"
+                        placeholderTextColor="#736a5c"
+                        secureTextEntry
+                        autoCapitalize="none"
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>Mật khẩu mới *</Text>
+                      <TextInput
+                        style={styles.profileInput}
+                        value={newPassword}
+                        onChangeText={(v) => {
+                          setNewPassword(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="Ít nhất 8 ký tự, gồm chữ và số"
+                        placeholderTextColor="#736a5c"
+                        secureTextEntry
+                        autoCapitalize="none"
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.profileFieldLabel}>Nhập lại mật khẩu mới *</Text>
+                      <TextInput
+                        style={styles.profileInput}
+                        value={confirmNewPassword}
+                        onChangeText={(v) => {
+                          setConfirmNewPassword(v);
+                          if (profileError) setProfileError('');
+                          if (profileSuccess) setProfileSuccess('');
+                        }}
+                        placeholder="Xác nhận mật khẩu mới"
+                        placeholderTextColor="#736a5c"
+                        secureTextEntry
+                        autoCapitalize="none"
+                        editable={!profileSaving}
+                      />
+                    </View>
+                    <Pressable
+                      style={[styles.profileSaveBtn, profileSaving && { opacity: 0.6 }]}
+                      disabled={profileSaving}
+                      onPress={handleChangePassword}>
+                      <Text style={styles.profileSaveBtnText}>
+                        {profileSaving ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                <View style={styles.userModalDivider} />
+
+                <Pressable style={styles.userModalLogoutBtn} onPress={handleLogout}>
+                  <Text style={styles.userModalLogoutText}>Đăng xuất khỏi thiết bị</Text>
+                </Pressable>
+
+                <Pressable
+                  style={styles.userModalCloseBtn}
+                  onPress={() => setUserModalVisible(false)}>
+                  <Text style={styles.userModalCloseText}>Đóng</Text>
+                </Pressable>
+              </ScrollView>
             </Pressable>
-
-            <Pressable
-              style={styles.userModalCloseBtn}
-              onPress={() => setUserModalVisible(false)}>
-              <Text style={styles.userModalCloseText}>Đóng</Text>
-            </Pressable>
-          </Pressable>
+          </KeyboardAvoidingView>
         </Pressable>
       </Modal>
 
@@ -1035,6 +1313,118 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: '700',
     fontSize: 14.5,
+    fontFamily: AppFonts.sans,
+  },
+  profileStatsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginTop: 12,
+    marginBottom: 14,
+  },
+  profileStatBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: '#2c261e',
+    borderRadius: 10,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  profileStatVal: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#e5a93c',
+    fontFamily: AppFonts.sans,
+  },
+  profileStatLabel: {
+    fontSize: 11,
+    color: '#8f8472',
+    fontFamily: AppFonts.sans,
+  },
+  profileTabRow: {
+    flexDirection: 'row',
+    backgroundColor: '#12100d',
+    borderRadius: 8,
+    padding: 3,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#2c261e',
+  },
+  profileTabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  profileTabBtnActive: {
+    backgroundColor: 'rgba(229, 169, 60, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 169, 60, 0.45)',
+  },
+  profileTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#8f8472',
+    fontFamily: AppFonts.sans,
+  },
+  profileTabTextActive: {
+    color: '#e5a93c',
+  },
+  profileFieldLabel: {
+    fontSize: 11.5,
+    color: '#a99e8b',
+    marginBottom: 4,
+    fontFamily: AppFonts.sans,
+  },
+  profileInput: {
+    backgroundColor: '#12100d',
+    borderWidth: 1,
+    borderColor: '#302920',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: '#f5eee6',
+    fontSize: 13.5,
+    fontFamily: AppFonts.sans,
+  },
+  profileSaveBtn: {
+    backgroundColor: '#e5a93c',
+    borderRadius: 8,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  profileSaveBtnText: {
+    color: '#14110d',
+    fontWeight: '700',
+    fontSize: 13.5,
+    fontFamily: AppFonts.sans,
+  },
+  profileErrorBox: {
+    backgroundColor: 'rgba(217, 90, 56, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(217, 90, 56, 0.4)',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 10,
+  },
+  profileErrorText: {
+    color: '#f5a593',
+    fontSize: 12.5,
+    fontFamily: AppFonts.sans,
+  },
+  profileSuccessBox: {
+    backgroundColor: 'rgba(66, 184, 131, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(66, 184, 131, 0.4)',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 10,
+  },
+  profileSuccessText: {
+    color: '#63d6a3',
+    fontSize: 12.5,
     fontFamily: AppFonts.sans,
   },
 });

@@ -9,5 +9,7 @@ router.post('/login', authController.login);
 
 // Các tuyến đường yêu cầu xác thực
 router.get('/me', verifyToken, authController.getMe);
+router.put('/profile', verifyToken, authController.updateProfile);
+router.put('/password', verifyToken, authController.changePassword);
 
 module.exports = router;

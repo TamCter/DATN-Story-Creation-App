@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { Platform } from 'react-native';
@@ -53,6 +54,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
   register: (penName: string, email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  updateProfile: (payload: { penName: string; bio?: string; favoriteGenre?: string }) => Promise<{ success: boolean; message?: string }>;
+  changePassword: (payload: { currentPassword: string; newPassword: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   clearError: () => void;
 }
@@ -65,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sessionGenRef = useRef(0);
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -146,12 +150,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (email: string, password: string) => {
+    const capturedGen = ++sessionGenRef.current;
     setError(null);
     setIsSubmitting(true);
     try {
       const res = await api.login({ email, password });
       if (res.success && res.data) {
-        await saveSession(res.data.token, res.data.user);
+        if (sessionGenRef.current === capturedGen) {
+          await saveSession(res.data.token, res.data.user);
+        }
         return { success: true, message: res.message };
       }
       const msg = res.message || 'Đăng nhập không thành công.';
@@ -167,12 +174,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const register = async (penName: string, email: string, password: string) => {
+    const capturedGen = ++sessionGenRef.current;
     setError(null);
     setIsSubmitting(true);
     try {
       const res = await api.register({ penName, email, password });
       if (res.success && res.data) {
-        await saveSession(res.data.token, res.data.user);
+        if (sessionGenRef.current === capturedGen) {
+          await saveSession(res.data.token, res.data.user);
+        }
         return { success: true, message: res.message };
       }
       const msg = res.message || 'Đăng ký không thành công.';
@@ -187,7 +197,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateProfile = async (payload: {
+    penName: string;
+    bio?: string;
+    favoriteGenre?: string;
+  }) => {
+    const capturedGen = sessionGenRef.current;
+    try {
+      const res = await api.updateProfile(payload);
+      if (sessionGenRef.current !== capturedGen) {
+        return { success: false, message: 'Phiên đăng nhập đã thay đổi.' };
+      }
+      if (res.success && res.data?.user) {
+        const nextToken = res.data.token || token;
+        if (nextToken) {
+          await saveSession(nextToken, res.data.user);
+        } else {
+          setUser(res.data.user);
+          await AsyncStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
+        }
+        return { success: true, message: res.message };
+      }
+      return { success: false, message: res.message || 'Không thể cập nhật hồ sơ.' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Cập nhật hồ sơ thất bại.' };
+    }
+  };
+
+  const changePassword = async (payload: {
+    currentPassword: string;
+    newPassword: string;
+  }) => {
+    try {
+      const res = await api.changePassword(payload);
+      return {
+        success: !!res.success,
+        message: res.message || (res.success ? 'Đổi mật khẩu thành công!' : 'Không thể đổi mật khẩu.'),
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Đổi mật khẩu thất bại.' };
+    }
+  };
+
   const logout = async () => {
+    sessionGenRef.current += 1;
     projectStore.setAccountId(null);
     setToken(null);
     setUser(null);
@@ -214,6 +267,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!token && !!user,
         login,
         register,
+        updateProfile,
+        changePassword,
         logout,
         clearError,
       }}>

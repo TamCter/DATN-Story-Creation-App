@@ -1847,14 +1847,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   className="text-input"
                   style={{ flex: 1, minWidth: 220 }}
                   value={storyAiPrompt}
-                  disabled={generatingStoryOutline || locked}
+                  disabled={!user || generatingStoryOutline || locked}
                   onChange={(e) => setStoryAiPrompt(e.target.value)}
-                  placeholder="Nhập ý tưởng cốt lõi để AI lập Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo..."
+                  placeholder={
+                    !user
+                      ? 'Chế độ ngoại tuyến không hỗ trợ AI lập dàn ý — vui lòng đăng nhập.'
+                      : 'Nhập ý tưởng cốt lõi để AI lập Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo...'
+                  }
                 />
                 <button
                   type="button"
                   className="primary-btn"
-                  disabled={generatingStoryOutline || aiBusy || locked}
+                  disabled={!user || generatingStoryOutline || aiBusy || locked}
+                  title={!user ? 'Chế độ ngoại tuyến không hỗ trợ AI lập dàn ý — vui lòng đăng nhập' : undefined}
                   onClick={() => void handleGenerateStoryOutline()}
                 >
                   {generatingStoryOutline ? (
@@ -1863,10 +1868,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> AI lập dàn ý chính
+                      <Sparkles size={14} /> {!user ? 'AI lập dàn ý (cần đăng nhập)' : 'AI lập dàn ý chính'}
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
               </div>
 
               <div className="outline-grid">
@@ -1961,16 +1976,24 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   className="text-input"
                   style={{ flex: 1, minWidth: 220 }}
                   value={castAiPrompt}
-                  disabled={generatingCast || savingCast || locked}
+                  disabled={!user || generatingCast || savingCast || locked}
                   onChange={(e) => setCastAiPrompt(e.target.value)}
-                  placeholder="Gợi ý cho AI (tùy chọn) — VD: Tạo 4 nhân vật chính/phản diện, 2 phe phái đối lập và các quan hệ..."
+                  placeholder={
+                    !user
+                      ? 'Chế độ ngoại tuyến không hỗ trợ AI tạo Node nháp — vui lòng đăng nhập.'
+                      : 'Gợi ý cho AI (tùy chọn) — VD: Tạo 4 nhân vật chính/phản diện, 2 phe phái đối lập và các quan hệ...'
+                  }
                 />
                 <button
                   type="button"
                   className="primary-btn"
-                  disabled={generatingCast || savingCast || locked}
+                  disabled={!user || generatingCast || savingCast || locked}
                   onClick={() => void handleGenerateWorldCast()}
-                  title="AI tạo bản nháp Nhân vật, Phe phái và Quan hệ (chưa lưu vào Database)"
+                  title={
+                    !user
+                      ? 'Chế độ ngoại tuyến không hỗ trợ AI tạo Node nháp — vui lòng đăng nhập'
+                      : 'AI tạo bản nháp Nhân vật, Phe phái và Quan hệ (chưa lưu vào Database)'
+                  }
                 >
                   {generatingCast ? (
                     <>
@@ -1978,10 +2001,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> AI tạo Node nháp
+                      <Sparkles size={14} /> {!user ? 'AI tạo Node (cần đăng nhập)' : 'AI tạo Node nháp'}
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
               </div>
 
               {/* Manual Add Draft Node Buttons */}
@@ -2446,17 +2479,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         className="text-input"
                         style={{ flex: 1, minWidth: 180, height: 32, fontSize: 12.5 }}
                         value={chapterAiPrompts[ch.id] || ''}
-                        disabled={Boolean(generatingChapterId) || locked}
+                        disabled={!user || Boolean(generatingChapterId) || locked}
                         onChange={(e) =>
                           setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: e.target.value }))
                         }
-                        placeholder="Ý tưởng cho chương này để AI đặt Trục liên kết, chia Cảnh (Input→Output) & Kết quả tổng..."
+                        placeholder={
+                          !user
+                            ? 'Chế độ ngoại tuyến không hỗ trợ AI lập trục & chia cảnh — vui lòng đăng nhập.'
+                            : 'Ý tưởng cho chương này để AI đặt Trục liên kết, chia Cảnh (Input→Output) & Kết quả tổng...'
+                        }
                       />
                       <button
                         type="button"
                         className="icon-btn bordered"
                         style={{ height: 32, color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
-                        disabled={Boolean(generatingChapterId) || aiBusy || locked}
+                        disabled={!user || Boolean(generatingChapterId) || aiBusy || locked}
+                        title={!user ? 'Chế độ ngoại tuyến không hỗ trợ AI lập trục & chia cảnh — vui lòng đăng nhập' : undefined}
                         onClick={() => void handleGenerateChapterOutline(ch)}
                       >
                         {isGeneratingThis ? (
@@ -2465,10 +2503,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           </>
                         ) : (
                           <>
-                            <Sparkles size={13} /> AI lập trục & chia cảnh
+                            <Sparkles size={13} /> {!user ? 'AI lập trục (cần đăng nhập)' : 'AI lập trục & chia cảnh'}
                           </>
                         )}
                       </button>
+                      {!user && (
+                        <button
+                          type="button"
+                          className="icon-btn bordered"
+                          style={{ height: 32, color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                          onClick={onOpenAuth}
+                        >
+                          Đăng nhập
+                        </button>
+                      )}
                     </div>
 
                     {isGeneratingThis && (
