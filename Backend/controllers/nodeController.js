@@ -10,6 +10,17 @@ const TYPE_LABELS = {
   location: 'Location',
 };
 
+function isLostOrDestroyedItemStatus(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return (
+    s.includes('thất lạc') ||
+    s.includes('đánh mất') ||
+    s.includes('đánh rơi') ||
+    s.includes('phá hủy') ||
+    s.includes('mất tích')
+  );
+}
+
 function parseParticipantNames(value) {
   if (Array.isArray(value)) {
     return value.filter((name) => typeof name === 'string');
@@ -570,6 +581,18 @@ async function updateNode(req, res, next) {
     ) {
       updates._subFactionSyncRevision = crypto.randomUUID();
     }
+    if (
+      currentType === 'item' &&
+      body.holderOrLocation === undefined &&
+      body.status !== undefined
+    ) {
+      const prevWasLost = isLostOrDestroyedItemStatus(checkResult[0].n.status);
+      const nextIsLost = isLostOrDestroyedItemStatus(body.status);
+      // Commit holderOrLocation reset atomically with status when transitioning between active <-> lost without explicit value
+      if (prevWasLost !== nextIsLost) {
+        updates.holderOrLocation = '';
+      }
+    }
 
     if (onlyIfStub) {
       if (newSecondaryLabel) {
@@ -655,14 +678,6 @@ async function updateNode(req, res, next) {
         prevHolderOrLocation: checkResult[0].n.holderOrLocation ?? '',
         holderExplicitlyProvided: body.holderOrLocation !== undefined,
       });
-      const syncedRows = await runQuery(
-        `MATCH (n:StoryNode { id: $id }) RETURN n LIMIT 1`,
-        { id },
-        'READ'
-      );
-      if (syncedRows.length && syncedRows[0]?.n) {
-        updatedNode = syncedRows[0].n;
-      }
     }
 
     return res.json({
@@ -1204,19 +1219,9 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
       const holderChanged =
         Boolean(options.hasPreviousState) &&
         holder.toLowerCase() !== prevHolder.toLowerCase();
-      const isLostStatus = (raw) => {
-        const s = String(raw || '').trim().toLowerCase();
-        return (
-          s.includes('thất lạc') ||
-          s.includes('đánh mất') ||
-          s.includes('đánh rơi') ||
-          s.includes('phá hủy') ||
-          s.includes('mất tích')
-        );
-      };
-      const isLostOrDestroyed = isLostStatus(nodeData.status);
+      const isLostOrDestroyed = isLostOrDestroyedItemStatus(nodeData.status);
       const wasAlreadyLostOrDestroyed =
-        Boolean(options.hasPreviousState) && isLostStatus(options.prevStatus);
+        Boolean(options.hasPreviousState) && isLostOrDestroyedItemStatus(options.prevStatus);
 
       // Helper: gỡ tên vật phẩm khỏi trường weapon của các nhân vật không còn sở hữu
       const stripItemFromFormerOwners = async (keepCharNameOrId = '') => {
@@ -1329,21 +1334,34 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
           { nodeId }
         );
 
+        const exitingLostWithoutHolder =
+          Boolean(options.hasPreviousState) &&
+          wasAlreadyLostOrDestroyed &&
+          !options.holderExplicitlyProvided;
+        const activeHolder = exitingLostWithoutHolder ? '' : holder;
+
+        if (exitingLostWithoutHolder && holder) {
+          await runQuery(
+            `MATCH (item:StoryNode { id: $nodeId }) SET item.holderOrLocation = '', item.updatedAt = timestamp()`,
+            { nodeId }
+          );
+        }
+
         // Người sở hữu -> Character
-        if (holder) {
+        if (activeHolder) {
           await runQuery(
             `
             MATCH (c:StoryNode)-[r:RELATES_TO]->(item:StoryNode { id: $nodeId })
             WHERE r.category IN ['OWNS', 'EQUIPPED']
-              AND toLower(trim(c.name)) <> toLower($holder) AND c.id <> $holder
+              AND toLower(trim(c.name)) <> toLower($activeHolder) AND c.id <> $activeHolder
             DELETE r
             `,
-            { nodeId, holder }
+            { nodeId, activeHolder }
           );
           if (holderChanged) {
-            await stripItemFromFormerOwners(holder);
+            await stripItemFromFormerOwners(activeHolder);
           }
-          const charId = await findOrCreateProjectEntity(projectId, holder, 'character', {
+          const charId = await findOrCreateProjectEntity(projectId, activeHolder, 'character', {
             role: 'TRUNG LẬP',
             gender: 'Nam',
             desc: `Người sở hữu ${nodeName}`,
