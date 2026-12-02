@@ -53,6 +53,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
   register: (penName: string, email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  updateProfile: (payload: { penName: string; bio?: string; favoriteGenre?: string }) => Promise<{ success: boolean; message?: string }>;
+  changePassword: (payload: { currentPassword: string; newPassword: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   clearError: () => void;
 }
@@ -187,6 +189,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateProfile = async (payload: {
+    penName: string;
+    bio?: string;
+    favoriteGenre?: string;
+  }) => {
+    try {
+      const res = await api.updateProfile(payload);
+      if (res.success && res.data?.user) {
+        const nextToken = res.data.token || token;
+        if (nextToken) {
+          await saveSession(nextToken, res.data.user);
+        } else {
+          setUser(res.data.user);
+          await AsyncStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
+        }
+        return { success: true, message: res.message };
+      }
+      return { success: false, message: res.message || 'Không thể cập nhật hồ sơ.' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Cập nhật hồ sơ thất bại.' };
+    }
+  };
+
+  const changePassword = async (payload: {
+    currentPassword: string;
+    newPassword: string;
+  }) => {
+    try {
+      const res = await api.changePassword(payload);
+      return {
+        success: !!res.success,
+        message: res.message || (res.success ? 'Đổi mật khẩu thành công!' : 'Không thể đổi mật khẩu.'),
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Đổi mật khẩu thất bại.' };
+    }
+  };
+
   const logout = async () => {
     projectStore.setAccountId(null);
     setToken(null);
@@ -214,6 +254,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!token && !!user,
         login,
         register,
+        updateProfile,
+        changePassword,
         logout,
         clearError,
       }}>

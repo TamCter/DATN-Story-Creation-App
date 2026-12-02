@@ -26,6 +26,7 @@ import { AuthModal } from './components/AuthModal';
 import { DraftingView } from './components/DraftingView';
 import { LeftSidebar } from './components/LeftSidebar';
 import { OutlineView } from './components/OutlineView';
+import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
 import { ApiError, webApi } from './services/api';
@@ -146,6 +147,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [guestDismissedAuth, setGuestDismissedAuth] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [syncingFromApp, setSyncingFromApp] = useState(false);
   const [activeAiTask, setActiveAiTask] = useState<string | null>(null);
 
@@ -1387,6 +1389,15 @@ export default function App() {
     void loadRemoteWorkspace(authedUser, nextGen);
   };
 
+  const handleUserUpdated = useCallback((nextUser: AuthUser, nextToken?: string) => {
+    const activeToken = nextToken || webApi.getToken();
+    if (nextToken) {
+      webApi.setToken(nextToken);
+    }
+    webStorage.setAuth(activeToken, nextUser);
+    setUser(nextUser);
+  }, []);
+
   const handleLogout = () => {
     if (isAnalyzingChapter) {
       notify('Đang phân tích chương, vui lòng chờ hoàn tất.');
@@ -1707,6 +1718,7 @@ export default function App() {
             webStorage.saveDailyGoal(next);
           }}
           onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenProfile={() => setProfileModalOpen(true)}
           onLogout={handleLogout}
           onClose={() => setShowLeft(false)}
           locked={isAnalyzingChapter}
@@ -2200,6 +2212,15 @@ export default function App() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
+      />
+
+      <ProfileModal
+        open={profileModalOpen}
+        user={user}
+        onClose={() => setProfileModalOpen(false)}
+        onUserUpdated={handleUserUpdated}
+        onLogout={handleLogout}
+        onNotify={notify}
       />
 
       {toast && <div className="toast">{toast}</div>}

@@ -2,7 +2,14 @@ export interface AuthUser {
   id: string;
   penName: string;
   email: string;
+  bio?: string;
+  favoriteGenre?: string;
   createdAt?: number;
+  stats?: {
+    projectCount: number;
+    chapterCount: number;
+    nodeCount: number;
+  };
 }
 
 export interface StoryProject {

@@ -61,7 +61,14 @@ export interface AuthUser {
   id: string;
   penName: string;
   email: string;
+  bio?: string;
+  favoriteGenre?: string;
   createdAt?: number;
+  stats?: {
+    projectCount: number;
+    chapterCount: number;
+    nodeCount: number;
+  };
 }
 
 export interface AuthResponse {
@@ -186,6 +193,27 @@ class ApiService {
   async getMe(): Promise<UserResponse> {
     return this.request<UserResponse>('/auth/me', {
       method: 'GET',
+    });
+  }
+
+  async updateProfile(payload: {
+    penName: string;
+    bio?: string;
+    favoriteGenre?: string;
+  }): Promise<AuthResponse> {
+    return this.request<AuthResponse>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; message?: string }> {
+    return this.request<{ success: boolean; message?: string }>('/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
     });
   }
 

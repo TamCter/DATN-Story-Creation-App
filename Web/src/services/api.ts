@@ -124,6 +124,27 @@ class WebApiClient {
     }>('/auth/me', { method: 'GET' });
   }
 
+  async updateProfile(payload: { penName: string; bio?: string; favoriteGenre?: string }) {
+    return this.request<{
+      success: boolean;
+      message?: string;
+      data?: { user: AuthUser; token: string };
+    }>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async changePassword(payload: { currentPassword: string; newPassword: string }) {
+    return this.request<{
+      success: boolean;
+      message?: string;
+    }>('/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
   private normalizeProject(p: StoryProject & { desc?: string }): StoryProject {
     return {
       ...p,

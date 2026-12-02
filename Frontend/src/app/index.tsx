@@ -20,6 +20,22 @@ import { useAuth } from '@/context/auth-context';
 
 type ActiveField = 'penName' | 'email' | 'password' | 'confirmPassword' | null;
 
+const GMAIL_DOMAIN = '@gmail.com';
+const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
+
+function isValidGmailAddress(raw: string): boolean {
+  const clean = raw.trim().toLowerCase();
+  if (!clean.endsWith(GMAIL_DOMAIN)) return false;
+  const local = clean.slice(0, -GMAIL_DOMAIN.length);
+  if (local.length < 6 || local.length > 30) return false;
+  if (local.includes('..')) return false;
+  return GMAIL_LOCAL_REGEX.test(local);
+}
+
+function isValidStrongPassword(raw: string): boolean {
+  return raw.length >= 8 && /[a-zA-Z]/.test(raw) && /\d/.test(raw);
+}
+
 export default function AuthScreen() {
   const {
     isLoading,
@@ -127,20 +143,19 @@ export default function AuthScreen() {
     const cleanPenName = penName.trim();
 
     if (tab === 'register') {
-      if (!cleanPenName) {
-        setLocalError('Vui lòng nhập bút danh của bạn.');
+      if (cleanPenName.length < 2 || cleanPenName.length > 50) {
+        setLocalError('Bút danh phải từ 2 đến 50 ký tự.');
         return;
       }
     }
 
     if (!cleanEmail) {
-      setLocalError('Vui lòng nhập địa chỉ email.');
+      setLocalError('Vui lòng nhập địa chỉ Gmail của bạn.');
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
-      setLocalError('Địa chỉ email không hợp lệ (ví dụ: tacgia@storyapp.vn).');
+    if (!isValidGmailAddress(cleanEmail)) {
+      setLocalError('Vui lòng sử dụng địa chỉ Gmail thật hợp lệ (6–30 ký tự trước @gmail.com, ví dụ: tacgia123@gmail.com).');
       return;
     }
 
@@ -149,8 +164,8 @@ export default function AuthScreen() {
       return;
     }
 
-    if (password.length < 6) {
-      setLocalError('Mật khẩu phải dài ít nhất 6 ký tự.');
+    if (tab === 'register' && !isValidStrongPassword(password)) {
+      setLocalError('Mật khẩu phải dài ít nhất 8 ký tự, bao gồm cả chữ cái và chữ số.');
       return;
     }
 
@@ -343,7 +358,7 @@ export default function AuthScreen() {
                     value={email}
                     onChangeText={(val) => handleFieldChange(setEmail, val)}
                     onFocus={() => setFocusedField('email')}
-                    placeholder="Email của bạn"
+                    placeholder="Gmail của bạn (VD: tacgia123@gmail.com)"
                     placeholderTextColor="#685f50"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -358,7 +373,7 @@ export default function AuthScreen() {
                     value={password}
                     onChangeText={(val) => handleFieldChange(setPassword, val)}
                     onFocus={() => setFocusedField('password')}
-                    placeholder="Mật khẩu (ít nhất 6 ký tự)"
+                    placeholder="Mật khẩu (tối thiểu 8 ký tự, gồm chữ và số)"
                     placeholderTextColor="#685f50"
                     secureTextEntry={!showPassword}
                     textContentType={tab === 'register' ? 'newPassword' : 'password'}
@@ -413,7 +428,7 @@ export default function AuthScreen() {
                     value={email}
                     onChangeText={(val) => handleFieldChange(setEmail, val)}
                     onFocus={() => setFocusedField('email')}
-                    placeholder="Email đăng nhập"
+                    placeholder="Gmail đăng nhập (VD: tacgia123@gmail.com)"
                     placeholderTextColor="#685f50"
                     keyboardType="email-address"
                     autoCapitalize="none"

@@ -11,7 +11,21 @@ interface AuthModalProps {
   onAuthenticated: (token: string, user: AuthUser) => void;
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const GMAIL_DOMAIN = '@gmail.com';
+const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
+
+export function isValidGmailAddress(raw: string): boolean {
+  const clean = raw.trim().toLowerCase();
+  if (!clean.endsWith(GMAIL_DOMAIN)) return false;
+  const local = clean.slice(0, -GMAIL_DOMAIN.length);
+  if (local.length < 6 || local.length > 30) return false;
+  if (local.includes('..')) return false;
+  return GMAIL_LOCAL_REGEX.test(local);
+}
+
+export function isValidStrongPassword(raw: string): boolean {
+  return raw.length >= 8 && /[a-zA-Z]/.test(raw) && /\d/.test(raw);
+}
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
@@ -44,24 +58,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const cleanPenName = penName.trim();
     const cleanEmail = email.trim();
 
-    if (tab === 'register' && !cleanPenName) {
-      setError('Vui lòng nhập bút danh của bạn.');
+    if (tab === 'register' && (cleanPenName.length < 2 || cleanPenName.length > 50)) {
+      setError('Bút danh phải từ 2 đến 50 ký tự.');
       return;
     }
     if (!cleanEmail) {
-      setError('Vui lòng nhập địa chỉ email.');
+      setError('Vui lòng nhập địa chỉ Gmail của bạn.');
       return;
     }
-    if (!EMAIL_REGEX.test(cleanEmail)) {
-      setError('Địa chỉ email không hợp lệ (ví dụ: tacgia@storyapp.vn).');
+    if (!isValidGmailAddress(cleanEmail)) {
+      setError('Vui lòng sử dụng địa chỉ Gmail thật hợp lệ (6–30 ký tự trước @gmail.com, ví dụ: tacgia123@gmail.com).');
       return;
     }
     if (!password) {
       setError('Vui lòng nhập mật khẩu.');
       return;
     }
-    if (password.length < 6) {
-      setError('Mật khẩu phải dài ít nhất 6 ký tự.');
+    if (tab === 'register' && !isValidStrongPassword(password)) {
+      setError('Mật khẩu phải dài ít nhất 8 ký tự, bao gồm cả chữ cái và chữ số.');
       return;
     }
     if (tab === 'register' && password !== confirmPassword) {
@@ -175,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             setEmail(e.target.value);
             if (error) setError('');
           }}
-          placeholder="Email của bạn"
+          placeholder="Gmail của bạn (VD: tacgia123@gmail.com)"
           disabled={loading}
         />
 
@@ -188,7 +202,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setPassword(e.target.value);
               if (error) setError('');
             }}
-            placeholder={tab === 'register' ? 'Mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'}
+            placeholder={
+              tab === 'register' ? 'Mật khẩu (ít nhất 8 ký tự, gồm chữ và số)' : 'Mật khẩu'
+            }
             disabled={loading}
           />
           <button
@@ -200,6 +216,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
         </div>
+
+        {tab === 'register' && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '4px 12px',
+              fontSize: 11.5,
+              padding: '2px 2px',
+            }}
+          >
+            <span style={{ color: isValidGmailAddress(email) ? '#42b883' : 'var(--text-muted)' }}>
+              {isValidGmailAddress(email) ? '✓' : '•'} Gmail thật (@gmail.com)
+            </span>
+            <span style={{ color: password.length >= 8 ? '#42b883' : 'var(--text-muted)' }}>
+              {password.length >= 8 ? '✓' : '•'} Tối thiểu 8 ký tự
+            </span>
+            <span style={{ color: /[a-zA-Z]/.test(password) ? '#42b883' : 'var(--text-muted)' }}>
+              {/[a-zA-Z]/.test(password) ? '✓' : '•'} Có chữ cái
+            </span>
+            <span style={{ color: /\d/.test(password) ? '#42b883' : 'var(--text-muted)' }}>
+              {/\d/.test(password) ? '✓' : '•'} Có chữ số
+            </span>
+          </div>
+        )}
 
         {tab === 'register' && (
           <div className="auth-input-wrap">
