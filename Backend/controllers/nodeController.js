@@ -652,6 +652,7 @@ async function updateNode(req, res, next) {
       await syncNodeRelationships(id, targetProjectId, updatedNode, {
         hasPreviousState: true,
         prevHolderOrLocation: checkResult[0].n.holderOrLocation ?? '',
+        holderExplicitlyProvided: body.holderOrLocation !== undefined,
       });
     }
 
@@ -1248,16 +1249,27 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         );
         await stripItemFromFormerOwners('');
 
-        if (holder) {
+        const dropLocation =
+          !options.hasPreviousState || options.holderExplicitlyProvided ? holder : '';
+
+        if (options.hasPreviousState && !options.holderExplicitlyProvided && holder) {
+          // Clear retained former character holder when marking item lost/destroyed without an explicit drop location
+          await runQuery(
+            `MATCH (item:StoryNode { id: $nodeId }) SET item.holderOrLocation = '', item.updatedAt = timestamp()`,
+            { nodeId }
+          );
+        }
+
+        if (dropLocation) {
           await runQuery(
             `
             MATCH (item:StoryNode { id: $nodeId })-[r:RELATES_TO { category: 'DROPPED_AT' }]->(loc:StoryNode)
-            WHERE toLower(trim(loc.name)) <> toLower($holder) AND loc.id <> $holder
+            WHERE toLower(trim(loc.name)) <> toLower($dropLocation) AND loc.id <> $dropLocation
             DELETE r
             `,
-            { nodeId, holder }
+            { nodeId, dropLocation }
           );
-          const locId = await findOrCreateProjectEntity(projectId, holder, 'location', {
+          const locId = await findOrCreateProjectEntity(projectId, dropLocation, 'location', {
             role: 'ĐỊA DANH',
             region: 'Miền Đông',
             dangerLevel: 'Bình thường',
@@ -1343,6 +1355,9 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
             `,
             { nodeId }
           );
+          if (holderChanged) {
+            await stripItemFromFormerOwners('');
+          }
         }
       }
 

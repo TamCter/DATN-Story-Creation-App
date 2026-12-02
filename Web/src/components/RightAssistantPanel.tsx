@@ -129,6 +129,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [worldType, setWorldType] = useState<StoryNodeType | 'all'>('all');
   const [selectedWorldNodeId, setSelectedWorldNodeId] = useState<string | null>(null);
 
+  const snapshotWriteChainRef = useRef<Map<string, Promise<void>>>(new Map());
+
   const persistAnalysisSnapshot = (
     chapterId: string,
     result: ChapterAnalysisResult,
@@ -143,9 +145,16 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     };
     webStorage.saveChapterAnalysis(chapterId, snapshot);
     if (user && activeProject && !activeProject.isLocalOnly && !activeChapter?.isLocalOnly) {
-      void webApi.updateChapter(chapterId, { lastAnalysis: snapshot }).catch(() => {
-        // Giữ bản lưu cục bộ nếu mạng tạm gián đoạn
-      });
+      const prev = snapshotWriteChainRef.current.get(chapterId) || Promise.resolve();
+      const next = prev
+        .catch(() => {})
+        .then(() =>
+          webApi.updateChapter(chapterId, { lastAnalysis: snapshot }).catch(() => {
+            // Giữ bản lưu cục bộ nếu mạng tạm gián đoạn
+          })
+        )
+        .then(() => {});
+      snapshotWriteChainRef.current.set(chapterId, next);
     }
   };
 
@@ -702,8 +711,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       if (failedCount === 0) {
         if (isSameAnalysis) {
           setSavedExtractedDone(true);
+          persistAnalysisSnapshot(originChapterId, analysis, appliedIssueIds, true);
         }
-        persistAnalysisSnapshot(originChapterId, analysis, appliedIssueIds, true);
         onNotify(
           `Đã lưu ${createdCount} node mới${updatedCount > 0 ? ` và cập nhật ${updatedCount} trạng thái` : ''} vào dự án.`
         );
