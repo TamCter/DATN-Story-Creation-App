@@ -171,6 +171,8 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
     const existingPairs = new Set<string>();
     links.forEach((l) => {
+      const catUpper = (l.category || '').trim().toUpperCase();
+      if (catUpper && CHAPTER_HIDDEN_CATEGORIES.has(catUpper)) return;
       existingPairs.add(`${l.source}::${l.target}`);
       existingPairs.add(`${l.target}::${l.source}`);
     });
@@ -257,7 +259,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     const targetChapter = chapters.find((c) => c.id === chapterFilter);
     const chTitleLower = normKey(targetChapter?.title);
     const chCodeLower = normKey(targetChapter?.code);
+    const chNumStr = targetChapter ? String(targetChapter.chapterNumber) : '';
     const chNumLabelLower = targetChapter ? `chương ${targetChapter.chapterNumber}` : '';
+    const chNumPrefixRe = targetChapter
+      ? new RegExp(`^chương\\s*0*${targetChapter.chapterNumber}(?:$|[:\\-\\s])`, 'i')
+      : null;
 
     const chEvents = nodes.filter((n) => {
       if (n.type !== 'event') return false;
@@ -267,9 +273,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       const rawLower = normKey(rawCh);
       return Boolean(
         targetChapter &&
-          ((chTitleLower && rawLower === chTitleLower) ||
+          (rawLower === chNumStr ||
+            (chTitleLower && rawLower === chTitleLower) ||
             (chCodeLower && rawLower === chCodeLower) ||
-            (chNumLabelLower && rawLower === chNumLabelLower))
+            (chNumLabelLower && rawLower === chNumLabelLower) ||
+            (chNumPrefixRe && chNumPrefixRe.test(rawLower)))
       );
     });
 
@@ -282,8 +290,23 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       if (eventIds.has(l.target)) ids.add(l.source);
     });
 
-    // Pull items and factions explicitly referenced in chapter events
-    chEvents.forEach((ev) => {
+    // Ensure EVERY event currently visible in the chapter graph also pulls its location, items, and factions
+    const visibleEventIds = new Set<string>(
+      Array.from(ids).filter((id) => nodeById.get(id)?.type === 'event')
+    );
+    fullGraphLinks.forEach((l) => {
+      const cat = (l.category || '').trim().toUpperCase();
+      if (cat !== 'EVENT_LOCATION') return;
+      if (visibleEventIds.has(l.source)) ids.add(l.target);
+      else if (visibleEventIds.has(l.target)) ids.add(l.source);
+    });
+    visibleEventIds.forEach((evId) => {
+      const ev = nodeById.get(evId);
+      if (!ev) return;
+      parseStringList(ev.location).forEach((locName) => {
+        const loc = resolveByType(locName, 'location');
+        if (loc) ids.add(loc.id);
+      });
       parseStringList(ev.itemsInvolved).forEach((itemName) => {
         const it = resolveByType(itemName, 'item');
         if (it) ids.add(it.id);
