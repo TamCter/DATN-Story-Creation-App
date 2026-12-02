@@ -13,11 +13,6 @@ interface AuthModalProps {
 
 const GMAIL_DOMAIN = '@gmail.com';
 const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
-const AUTH_BYPASS_EMAIL = (
-  (import.meta.env.VITE_AUTH_BYPASS_EMAIL as string | undefined) || ''
-)
-  .trim()
-  .toLowerCase();
 
 export function isValidGmailAddress(raw: string): boolean {
   const clean = raw.trim().toLowerCase();
@@ -71,10 +66,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Vui lòng nhập địa chỉ Gmail của bạn.');
       return;
     }
-    const isBypassLogin =
-      tab === 'login' && Boolean(AUTH_BYPASS_EMAIL && cleanEmail.toLowerCase() === AUTH_BYPASS_EMAIL);
-
-    if (!isBypassLogin && !isValidGmailAddress(cleanEmail)) {
+    if (tab === 'register' && !isValidGmailAddress(cleanEmail)) {
       setError('Vui lòng sử dụng địa chỉ Gmail thật hợp lệ (6–30 ký tự trước @gmail.com, ví dụ: tacgia123@gmail.com).');
       return;
     }

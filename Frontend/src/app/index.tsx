@@ -17,27 +17,9 @@ import Svg, { Circle, Line } from 'react-native-svg';
 
 import { AppFonts, ThemeColors } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
+import { isValidGmailAddress, isValidStrongPassword } from '@/utils/validation';
 
 type ActiveField = 'penName' | 'email' | 'password' | 'confirmPassword' | null;
-
-const GMAIL_DOMAIN = '@gmail.com';
-const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
-const AUTH_BYPASS_EMAIL = (process.env.EXPO_PUBLIC_AUTH_BYPASS_EMAIL || '')
-  .trim()
-  .toLowerCase();
-
-function isValidGmailAddress(raw: string): boolean {
-  const clean = raw.trim().toLowerCase();
-  if (!clean.endsWith(GMAIL_DOMAIN)) return false;
-  const local = clean.slice(0, -GMAIL_DOMAIN.length);
-  if (local.length < 6 || local.length > 30) return false;
-  if (local.includes('..')) return false;
-  return GMAIL_LOCAL_REGEX.test(local);
-}
-
-function isValidStrongPassword(raw: string): boolean {
-  return raw.length >= 8 && /[a-zA-Z]/.test(raw) && /\d/.test(raw);
-}
 
 export default function AuthScreen() {
   const {
@@ -157,10 +139,7 @@ export default function AuthScreen() {
       return;
     }
 
-    const isBypassLogin =
-      tab === 'login' && Boolean(AUTH_BYPASS_EMAIL && cleanEmail.toLowerCase() === AUTH_BYPASS_EMAIL);
-
-    if (!isBypassLogin && !isValidGmailAddress(cleanEmail)) {
+    if (tab === 'register' && !isValidGmailAddress(cleanEmail)) {
       setLocalError('Vui lòng sử dụng địa chỉ Gmail thật hợp lệ (6–30 ký tự trước @gmail.com, ví dụ: tacgia123@gmail.com).');
       return;
     }

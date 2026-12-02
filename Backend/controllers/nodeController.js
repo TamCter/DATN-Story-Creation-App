@@ -649,7 +649,9 @@ async function updateNode(req, res, next) {
     }
     const targetProjectId = checkResult[0].projectId;
     if (targetProjectId) {
-      await syncNodeRelationships(id, targetProjectId, updatedNode);
+      await syncNodeRelationships(id, targetProjectId, updatedNode, {
+        prevHolderOrLocation: checkResult[0].n.holderOrLocation,
+      });
     }
 
     return res.json({
@@ -1000,7 +1002,7 @@ function cleanRelationalValue(val) {
   return trimmed;
 }
 
-async function syncNodeRelationships(nodeId, projectId, nodeData) {
+async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) {
   if (!nodeId || !projectId || !nodeData) return;
 
   try {
@@ -1187,6 +1189,10 @@ async function syncNodeRelationships(nodeId, projectId, nodeData) {
     // 2. VẬT PHẨM (Item)
     if (nodeType === 'item') {
       const holder = cleanRelationalValue(nodeData.holderOrLocation);
+      const prevHolder = cleanRelationalValue(options.prevHolderOrLocation);
+      const holderChanged =
+        options.prevHolderOrLocation !== undefined &&
+        holder.toLowerCase() !== prevHolder.toLowerCase();
       const itemStatusLower = String(nodeData.status || '').trim().toLowerCase();
       const isLostOrDestroyed =
         itemStatusLower.includes('thất lạc') ||
@@ -1303,7 +1309,9 @@ async function syncNodeRelationships(nodeId, projectId, nodeData) {
             `,
             { nodeId, holder }
           );
-          await stripItemFromFormerOwners(holder);
+          if (holderChanged) {
+            await stripItemFromFormerOwners(holder);
+          }
           const charId = await findOrCreateProjectEntity(projectId, holder, 'character', {
             role: 'TRUNG LẬP',
             gender: 'Nam',

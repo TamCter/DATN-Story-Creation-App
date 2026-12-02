@@ -169,19 +169,27 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
     };
 
-    const existingPairs = new Set<string>();
+    const toSemanticGroup = (cat?: string): string => {
+      const upper = (cat || '').trim().toUpperCase();
+      if (upper === 'OWNS' || upper === 'EQUIPPED') return 'POSSESSION';
+      return upper || 'RELATED';
+    };
+
+    const existingSemanticPairs = new Set<string>();
     links.forEach((l) => {
       const catUpper = (l.category || '').trim().toUpperCase();
       if (catUpper && CHAPTER_HIDDEN_CATEGORIES.has(catUpper)) return;
-      existingPairs.add(`${l.source}::${l.target}`);
-      existingPairs.add(`${l.target}::${l.source}`);
+      const sem = toSemanticGroup(catUpper);
+      existingSemanticPairs.add(`${l.source}::${l.target}::${sem}`);
+      existingSemanticPairs.add(`${l.target}::${l.source}::${sem}`);
     });
     const extraLinks: StoryLink[] = [];
     const addDerived = (dl: StoryLink) => {
-      const pairKey = `${dl.source}::${dl.target}`;
-      if (existingPairs.has(pairKey)) return;
-      existingPairs.add(pairKey);
-      existingPairs.add(`${dl.target}::${dl.source}`);
+      const sem = toSemanticGroup(dl.category);
+      const pairKey = `${dl.source}::${dl.target}::${sem}`;
+      if (existingSemanticPairs.has(pairKey)) return;
+      existingSemanticPairs.add(pairKey);
+      existingSemanticPairs.add(`${dl.target}::${dl.source}::${sem}`);
       extraLinks.push(dl);
     };
 

@@ -1872,6 +1872,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
               </div>
 
               <div className="outline-grid">
@@ -1995,6 +2005,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
               </div>
 
               {/* Manual Add Draft Node Buttons */}
@@ -2487,6 +2507,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           </>
                         )}
                       </button>
+                      {!user && (
+                        <button
+                          type="button"
+                          className="icon-btn bordered"
+                          style={{ height: 32, color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                          onClick={onOpenAuth}
+                        >
+                          Đăng nhập
+                        </button>
+                      )}
                     </div>
 
                     {isGeneratingThis && (

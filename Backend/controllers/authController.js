@@ -10,6 +10,9 @@ const GMAIL_DOMAIN = '@gmail.com';
 const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
 
 function getBypassCredentials() {
+  if (process.env.NODE_ENV === 'production') {
+    return { email: '', password: '' };
+  }
   return {
     email: String(process.env.AUTH_BYPASS_EMAIL || '').trim().toLowerCase(),
     password: String(process.env.AUTH_BYPASS_PASSWORD || ''),
@@ -190,13 +193,6 @@ async function login(req, res, next) {
     const bypass = getBypassCredentials();
     const isBypassEmail = Boolean(bypass.email && cleanEmail === bypass.email);
 
-    if (!isBypassEmail && !isValidGmail(cleanEmail)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Vui lòng đăng nhập bằng địa chỉ Gmail hợp lệ (ví dụ: tacgia123@gmail.com).',
-      });
-    }
-
     if (!password) {
       return res.status(400).json({
         success: false,
@@ -207,7 +203,7 @@ async function login(req, res, next) {
     if (isDisabledAccount({ email: cleanEmail })) {
       return res.status(401).json({
         success: false,
-        message: 'Gmail hoặc mật khẩu không chính xác.',
+        message: 'Email hoặc mật khẩu không chính xác.',
       });
     }
 
@@ -222,6 +218,7 @@ async function login(req, res, next) {
     );
 
     let user = records[0]?.u || null;
+    let createdViaBypass = false;
 
     if (!user && matchesBypassPassword) {
       const passwordHash = await bcrypt.hash(bypass.password, 10);
@@ -258,20 +255,21 @@ async function login(req, res, next) {
         favoriteGenre: '',
         createdAt: now,
       };
+      createdViaBypass = true;
     }
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'Gmail hoặc mật khẩu không chính xác.',
+        message: 'Email hoặc mật khẩu không chính xác.',
       });
     }
 
-    const isMatch = matchesBypassPassword || (await bcrypt.compare(password, user.passwordHash || ''));
+    const isMatch = createdViaBypass || (await bcrypt.compare(password, user.passwordHash || ''));
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Gmail hoặc mật khẩu không chính xác.',
+        message: 'Email hoặc mật khẩu không chính xác.',
       });
     }
 
@@ -315,11 +313,16 @@ async function getMe(req, res, next) {
     const query = `
       MATCH (u:User { id: $id })
       OPTIONAL MATCH (u)-[:OWNS]->(p:Project)
-      OPTIONAL MATCH (c:Chapter)-[:BELONGS_TO]->(p)
-      OPTIONAL MATCH (n:StoryNode)-[:BELONGS_TO]->(p)
+      WITH u, collect(DISTINCT p) AS projects
+      WITH u, projects, size(projects) AS projectCount
+      OPTIONAL MATCH (c:Chapter)-[:BELONGS_TO]->(p1:Project)
+      WHERE p1 IN projects
+      WITH u, projects, projectCount, count(DISTINCT c) AS chapterCount
+      OPTIONAL MATCH (n:StoryNode)-[:BELONGS_TO]->(p2:Project)
+      WHERE p2 IN projects
       RETURN u,
-             count(DISTINCT p) AS projectCount,
-             count(DISTINCT c) AS chapterCount,
+             projectCount,
+             chapterCount,
              count(DISTINCT n) AS nodeCount
       LIMIT 1
     `;

@@ -22,6 +22,7 @@ import { AppFonts, ThemeColors } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/services/api';
 import { projectStore } from '@/services/project-store';
+import { isValidStrongPassword } from '@/utils/validation';
 
 export default function ProjectsScreen() {
   const { user, logout, updateProfile, changePassword } = useAuth();
@@ -123,7 +124,7 @@ export default function ProjectsScreen() {
       setProfileError('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
-    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    if (!isValidStrongPassword(newPassword)) {
       setProfileError('Mật khẩu mới phải có ít nhất 8 ký tự, bao gồm cả chữ cái và chữ số.');
       return;
     }
@@ -524,7 +525,7 @@ export default function ProjectsScreen() {
           onPress={() => setUserModalVisible(false)}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={{ width: '100%', alignItems: 'center' }}>
+            style={{ flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' }}>
             <Pressable style={[styles.userModalCard, { maxWidth: 420, maxHeight: '90%' }]} onPress={(e) => e.stopPropagation()}>
               <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
                 <View style={{ alignItems: 'center' }}>

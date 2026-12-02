@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { Platform } from 'react-native';
@@ -67,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sessionGenRef = useRef(0);
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -148,12 +150,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (email: string, password: string) => {
+    const capturedGen = ++sessionGenRef.current;
     setError(null);
     setIsSubmitting(true);
     try {
       const res = await api.login({ email, password });
       if (res.success && res.data) {
-        await saveSession(res.data.token, res.data.user);
+        if (sessionGenRef.current === capturedGen) {
+          await saveSession(res.data.token, res.data.user);
+        }
         return { success: true, message: res.message };
       }
       const msg = res.message || 'Đăng nhập không thành công.';
@@ -169,12 +174,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const register = async (penName: string, email: string, password: string) => {
+    const capturedGen = ++sessionGenRef.current;
     setError(null);
     setIsSubmitting(true);
     try {
       const res = await api.register({ penName, email, password });
       if (res.success && res.data) {
-        await saveSession(res.data.token, res.data.user);
+        if (sessionGenRef.current === capturedGen) {
+          await saveSession(res.data.token, res.data.user);
+        }
         return { success: true, message: res.message };
       }
       const msg = res.message || 'Đăng ký không thành công.';
@@ -194,8 +202,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     bio?: string;
     favoriteGenre?: string;
   }) => {
+    const capturedGen = sessionGenRef.current;
     try {
       const res = await api.updateProfile(payload);
+      if (sessionGenRef.current !== capturedGen) {
+        return { success: false, message: 'Phiên đăng nhập đã thay đổi.' };
+      }
       if (res.success && res.data?.user) {
         const nextToken = res.data.token || token;
         if (nextToken) {
@@ -228,6 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    sessionGenRef.current += 1;
     projectStore.setAccountId(null);
     setToken(null);
     setUser(null);

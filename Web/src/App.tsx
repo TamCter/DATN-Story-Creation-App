@@ -1409,6 +1409,7 @@ export default function App() {
     setGraphRefreshErrorProjectId(null);
     webApi.setToken(null);
     webStorage.setAuth(null, null);
+    webStorage.clearAllChapterAnalyses();
     setUser(null);
     setGuestDismissedAuth(false);
     loadLocalWorkspace();

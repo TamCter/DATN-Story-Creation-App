@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -56,9 +56,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [savingPassword, setSavingPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const touchedRef = useRef({ penName: false, favoriteGenre: false, bio: false });
 
   useEffect(() => {
     if (!open || !user) return;
+    touchedRef.current = { penName: false, favoriteGenre: false, bio: false };
     setActiveTab('profile');
     setPenName(user.penName || '');
     setFavoriteGenre(user.favoriteGenre || '');
@@ -76,9 +78,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       .then((res) => {
         if (cancelled || !res.success || !res.data?.user) return;
         const fresh = res.data.user;
-        setPenName(fresh.penName || '');
-        setFavoriteGenre(fresh.favoriteGenre || '');
-        setBio(fresh.bio || '');
+        if (!touchedRef.current.penName) setPenName(fresh.penName || '');
+        if (!touchedRef.current.favoriteGenre) setFavoriteGenre(fresh.favoriteGenre || '');
+        if (!touchedRef.current.bio) setBio(fresh.bio || '');
         if (fresh.stats) setStats(fresh.stats);
         onUserUpdated(fresh);
       })
@@ -402,6 +404,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   className="text-input"
                   value={penName}
                   onChange={(e) => {
+                    touchedRef.current.penName = true;
                     setPenName(e.target.value);
                     if (error) setError('');
                     if (successMsg) setSuccessMsg('');
@@ -418,6 +421,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   className="text-input"
                   value={favoriteGenre}
                   onChange={(e) => {
+                    touchedRef.current.favoriteGenre = true;
                     setFavoriteGenre(e.target.value);
                     if (error) setError('');
                     if (successMsg) setSuccessMsg('');
@@ -437,6 +441,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   rows={3}
                   value={bio}
                   onChange={(e) => {
+                    touchedRef.current.bio = true;
                     setBio(e.target.value);
                     if (error) setError('');
                     if (successMsg) setSuccessMsg('');

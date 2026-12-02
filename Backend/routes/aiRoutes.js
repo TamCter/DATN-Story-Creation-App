@@ -52,8 +52,28 @@ const aiChatAggregateLimiter = rateLimit({
   statusCode: 429,
 });
 
+const aiGuestAnalyzeAggregateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: () => 'global-ai-guest-analyze',
+  message: {
+    success: false,
+    message: 'Hệ thống phân tích ngoại tuyến đang quá tải. Hãy thử lại sau 1 phút hoặc đăng nhập.',
+  },
+  statusCode: 429,
+});
+
+const analyzeAggregateLimiter = (req, res, next) => {
+  if (!req.user?.id) {
+    return aiGuestAnalyzeAggregateLimiter(req, res, next);
+  }
+  return aiChatAggregateLimiter(req, res, next);
+};
+
 // Phân tích chương & tạo node hỗ trợ cả chế độ ngoại tuyến (với hạn mức thấp hơn)
-router.post('/analyze-chapter', optionalVerifyToken, aiAnalyzeLimiter, aiChatAggregateLimiter, analyzeChapterText);
+router.post('/analyze-chapter', optionalVerifyToken, aiAnalyzeLimiter, analyzeAggregateLimiter, analyzeChapterText);
 
 // Các tính năng AI khác (Chat, Dàn ý, Viết nháp, Tạo sự kiện) bắt buộc đăng nhập
 router.use(verifyToken);

@@ -1360,6 +1360,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                     </>
                   )}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                    onClick={onOpenAuth}
+                  >
+                    Đăng nhập để dùng AI
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn bordered"
@@ -1421,6 +1431,16 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                   </>
                 )}
               </button>
+              {!user && (
+                <button
+                  type="button"
+                  className="icon-btn bordered"
+                  style={{ color: 'var(--accent)', borderColor: 'var(--border-gold)' }}
+                  onClick={onOpenAuth}
+                >
+                  Đăng nhập
+                </button>
+              )}
             </form>
           )}
         </div>

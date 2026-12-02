@@ -595,4 +595,19 @@ export const webStorage = {
   saveChapterAnalysis(chapterId: string, snapshot: PersistedChapterAnalysis): boolean {
     return safeWrite(KEYS.CHAPTER_ANALYSIS_PREFIX + chapterId, snapshot);
   },
+
+  clearAllChapterAnalyses(): void {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(KEYS.CHAPTER_ANALYSIS_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => safeRemove(key));
+    } catch {
+      // ignore storage errors
+    }
+  },
 };
