@@ -153,16 +153,14 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  // Filtered nodes & links for Graph Canvas (supporting both full graph & chapter filter)
-  const chapterFilteredGraph = useMemo(() => {
+  // Full graph links with derived EVENT_LOCATION / PARTICIPATED_IN / EQUIPPED fallbacks
+  const fullGraphLinks = useMemo(() => {
     const normKey = (s?: string) => String(s || '').normalize('NFC').trim().toLowerCase();
-
     const nodeByTypeAndName = new Map<string, StoryNode>();
     nodes.forEach((n) => {
       const key = `${n.type}:${normKey(n.name)}`;
       if (!nodeByTypeAndName.has(key)) nodeByTypeAndName.set(key, n);
     });
-
     const resolveByType = (raw: string, targetType: StoryNodeType): StoryNode | null => {
       const trimmed = raw.trim();
       if (!trimmed) return null;
@@ -171,82 +169,90 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
     };
 
-    const appendDerivedLinks = (
-      visibleNodeList: StoryNode[],
-      baseLinkList: StoryLink[],
-      derivedCandidates: StoryLink[]
-    ): StoryLink[] => {
-      const visibleIds = new Set(visibleNodeList.map((n) => n.id));
-      const existingPairs = new Set<string>();
-      baseLinkList.forEach((l) => {
-        existingPairs.add(`${l.source}::${l.target}`);
-        existingPairs.add(`${l.target}::${l.source}`);
-      });
-      const extra: StoryLink[] = [];
-      derivedCandidates.forEach((dl) => {
-        if (!visibleIds.has(dl.source) || !visibleIds.has(dl.target)) return;
-        const pairKey = `${dl.source}::${dl.target}`;
-        if (!existingPairs.has(pairKey)) {
-          existingPairs.add(pairKey);
-          existingPairs.add(`${dl.target}::${dl.source}`);
-          extra.push(dl);
-        }
-      });
-      return [...baseLinkList, ...extra];
+    const existingPairs = new Set<string>();
+    links.forEach((l) => {
+      existingPairs.add(`${l.source}::${l.target}`);
+      existingPairs.add(`${l.target}::${l.source}`);
+    });
+    const extraLinks: StoryLink[] = [];
+    const addDerived = (dl: StoryLink) => {
+      const pairKey = `${dl.source}::${dl.target}`;
+      if (existingPairs.has(pairKey)) return;
+      existingPairs.add(pairKey);
+      existingPairs.add(`${dl.target}::${dl.source}`);
+      extraLinks.push(dl);
     };
 
-    // Full graph mode: still derive missing EVENT_LOCATION / PARTICIPATED_IN / EQUIPPED links from node fields
+    nodes.forEach((n) => {
+      if (n.type === 'event') {
+        parseStringList(n.location).forEach((locName) => {
+          const loc = resolveByType(locName, 'location');
+          if (loc) {
+            addDerived({
+              id: `derived-loc-${n.id}-${loc.id}`,
+              source: n.id,
+              target: loc.id,
+              label: 'Diễn ra tại',
+              category: 'EVENT_LOCATION',
+              type: 'dashed',
+              tone: 'location',
+            });
+          }
+        });
+        parseStringList(n.charactersInvolved || n.characters).forEach((charName) => {
+          const ch = resolveByType(charName, 'character');
+          if (ch) {
+            addDerived({
+              id: `derived-part-${ch.id}-${n.id}`,
+              source: ch.id,
+              target: n.id,
+              label: 'Tham gia',
+              category: 'PARTICIPATED_IN',
+              type: 'solid',
+              tone: 'event',
+            });
+          }
+        });
+      } else if (n.type === 'character') {
+        parseStringList(n.weapon).forEach((weaponName) => {
+          const item = resolveByType(weaponName, 'item');
+          if (item) {
+            addDerived({
+              id: `derived-weapon-${n.id}-${item.id}`,
+              source: n.id,
+              target: item.id,
+              label: 'Sở hữu / Sử dụng',
+              category: 'EQUIPPED',
+              type: 'solid',
+              tone: 'possession',
+            });
+          }
+        });
+      }
+    });
+
+    return extraLinks.length > 0 ? [...links, ...extraLinks] : links;
+  }, [links, nodeById, nodes]);
+
+  // Filtered nodes & links for Graph Canvas (supporting both full graph & chapter filter)
+  const chapterFilteredGraph = useMemo(() => {
     if (chapterFilter === 'all') {
-      const derivedLinks: StoryLink[] = [];
-      nodes.forEach((n) => {
-        if (n.type === 'event') {
-          parseStringList(n.location).forEach((locName) => {
-            const loc = resolveByType(locName, 'location');
-            if (loc) {
-              derivedLinks.push({
-                id: `derived-loc-${n.id}-${loc.id}`,
-                source: n.id,
-                target: loc.id,
-                label: 'Diễn ra tại',
-                category: 'EVENT_LOCATION',
-                type: 'dashed',
-                tone: 'location',
-              });
-            }
-          });
-          parseStringList(n.charactersInvolved || n.characters).forEach((charName) => {
-            const ch = resolveByType(charName, 'character');
-            if (ch) {
-              derivedLinks.push({
-                id: `derived-part-${ch.id}-${n.id}`,
-                source: ch.id,
-                target: n.id,
-                label: 'Tham gia',
-                category: 'PARTICIPATED_IN',
-                type: 'solid',
-                tone: 'event',
-              });
-            }
-          });
-        } else if (n.type === 'character') {
-          parseStringList(n.weapon).forEach((weaponName) => {
-            const item = resolveByType(weaponName, 'item');
-            if (item) {
-              derivedLinks.push({
-                id: `derived-weapon-${n.id}-${item.id}`,
-                source: n.id,
-                target: item.id,
-                label: 'Sở hữu / Sử dụng',
-                category: 'EQUIPPED',
-                type: 'solid',
-                tone: 'possession',
-              });
-            }
-          });
-        }
-      });
-      return { nodes, links: appendDerivedLinks(nodes, links, derivedLinks) };
+      return { nodes, links: fullGraphLinks };
     }
+
+    const normKey = (s?: string) => String(s || '').normalize('NFC').trim().toLowerCase();
+    const nodeByTypeAndName = new Map<string, StoryNode>();
+    nodes.forEach((n) => {
+      const key = `${n.type}:${normKey(n.name)}`;
+      if (!nodeByTypeAndName.has(key)) nodeByTypeAndName.set(key, n);
+    });
+    const resolveByType = (raw: string, targetType: StoryNodeType): StoryNode | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const byId = nodeById.get(trimmed);
+      if (byId && byId.type === targetType) return byId;
+      return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
+    };
 
     const targetChapter = chapters.find((c) => c.id === chapterFilter);
     const chTitleLower = normKey(targetChapter?.title);
@@ -270,53 +276,18 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     const eventIds = new Set<string>(chEvents.map((e) => e.id));
     const ids = new Set<string>(eventIds);
 
-    // 1-hop neighbors directly linked to chapter events
-    links.forEach((l) => {
+    // 1-hop neighbors directly linked to chapter events (including derived EVENT_LOCATION & PARTICIPATED_IN)
+    fullGraphLinks.forEach((l) => {
       if (eventIds.has(l.source)) ids.add(l.target);
       if (eventIds.has(l.target)) ids.add(l.source);
     });
 
-    const derivedLinks: StoryLink[] = [];
-
-    // Pull locations, characters, items, and factions explicitly referenced in chapter events
+    // Pull items and factions explicitly referenced in chapter events
     chEvents.forEach((ev) => {
-      parseStringList(ev.location).forEach((locName) => {
-        const loc = resolveByType(locName, 'location');
-        if (loc) {
-          ids.add(loc.id);
-          derivedLinks.push({
-            id: `derived-loc-${ev.id}-${loc.id}`,
-            source: ev.id,
-            target: loc.id,
-            label: 'Diễn ra tại',
-            category: 'EVENT_LOCATION',
-            type: 'dashed',
-            tone: 'location',
-          });
-        }
-      });
-
-      parseStringList(ev.charactersInvolved || ev.characters).forEach((charName) => {
-        const ch = resolveByType(charName, 'character');
-        if (ch) {
-          ids.add(ch.id);
-          derivedLinks.push({
-            id: `derived-part-${ch.id}-${ev.id}`,
-            source: ch.id,
-            target: ev.id,
-            label: 'Tham gia',
-            category: 'PARTICIPATED_IN',
-            type: 'solid',
-            tone: 'event',
-          });
-        }
-      });
-
       parseStringList(ev.itemsInvolved).forEach((itemName) => {
         const it = resolveByType(itemName, 'item');
         if (it) ids.add(it.id);
       });
-
       parseStringList(ev.factionsInvolved).forEach((facName) => {
         const fac = resolveByType(facName, 'faction');
         if (fac) ids.add(fac.id);
@@ -328,7 +299,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       Array.from(ids).filter((id) => nodeById.get(id)?.type === 'character')
     );
 
-    links.forEach((l) => {
+    fullGraphLinks.forEach((l) => {
       const cat = (l.category || '').trim().toUpperCase();
       if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
       if (participatingCharIds.has(l.source) && nodeById.get(l.target)?.type === 'item') {
@@ -338,29 +309,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
       }
     });
 
-    participatingCharIds.forEach((charId) => {
-      const charNode = nodeById.get(charId);
-      if (!charNode) return;
-      parseStringList(charNode.weapon).forEach((weaponName) => {
-        const item = resolveByType(weaponName, 'item');
-        if (item) {
-          ids.add(item.id);
-          derivedLinks.push({
-            id: `derived-weapon-${charId}-${item.id}`,
-            source: charId,
-            target: item.id,
-            label: 'Sở hữu / Sử dụng',
-            category: 'EQUIPPED',
-            type: 'solid',
-            tone: 'possession',
-          });
-        }
-      });
-    });
-
     const filteredNodes = nodes.filter((n) => ids.has(n.id));
     const visibleIds = new Set(filteredNodes.map((n) => n.id));
-    const baseLinks = links.filter((l) => {
+    const filteredLinks = fullGraphLinks.filter((l) => {
       if (!visibleIds.has(l.source) || !visibleIds.has(l.target)) return false;
       if (l.category && CHAPTER_HIDDEN_CATEGORIES.has(l.category.toUpperCase())) return false;
       return true;
@@ -368,9 +319,9 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
     return {
       nodes: filteredNodes,
-      links: appendDerivedLinks(filteredNodes, baseLinks, derivedLinks),
+      links: filteredLinks,
     };
-  }, [chapterFilter, chapters, links, nodeById, nodes]);
+  }, [chapterFilter, chapters, fullGraphLinks, nodeById, nodes]);
 
   const visibleGraphNodes = chapterFilteredGraph.nodes;
   const visibleGraphLinks = chapterFilteredGraph.links;
@@ -436,7 +387,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
           if (pendingFocusRef.current) {
             const pending = pendingFocusRef.current;
             pendingFocusRef.current = null;
-            postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+            postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
             if (pending.kind === 'node') {
               postToGraph({ type: 'FOCUS_NODE', nodeId: pending.nodeId });
               setSelectedNodeId(pending.nodeId);
@@ -475,7 +426,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [links, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
+  }, [fullGraphLinks, nodes, postToGraph, project, selectedNodeId, syncGraphToIframe, user]);
 
   const handleFocusNodeOnGraph = (nodeId: string) => {
     const wasFiltered = chapterFilter !== 'all';
@@ -483,7 +434,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setSelectedNodeId(nodeId);
     if (subTab === 'graph' && iframeReadyRef.current) {
       if (wasFiltered) {
-        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
       }
       postToGraph({ type: 'FOCUS_NODE', nodeId });
     } else {
@@ -498,7 +449,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     setSelectedNodeId(sourceId);
     if (subTab === 'graph' && iframeReadyRef.current) {
       if (wasFiltered) {
-        postToGraph({ type: 'UPDATE_DATA', nodes, edges: links });
+        postToGraph({ type: 'UPDATE_DATA', nodes, edges: fullGraphLinks });
       }
       postToGraph({ type: 'FOCUS_RELATION', sourceId, targetId });
     } else {
