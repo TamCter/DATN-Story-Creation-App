@@ -687,11 +687,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
             statusLower.includes('đánh rơi') ||
             statusLower.includes('phá hủy') ||
             statusLower.includes('mất tích');
+          const resolvedHolderOrLocation = isLostOrDestroyed
+            ? allowRelVal('location', ic.newHolderOrLocation)
+            : allowRelVal('character', ic.newHolderOrLocation);
           await webApi.updateNode(match.id, {
             status: ic.status,
             ...(ic.statusEvent ? { statusEvent: ic.statusEvent } : {}),
-            ...(ic.newHolderOrLocation
-              ? { holderOrLocation: ic.newHolderOrLocation }
+            ...(resolvedHolderOrLocation
+              ? { holderOrLocation: resolvedHolderOrLocation }
               : isLostOrDestroyed
                 ? { holderOrLocation: '' }
                 : {}),

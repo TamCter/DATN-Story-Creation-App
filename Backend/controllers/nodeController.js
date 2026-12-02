@@ -651,9 +651,18 @@ async function updateNode(req, res, next) {
     if (targetProjectId) {
       await syncNodeRelationships(id, targetProjectId, updatedNode, {
         hasPreviousState: true,
+        prevStatus: checkResult[0].n.status ?? '',
         prevHolderOrLocation: checkResult[0].n.holderOrLocation ?? '',
         holderExplicitlyProvided: body.holderOrLocation !== undefined,
       });
+      const syncedRows = await runQuery(
+        `MATCH (n:StoryNode { id: $id }) RETURN n LIMIT 1`,
+        { id },
+        'READ'
+      );
+      if (syncedRows.length && syncedRows[0]?.n) {
+        updatedNode = syncedRows[0].n;
+      }
     }
 
     return res.json({
@@ -1195,13 +1204,19 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
       const holderChanged =
         Boolean(options.hasPreviousState) &&
         holder.toLowerCase() !== prevHolder.toLowerCase();
-      const itemStatusLower = String(nodeData.status || '').trim().toLowerCase();
-      const isLostOrDestroyed =
-        itemStatusLower.includes('thất lạc') ||
-        itemStatusLower.includes('đánh mất') ||
-        itemStatusLower.includes('đánh rơi') ||
-        itemStatusLower.includes('phá hủy') ||
-        itemStatusLower.includes('mất tích');
+      const isLostStatus = (raw) => {
+        const s = String(raw || '').trim().toLowerCase();
+        return (
+          s.includes('thất lạc') ||
+          s.includes('đánh mất') ||
+          s.includes('đánh rơi') ||
+          s.includes('phá hủy') ||
+          s.includes('mất tích')
+        );
+      };
+      const isLostOrDestroyed = isLostStatus(nodeData.status);
+      const wasAlreadyLostOrDestroyed =
+        Boolean(options.hasPreviousState) && isLostStatus(options.prevStatus);
 
       // Helper: gỡ tên vật phẩm khỏi trường weapon của các nhân vật không còn sở hữu
       const stripItemFromFormerOwners = async (keepCharNameOrId = '') => {
@@ -1249,11 +1264,14 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         );
         await stripItemFromFormerOwners('');
 
-        const dropLocation =
-          !options.hasPreviousState || options.holderExplicitlyProvided ? holder : '';
+        const enteringLostWithoutLocation =
+          Boolean(options.hasPreviousState) &&
+          !wasAlreadyLostOrDestroyed &&
+          !options.holderExplicitlyProvided;
+        const dropLocation = enteringLostWithoutLocation ? '' : holder;
 
-        if (options.hasPreviousState && !options.holderExplicitlyProvided && holder) {
-          // Clear retained former character holder when marking item lost/destroyed without an explicit drop location
+        if (enteringLostWithoutLocation && holder) {
+          // Clear retained former character holder when entering lost/destroyed status without an explicit drop location
           await runQuery(
             `MATCH (item:StoryNode { id: $nodeId }) SET item.holderOrLocation = '', item.updatedAt = timestamp()`,
             { nodeId }
