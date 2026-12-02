@@ -3024,9 +3024,10 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       .createHash('sha256')
       .update(JSON.stringify({ chapterLines, chronologicalTimelineLines }))
       .digest('hex');
+    const cacheActor = req.user?.id || `guest:${String(req.ip || 'anon').trim()}`;
     const analysisCacheKey = crypto
       .createHash('sha256')
-      .update(`${req.user?.id || 'anon'}::${String(projectTitle).trim()}::${resolvedChapterNumber}`)
+      .update(`${cacheActor}::${String(projectTitle).trim()}::${resolvedChapterNumber}`)
       .digest('hex');
     const cachedAnalysis = chapterAnalysisCache.get(analysisCacheKey);
     if (

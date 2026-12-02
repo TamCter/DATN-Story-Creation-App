@@ -2154,6 +2154,22 @@ export default function App() {
         onRefreshGraph={async () => {
           await handleRefreshGraphOnly();
         }}
+        onSaveLocalNodes={(newNodes) => {
+          setNodes((prev) => {
+            const seen = new Set(
+              prev.map((n) => `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`)
+            );
+            const merged = [...prev];
+            for (const n of newNodes) {
+              const key = `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                merged.push(n);
+              }
+            }
+            return merged;
+          });
+        }}
         onAnalyzingChange={setIsAnalyzingChapter}
         aiBusy={Boolean(activeAiTask)}
         activeAiTask={activeAiTask}

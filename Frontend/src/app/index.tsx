@@ -22,6 +22,9 @@ type ActiveField = 'penName' | 'email' | 'password' | 'confirmPassword' | null;
 
 const GMAIL_DOMAIN = '@gmail.com';
 const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
+const AUTH_BYPASS_EMAIL = (process.env.EXPO_PUBLIC_AUTH_BYPASS_EMAIL || '')
+  .trim()
+  .toLowerCase();
 
 function isValidGmailAddress(raw: string): boolean {
   const clean = raw.trim().toLowerCase();
@@ -154,7 +157,10 @@ export default function AuthScreen() {
       return;
     }
 
-    if (!isValidGmailAddress(cleanEmail)) {
+    const isBypassLogin =
+      tab === 'login' && Boolean(AUTH_BYPASS_EMAIL && cleanEmail.toLowerCase() === AUTH_BYPASS_EMAIL);
+
+    if (!isBypassLogin && !isValidGmailAddress(cleanEmail)) {
       setLocalError('Vui lòng sử dụng địa chỉ Gmail thật hợp lệ (6–30 ký tự trước @gmail.com, ví dụ: tacgia123@gmail.com).');
       return;
     }

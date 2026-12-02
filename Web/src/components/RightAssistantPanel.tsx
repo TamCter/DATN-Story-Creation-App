@@ -41,6 +41,7 @@ interface RightAssistantPanelProps {
   onInsertText: (text: string, expectedChapterId?: string) => boolean;
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
+  onSaveLocalNodes?: (newNodes: StoryNode[]) => void;
   onAnalyzingChange?: (analyzing: boolean) => void;
   aiBusy?: boolean;
   activeAiTask?: string | null;
@@ -78,6 +79,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   onInsertText,
   onReplaceQuote,
   onRefreshGraph,
+  onSaveLocalNodes,
   onAnalyzingChange,
   aiBusy = false,
   activeAiTask = null,
@@ -164,10 +166,6 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   }, [nodes, worldQuery, worldType]);
 
   const handleAnalyze = async (forceRefresh = false) => {
-    if (!user) {
-      onOpenAuth();
-      return;
-    }
     if (!activeChapter || !activeChapter.content.trim()) {
       setAnalysisError('Hãy viết ít nhất vài câu trước khi kiểm tra chương.');
       return;
@@ -325,17 +323,85 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   };
 
   const handleSaveExtractedToProject = async () => {
-    if (!user) {
-      onOpenAuth();
-      return;
-    }
-    if (!activeProject || activeProject.isLocalOnly || !analysis || !analysisState) {
-      onNotify('Hãy đăng nhập và mở dự án đồng bộ để lưu node vào đồ thị.');
-      return;
-    }
+    if (!analysis || !analysisState) return;
     const totalSelected =
       selectedNodeIdxs.size + selectedEventIdxs.size + selectedStatusIdxs.size;
     if (totalSelected === 0 || savingExtracted) return;
+
+    // Chế độ ngoại tuyến (chưa đăng nhập / dự án cục bộ): lưu trực tiếp vào danh sách node cục bộ
+    if (!user || !activeProject || activeProject.isLocalOnly) {
+      const localCreated: StoryNode[] = [];
+      const now = Date.now();
+      for (const idx of Array.from(selectedNodeIdxs)) {
+        const sn = analysis.suggestedNodes?.[idx];
+        if (!sn || !sn.name?.trim()) continue;
+        localCreated.push({
+          id: `local-node-${now}-${idx}`,
+          type: sn.type,
+          name: sn.name.trim(),
+          role: sn.role || '',
+          desc: sn.desc || '',
+          status: sn.status || '',
+          gender: sn.gender || '',
+          dob: sn.dob || '',
+          age: sn.age || '',
+          birthplace: sn.birthplace || '',
+          weapon: sn.weapon || '',
+          sect: sn.sect || '',
+          personality: sn.personality || '',
+          rarity: sn.rarity || '',
+          origin: sn.origin || '',
+          element: sn.element || '',
+          holderOrLocation: sn.holderOrLocation || '',
+          region: sn.region || '',
+          climate: sn.climate || '',
+          terrain: sn.terrain || '',
+          dangerLevel: sn.dangerLevel || '',
+          ruler: sn.ruler || '',
+          subType: sn.subType || '',
+          alignment: sn.alignment || '',
+          leader: sn.leader || '',
+          headquarters: sn.headquarters || '',
+          motto: sn.motto || '',
+        });
+      }
+      for (const idx of Array.from(selectedEventIdxs)) {
+        const ev = analysis.suggestedEvents?.[idx];
+        if (!ev || !ev.name?.trim()) continue;
+        localCreated.push({
+          id: `local-event-${now}-${idx}`,
+          type: 'event',
+          name: ev.name.trim(),
+          desc: ev.desc || '',
+          chapter: activeChapter?.title || `Chương ${activeChapter?.chapterNumber || 1}`,
+          time: ev.time || '',
+          location: ev.location || '',
+          eventType: ev.eventType || '',
+          importance: ev.importance || '',
+          arcName: ev.arcName || '',
+          sequenceOrder: ev.sequenceOrder || '',
+          cause: ev.cause || '',
+          conflict: ev.conflict || '',
+          outcome: ev.outcome || '',
+          consequences: ev.consequences || '',
+          impact: ev.impact || '',
+          charactersInvolved: Array.isArray(ev.charactersInvolved)
+            ? ev.charactersInvolved.join(', ')
+            : '',
+          characterRoles: ev.characterRoles || '',
+          itemsInvolved: Array.isArray(ev.itemsInvolved) ? ev.itemsInvolved.join(', ') : '',
+          factionsInvolved: Array.isArray(ev.factionsInvolved) ? ev.factionsInvolved.join(', ') : '',
+        });
+      }
+      if (localCreated.length > 0) {
+        onSaveLocalNodes?.(localCreated);
+      }
+      setSavedExtractedDone(true);
+      onNotify(
+        `Đã tạo ${localCreated.length} node cục bộ (chế độ ngoại tuyến). Đăng nhập để đồng bộ lên App.`
+      );
+      return;
+    }
 
     const originAnalysisId = analysisState.analysisId;
     const originChapterId = analysisState.chapterId;
@@ -588,6 +654,22 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
             <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '0 0 10px' }}>
               Kiểm tra mâu thuẫn bản thảo bạn tự viết và tự động trích xuất nhân vật, địa điểm, vật phẩm, tổ chức, sự kiện để lưu vào dự án.
             </p>
+            {!user && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: 'var(--accent)',
+                  background: 'var(--accent-soft, rgba(229,169,60,0.12))',
+                  border: '1px solid rgba(229,169,60,0.3)',
+                  borderRadius: 8,
+                  padding: '6px 9px',
+                  marginBottom: 10,
+                  lineHeight: 1.45,
+                }}
+              >
+                Chế độ ngoại tuyến: chỉ hỗ trợ <strong>Phân tích &amp; Tạo node</strong> (hạn mức giảm còn 5 lượt/ngày). Đăng nhập để mở khóa toàn bộ AI.
+              </div>
+            )}
             <button
               type="button"
               className="primary-btn"
@@ -861,7 +943,20 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       {/* TAB 2: AI WRITING CHAT */}
       {tab === 'chat' && (
         <div className="panel-body" style={{ overflow: 'hidden' }}>
-          <div className="chat-messages">
+          {!user ? (
+            <div className="card" style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+              <MessageSquare size={24} color="var(--text-muted)" />
+              <strong style={{ fontSize: 13.5 }}>Trợ lý AI bị khóa ở chế độ ngoại tuyến</strong>
+              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                Chế độ viết ngoại tuyến chỉ cho phép dùng <strong>Phân tích &amp; Tạo node</strong> ở tab Kiểm tra. Hãy đăng nhập để mở khóa Trợ lý AI Chat.
+              </p>
+              <button type="button" className="primary-btn" onClick={onOpenAuth}>
+                Đăng nhập ngay
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="chat-messages">
             {chatMessages.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-muted)', fontSize: 13 }}>
                 Hỏi AI để gợi ý viết tiếp, chau chuốt câu chữ, hoặc kiểm tra ý tưởng cho chương hiện tại.
@@ -933,6 +1028,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               <Send size={14} />
             </button>
           </form>
+            </>
+          )}
         </div>
       )}
 

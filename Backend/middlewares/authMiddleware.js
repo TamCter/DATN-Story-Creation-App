@@ -56,8 +56,23 @@ function verifyToken(req, res, next) {
   }
 }
 
+/**
+ * Middleware xác thực tùy chọn cho các endpoint hỗ trợ chế độ ngoại tuyến (guest) có giới hạn riêng.
+ * Nếu có Bearer token thì xác thực nghiêm ngặt như verifyToken; nếu không có thì đánh dấu req.isGuest = true.
+ */
+function optionalVerifyToken(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    req.user = null;
+    req.isGuest = true;
+    return next();
+  }
+  return verifyToken(req, res, next);
+}
+
 module.exports = {
   verifyToken,
+  optionalVerifyToken,
   isDisabledAccount,
   JWT_SECRET,
 };

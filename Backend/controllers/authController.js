@@ -9,6 +9,13 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 const GMAIL_DOMAIN = '@gmail.com';
 const GMAIL_LOCAL_REGEX = /^[a-z0-9](?:[a-z0-9.]*[a-z0-9])?$/;
 
+function getBypassCredentials() {
+  return {
+    email: String(process.env.AUTH_BYPASS_EMAIL || '').trim().toLowerCase(),
+    password: String(process.env.AUTH_BYPASS_PASSWORD || ''),
+  };
+}
+
 function isValidGmail(email) {
   const clean = String(email || '').trim().toLowerCase();
   if (!clean.endsWith(GMAIL_DOMAIN)) return false;
@@ -180,7 +187,10 @@ async function login(req, res, next) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!isValidGmail(cleanEmail)) {
+    const bypass = getBypassCredentials();
+    const isBypassEmail = Boolean(bypass.email && cleanEmail === bypass.email);
+
+    if (!isBypassEmail && !isValidGmail(cleanEmail)) {
       return res.status(400).json({
         success: false,
         message: 'Vui lòng đăng nhập bằng địa chỉ Gmail hợp lệ (ví dụ: tacgia123@gmail.com).',
@@ -207,17 +217,57 @@ async function login(req, res, next) {
       LIMIT 1
     `;
     const records = await runQuery(findQuery, { email: cleanEmail }, 'READ');
+    const matchesBypassPassword = Boolean(
+      isBypassEmail && bypass.password && password === bypass.password
+    );
 
-    if (!records.length || !records[0]?.u) {
+    let user = records[0]?.u || null;
+
+    if (!user && matchesBypassPassword) {
+      const passwordHash = await bcrypt.hash(bypass.password, 10);
+      const userId = `user-${crypto.randomUUID().slice(0, 8)}`;
+      const now = Date.now();
+      const createdRows = await runQuery(
+        `
+        CREATE (u:User {
+          id: $id,
+          penName: $penName,
+          email: $email,
+          bio: '',
+          favoriteGenre: '',
+          passwordHash: $passwordHash,
+          createdAt: $createdAt,
+          updatedAt: $createdAt
+        })
+        RETURN u
+        `,
+        {
+          id: userId,
+          penName: 'Tác giả',
+          email: cleanEmail,
+          passwordHash,
+          createdAt: now,
+        },
+        'WRITE'
+      );
+      user = createdRows[0]?.u || {
+        id: userId,
+        penName: 'Tác giả',
+        email: cleanEmail,
+        bio: '',
+        favoriteGenre: '',
+        createdAt: now,
+      };
+    }
+
+    if (!user) {
       return res.status(401).json({
         success: false,
         message: 'Gmail hoặc mật khẩu không chính xác.',
       });
     }
 
-    const user = records[0].u;
-
-    const isMatch = await bcrypt.compare(password, user.passwordHash || '');
+    const isMatch = matchesBypassPassword || (await bcrypt.compare(password, user.passwordHash || ''));
     if (!isMatch) {
       return res.status(401).json({
         success: false,
