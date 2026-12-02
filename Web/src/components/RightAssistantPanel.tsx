@@ -115,6 +115,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [savedExtractedDone, setSavedExtractedDone] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const analysisReqRef = useRef(0);
+  const restoredAnalysisIdRef = useRef(-1);
   const savedKeysByAnalysisRef = useRef<Map<number, Set<string>>>(new Map());
   const savedNodesByAnalysisRef = useRef<Map<number, StoryNode[]>>(new Map());
 
@@ -172,7 +173,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         : localSnap || remoteSnap;
 
     if (chosen && chosen.result) {
-      const nextId = ++analysisReqRef.current;
+      const nextId = restoredAnalysisIdRef.current--;
       setAnalysisState({
         analysisId: nextId,
         chapterId: activeChapterId,
@@ -862,10 +863,10 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                         <button
                           type="button"
                           className="icon-btn bordered"
-                          disabled={isApplied || analyzing}
+                          disabled={isApplied || analyzing || savingExtracted}
                           style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontSize: 12 }}
                           onClick={() => {
-                            if (isApplied || analyzing) return;
+                            if (isApplied || analyzing || savingExtracted) return;
                             const ok = onReplaceQuote(
                               issue.quote,
                               issue.suggestedRewrite!,

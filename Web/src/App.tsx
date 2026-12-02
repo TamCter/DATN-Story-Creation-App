@@ -1155,6 +1155,8 @@ export default function App() {
     const okCh = webStorage.saveLocalChapters(localProj.id, [starterChapter]);
     setProjects(nextProjects);
     setActiveProjectId(localProj.id);
+    setNodes([]);
+    setLinks([]);
     setChapters([starterChapter]);
     setActiveChapterId(starterChapter.id);
     lastWordCountRef.current = 0;

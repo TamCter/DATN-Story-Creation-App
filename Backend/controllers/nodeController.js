@@ -650,7 +650,8 @@ async function updateNode(req, res, next) {
     const targetProjectId = checkResult[0].projectId;
     if (targetProjectId) {
       await syncNodeRelationships(id, targetProjectId, updatedNode, {
-        prevHolderOrLocation: checkResult[0].n.holderOrLocation,
+        hasPreviousState: true,
+        prevHolderOrLocation: checkResult[0].n.holderOrLocation ?? '',
       });
     }
 
@@ -1191,7 +1192,7 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
       const holder = cleanRelationalValue(nodeData.holderOrLocation);
       const prevHolder = cleanRelationalValue(options.prevHolderOrLocation);
       const holderChanged =
-        options.prevHolderOrLocation !== undefined &&
+        Boolean(options.hasPreviousState) &&
         holder.toLowerCase() !== prevHolder.toLowerCase();
       const itemStatusLower = String(nodeData.status || '').trim().toLowerCase();
       const isLostOrDestroyed =

@@ -57,6 +57,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const touchedRef = useRef({ penName: false, favoriteGenre: false, bio: false });
+  const saveGenRef = useRef(0);
 
   useEffect(() => {
     if (!open || !user) return;
@@ -73,10 +74,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setSuccessMsg('');
 
     let cancelled = false;
+    const capturedSaveGen = saveGenRef.current;
     void webApi
       .getMe()
       .then((res) => {
-        if (cancelled || !res.success || !res.data?.user) return;
+        if (cancelled || saveGenRef.current !== capturedSaveGen || !res.success || !res.data?.user) {
+          return;
+        }
         const fresh = res.data.user;
         if (!touchedRef.current.penName) setPenName(fresh.penName || '');
         if (!touchedRef.current.favoriteGenre) setFavoriteGenre(fresh.favoriteGenre || '');
@@ -131,6 +135,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         setError(res.message || 'Không thể cập nhật hồ sơ.');
         return;
       }
+      saveGenRef.current += 1;
       onUserUpdated({ ...res.data.user, stats: stats || res.data.user.stats }, res.data.token);
       setSuccessMsg('Đã lưu thay đổi hồ sơ tác giả.');
       onNotify('Đã cập nhật hồ sơ tài khoản!');
