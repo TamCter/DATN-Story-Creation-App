@@ -17,6 +17,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { webApi } from '../services/api';
+import { parseStringList } from '../constants/nodeOptions';
 import { generateGraphHtml } from '../utils/generateGraphHtml';
 import {
   createEmptyNodeForm,
@@ -152,38 +153,227 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  // Filtered nodes & links for Graph Canvas (supporting chapter filter)
-  const visibleGraphNodes = useMemo(() => {
-    if (chapterFilter === 'all') return nodes;
+  // Filtered nodes & links for Graph Canvas (supporting both full graph & chapter filter)
+  const chapterFilteredGraph = useMemo(() => {
+    const normKey = (s?: string) => String(s || '').normalize('NFC').trim().toLowerCase();
+
+    const nodeByTypeAndName = new Map<string, StoryNode>();
+    nodes.forEach((n) => {
+      const key = `${n.type}:${normKey(n.name)}`;
+      if (!nodeByTypeAndName.has(key)) nodeByTypeAndName.set(key, n);
+    });
+
+    const resolveByType = (raw: string, targetType: StoryNodeType): StoryNode | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const byId = nodeById.get(trimmed);
+      if (byId && byId.type === targetType) return byId;
+      return nodeByTypeAndName.get(`${targetType}:${normKey(trimmed)}`) || null;
+    };
+
+    const appendDerivedLinks = (
+      visibleNodeList: StoryNode[],
+      baseLinkList: StoryLink[],
+      derivedCandidates: StoryLink[]
+    ): StoryLink[] => {
+      const visibleIds = new Set(visibleNodeList.map((n) => n.id));
+      const existingPairs = new Set<string>();
+      baseLinkList.forEach((l) => {
+        existingPairs.add(`${l.source}::${l.target}`);
+        existingPairs.add(`${l.target}::${l.source}`);
+      });
+      const extra: StoryLink[] = [];
+      derivedCandidates.forEach((dl) => {
+        if (!visibleIds.has(dl.source) || !visibleIds.has(dl.target)) return;
+        const pairKey = `${dl.source}::${dl.target}`;
+        if (!existingPairs.has(pairKey)) {
+          existingPairs.add(pairKey);
+          existingPairs.add(`${dl.target}::${dl.source}`);
+          extra.push(dl);
+        }
+      });
+      return [...baseLinkList, ...extra];
+    };
+
+    // Full graph mode: still derive missing EVENT_LOCATION / PARTICIPATED_IN / EQUIPPED links from node fields
+    if (chapterFilter === 'all') {
+      const derivedLinks: StoryLink[] = [];
+      nodes.forEach((n) => {
+        if (n.type === 'event') {
+          parseStringList(n.location).forEach((locName) => {
+            const loc = resolveByType(locName, 'location');
+            if (loc) {
+              derivedLinks.push({
+                id: `derived-loc-${n.id}-${loc.id}`,
+                source: n.id,
+                target: loc.id,
+                label: 'Diễn ra tại',
+                category: 'EVENT_LOCATION',
+                type: 'dashed',
+                tone: 'location',
+              });
+            }
+          });
+          parseStringList(n.charactersInvolved || n.characters).forEach((charName) => {
+            const ch = resolveByType(charName, 'character');
+            if (ch) {
+              derivedLinks.push({
+                id: `derived-part-${ch.id}-${n.id}`,
+                source: ch.id,
+                target: n.id,
+                label: 'Tham gia',
+                category: 'PARTICIPATED_IN',
+                type: 'solid',
+                tone: 'event',
+              });
+            }
+          });
+        } else if (n.type === 'character') {
+          parseStringList(n.weapon).forEach((weaponName) => {
+            const item = resolveByType(weaponName, 'item');
+            if (item) {
+              derivedLinks.push({
+                id: `derived-weapon-${n.id}-${item.id}`,
+                source: n.id,
+                target: item.id,
+                label: 'Sở hữu / Sử dụng',
+                category: 'EQUIPPED',
+                type: 'solid',
+                tone: 'possession',
+              });
+            }
+          });
+        }
+      });
+      return { nodes, links: appendDerivedLinks(nodes, links, derivedLinks) };
+    }
+
     const targetChapter = chapters.find((c) => c.id === chapterFilter);
-    const chEvents = nodes.filter(
-      (n) =>
-        n.type === 'event' &&
-        (n.chapter === chapterFilter ||
-          (targetChapter &&
-            (n.chapter === targetChapter.title ||
-              n.chapter === targetChapter.code ||
-              n.chapter === `Chương ${targetChapter.chapterNumber}`)))
-    );
+    const chTitleLower = normKey(targetChapter?.title);
+    const chCodeLower = normKey(targetChapter?.code);
+    const chNumLabelLower = targetChapter ? `chương ${targetChapter.chapterNumber}` : '';
+
+    const chEvents = nodes.filter((n) => {
+      if (n.type !== 'event') return false;
+      const rawCh = String(n.chapter || '').trim();
+      if (!rawCh) return false;
+      if (rawCh === chapterFilter) return true;
+      const rawLower = normKey(rawCh);
+      return Boolean(
+        targetChapter &&
+          ((chTitleLower && rawLower === chTitleLower) ||
+            (chCodeLower && rawLower === chCodeLower) ||
+            (chNumLabelLower && rawLower === chNumLabelLower))
+      );
+    });
+
     const eventIds = new Set<string>(chEvents.map((e) => e.id));
     const ids = new Set<string>(eventIds);
+
+    // 1-hop neighbors directly linked to chapter events
     links.forEach((l) => {
       if (eventIds.has(l.source)) ids.add(l.target);
       if (eventIds.has(l.target)) ids.add(l.source);
     });
-    return nodes.filter((n) => ids.has(n.id));
-  }, [chapterFilter, chapters, links, nodes]);
 
-  const visibleGraphLinks = useMemo(() => {
-    const visibleIds = new Set(visibleGraphNodes.map((n) => n.id));
-    return links.filter((l) => {
-      if (!visibleIds.has(l.source) || !visibleIds.has(l.target)) return false;
-      if (chapterFilter !== 'all' && l.category && CHAPTER_HIDDEN_CATEGORIES.has(l.category)) {
-        return false;
+    const derivedLinks: StoryLink[] = [];
+
+    // Pull locations, characters, items, and factions explicitly referenced in chapter events
+    chEvents.forEach((ev) => {
+      parseStringList(ev.location).forEach((locName) => {
+        const loc = resolveByType(locName, 'location');
+        if (loc) {
+          ids.add(loc.id);
+          derivedLinks.push({
+            id: `derived-loc-${ev.id}-${loc.id}`,
+            source: ev.id,
+            target: loc.id,
+            label: 'Diễn ra tại',
+            category: 'EVENT_LOCATION',
+            type: 'dashed',
+            tone: 'location',
+          });
+        }
+      });
+
+      parseStringList(ev.charactersInvolved || ev.characters).forEach((charName) => {
+        const ch = resolveByType(charName, 'character');
+        if (ch) {
+          ids.add(ch.id);
+          derivedLinks.push({
+            id: `derived-part-${ch.id}-${ev.id}`,
+            source: ch.id,
+            target: ev.id,
+            label: 'Tham gia',
+            category: 'PARTICIPATED_IN',
+            type: 'solid',
+            tone: 'event',
+          });
+        }
+      });
+
+      parseStringList(ev.itemsInvolved).forEach((itemName) => {
+        const it = resolveByType(itemName, 'item');
+        if (it) ids.add(it.id);
+      });
+
+      parseStringList(ev.factionsInvolved).forEach((facName) => {
+        const fac = resolveByType(facName, 'faction');
+        if (fac) ids.add(fac.id);
+      });
+    });
+
+    // Pull weapons / owned items of characters participating in this chapter (2nd hop: Item <-- Character --> Event)
+    const participatingCharIds = new Set<string>(
+      Array.from(ids).filter((id) => nodeById.get(id)?.type === 'character')
+    );
+
+    links.forEach((l) => {
+      const cat = (l.category || '').trim().toUpperCase();
+      if (cat !== 'OWNS' && cat !== 'EQUIPPED') return;
+      if (participatingCharIds.has(l.source) && nodeById.get(l.target)?.type === 'item') {
+        ids.add(l.target);
+      } else if (participatingCharIds.has(l.target) && nodeById.get(l.source)?.type === 'item') {
+        ids.add(l.source);
       }
+    });
+
+    participatingCharIds.forEach((charId) => {
+      const charNode = nodeById.get(charId);
+      if (!charNode) return;
+      parseStringList(charNode.weapon).forEach((weaponName) => {
+        const item = resolveByType(weaponName, 'item');
+        if (item) {
+          ids.add(item.id);
+          derivedLinks.push({
+            id: `derived-weapon-${charId}-${item.id}`,
+            source: charId,
+            target: item.id,
+            label: 'Sở hữu / Sử dụng',
+            category: 'EQUIPPED',
+            type: 'solid',
+            tone: 'possession',
+          });
+        }
+      });
+    });
+
+    const filteredNodes = nodes.filter((n) => ids.has(n.id));
+    const visibleIds = new Set(filteredNodes.map((n) => n.id));
+    const baseLinks = links.filter((l) => {
+      if (!visibleIds.has(l.source) || !visibleIds.has(l.target)) return false;
+      if (l.category && CHAPTER_HIDDEN_CATEGORIES.has(l.category.toUpperCase())) return false;
       return true;
     });
-  }, [chapterFilter, links, visibleGraphNodes]);
+
+    return {
+      nodes: filteredNodes,
+      links: appendDerivedLinks(filteredNodes, baseLinks, derivedLinks),
+    };
+  }, [chapterFilter, chapters, links, nodeById, nodes]);
+
+  const visibleGraphNodes = chapterFilteredGraph.nodes;
+  const visibleGraphLinks = chapterFilteredGraph.links;
 
   // Generate graph HTML once per mount; subsequent updates stream via postMessage
   const initialGraphHtml = useMemo(
