@@ -3386,11 +3386,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                                   value={roles[character] || ''}
                                                   onChange={(e) =>
                                                     handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                      characterRoles: JSON.stringify({
+                                                        ...roles,
+                                                        [character]: e.target.value,
+                                                      }),
+                                                    })
+                                                  }
+                                                  onBlur={(e) =>
+                                                    handleUpdateScene(ch.id, chOutline, scene.id, {
                                                       characterRoles: serializeSceneCharacterRoles(
-                                                        {
+                                                        JSON.stringify({
                                                           ...roles,
-                                                          [character]: e.target.value,
-                                                        },
+                                                          [character]: e.currentTarget.value,
+                                                        }),
                                                         selectedCharacters
                                                       ),
                                                     })

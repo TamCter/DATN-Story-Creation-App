@@ -36,7 +36,10 @@ import { OutlineView } from './components/OutlineView';
 import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
-import { formatSceneCharacterRoles } from './utils/sceneEventFields';
+import {
+  parseSceneCharacterRoles,
+  serializeSceneCharacterRoles,
+} from './utils/sceneEventFields';
 import { ApiError, webApi } from './services/api';
 import {
   EMPTY_CHAPTER_OUTLINE,
@@ -1528,6 +1531,14 @@ export default function App() {
               .filter(Boolean)
           )
         );
+        const characterRoleMap = parseSceneCharacterRoles(scene.characterRoles, characters);
+        if (
+          !Object.values(characterRoleMap).some((role) => role.trim()) &&
+          (scene.povCharacter || '').trim()
+        ) {
+          characterRoleMap[(scene.povCharacter || '').trim()] = 'góc nhìn POV';
+        }
+        const hasCharacterRoles = Object.values(characterRoleMap).some((role) => role.trim());
         const descParts = [
           scene.setting?.trim() && `Bối cảnh: ${scene.setting.trim()}`,
           (scene.eventAndPurpose || scene.summary || '').trim() &&
@@ -1550,11 +1561,9 @@ export default function App() {
           arcName: scene.arcName || chapterTitle,
           sequenceOrder: String(index + 1),
           charactersInvolved: JSON.stringify(characters),
-          characterRoles:
-            formatSceneCharacterRoles(scene.characterRoles, scene.characters || []) ||
-            ((scene.povCharacter || '').trim()
-              ? `${(scene.povCharacter || '').trim()}: góc nhìn POV`
-              : ''),
+          characterRoles: hasCharacterRoles
+            ? serializeSceneCharacterRoles(characterRoleMap, characters)
+            : '',
           itemsInvolved: JSON.stringify(
             (scene.itemsInvolved || [])
               .map((name) => itemNames.get(name.trim().toLocaleLowerCase()) || '')

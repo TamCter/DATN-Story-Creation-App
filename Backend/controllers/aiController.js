@@ -2662,16 +2662,18 @@ async function analyzeChapterText(req, res, next) {
         .map(([name, role]) => [name.trim(), role.trim()])
         .filter(([name, role]) => name && role);
       const selectedNames = characters.length > 0 ? characters : entries.map(([name]) => name);
-      return selectedNames
-        .map((name) => {
-          const match = entries.find(
-            ([candidate]) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()
-          );
-          return match ? `${name}: ${match[1]}` : '';
-        })
-        .filter(Boolean)
-        .join('; ')
-        .slice(0, 500);
+      return JSON.stringify(
+        Object.fromEntries(
+          selectedNames
+            .map((name) => {
+              const match = entries.find(
+                ([candidate]) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()
+              );
+              return match ? [name, match[1]] : null;
+            })
+            .filter((entry) => entry !== null)
+        )
+      );
     };
     const safeChapterScenes = Array.isArray(chapterScenes)
       ? chapterScenes.slice(0, 100).filter((scene) => scene && typeof scene === 'object').map((scene, idx) => ({
@@ -2787,6 +2789,7 @@ async function analyzeChapterText(req, res, next) {
         ...scene.characters,
         scene.povCharacter,
         scene.setting,
+        scene.location,
         ...scene.itemsInvolved,
         ...scene.factionsInvolved,
       ]

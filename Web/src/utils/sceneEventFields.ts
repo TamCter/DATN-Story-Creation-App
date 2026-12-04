@@ -12,7 +12,7 @@ export function parseSceneCharacterRoles(
     return Object.fromEntries(
       Object.entries(value)
         .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-        .map(([name, role]) => [name.trim(), role.trim()])
+        .map(([name, role]) => [name.trim(), role])
         .filter(([name]) => Boolean(name))
     );
   }
@@ -64,7 +64,10 @@ export function serializeSceneCharacterRoles(
   value: unknown,
   characterNames: string[]
 ): string {
-  return JSON.stringify(normalizeSceneCharacterRoles(value, characterNames));
+  const roles = normalizeSceneCharacterRoles(value, characterNames);
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(roles).map(([name, role]) => [name, role.trim()]))
+  );
 }
 
 export function formatSceneCharacterRoles(value: unknown, characterNames: string[] = []): string {

@@ -416,7 +416,7 @@ function buildOutlineContextBlock(
         event.time && `thời gian: ${event.time}`,
         event.arcName && `arc: ${event.arcName}`,
         event.timelineType && `dòng thời gian: ${event.timelineType}`,
-        event.desc && `diễn biến: ${event.desc}`,
+        !event.outlineSceneId && event.desc && `diễn biến: ${event.desc}`,
         event.charactersInvolved && `nhân vật: ${event.charactersInvolved}`,
         event.characterRoles &&
           `vai trò: ${formatSceneCharacterRoles(event.characterRoles, parseNodeList(event.charactersInvolved || event.characters)) || event.characterRoles}`,

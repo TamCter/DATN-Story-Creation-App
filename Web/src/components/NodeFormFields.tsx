@@ -18,7 +18,6 @@ import {
   type SelectOptionItem,
 } from '../constants/nodeOptions';
 import {
-  formatSceneCharacterRoles,
   normalizeSceneCharacterRoles,
   serializeSceneCharacterRoles,
 } from '../utils/sceneEventFields';
@@ -180,10 +179,14 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
     consequences: node.consequences || '',
     impact: node.impact || '',
     charactersInvolved: parseStringList(node.charactersInvolved || node.characters),
-    characterRoles: serializeSceneCharacterRoles(
-      node.characterRoles,
-      parseStringList(node.charactersInvolved || node.characters)
-    ),
+    characterRoles: parseStringList(node.charactersInvolved || node.characters).length
+      ? JSON.stringify(
+          normalizeSceneCharacterRoles(
+            node.characterRoles,
+            parseStringList(node.charactersInvolved || node.characters)
+          )
+        )
+      : node.characterRoles || '',
     itemsInvolved: parseStringList(node.itemsInvolved),
     factionsInvolved: parseStringList(node.factionsInvolved),
   };
@@ -255,10 +258,9 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     payload.outcome = form.outcome.trim();
     payload.consequences = form.consequences.trim();
     payload.impact = form.impact.trim();
-    payload.characterRoles = formatSceneCharacterRoles(
-      form.characterRoles,
-      form.charactersInvolved
-    );
+    payload.characterRoles = form.charactersInvolved.length
+      ? serializeSceneCharacterRoles(form.characterRoles, form.charactersInvolved)
+      : form.characterRoles;
     payload.charactersInvolved = JSON.stringify(form.charactersInvolved);
     payload.itemsInvolved = JSON.stringify(form.itemsInvolved);
     payload.factionsInvolved = JSON.stringify(form.factionsInvolved);
@@ -300,7 +302,11 @@ const SelectOrCustomField: React.FC<{
   }, [isCustomValue]);
 
   const showCustomInput = allowCustom && (customMode || isCustomValue);
-  const selectVal = showCustomInput ? CUSTOM_SENTINEL : isKnownPreset ? value : '';
+  const selectVal = showCustomInput
+    ? CUSTOM_SENTINEL
+    : isKnownPreset || (isCustomValue && !allowCustom)
+      ? value
+      : '';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
@@ -329,6 +335,7 @@ const SelectOrCustomField: React.FC<{
             {opt.subtitle ? ` (${opt.subtitle})` : ''}
           </option>
         ))}
+        {isCustomValue && !allowCustom && <option value={value}>{value}</option>}
         {allowCustom && <option value={CUSTOM_SENTINEL}>✏️ Tự nhập mới...</option>}
       </select>
       {showCustomInput && (
@@ -1341,8 +1348,19 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                           value={roles[character] || ''}
                           onChange={(e) =>
                             onChange({
+                              characterRoles: JSON.stringify({
+                                ...roles,
+                                [character]: e.target.value,
+                              }),
+                            })
+                          }
+                          onBlur={(e) =>
+                            onChange({
                               characterRoles: serializeSceneCharacterRoles(
-                                { ...roles, [character]: e.target.value },
+                                JSON.stringify({
+                                  ...roles,
+                                  [character]: e.currentTarget.value,
+                                }),
                                 form.charactersInvolved
                               ),
                             })

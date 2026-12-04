@@ -407,6 +407,13 @@ async function createNode(req, res, next) {
         nodeProperties[field] = body[field] !== null ? String(body[field]).trim() : '';
       }
     }
+    const outlineSceneKey =
+      normalizedType === 'event' && nodeProperties.chapter && nodeProperties.outlineSceneId
+        ? JSON.stringify([projectId, nodeProperties.chapter, nodeProperties.outlineSceneId])
+        : '';
+    if (outlineSceneKey) {
+      nodeProperties.outlineSceneKey = outlineSceneKey;
+    }
     if (nodeProperties.dob) {
       nodeProperties.dob = formatDateDDMMYYYY(nodeProperties.dob);
     }
@@ -420,17 +427,54 @@ async function createNode(req, res, next) {
       nodeProperties.autoCreatedStub = body.autoCreatedStub;
     }
 
-    const createQuery = `
-      MATCH (p:Project { id: $projectId })
-      CREATE (n:StoryNode:${secondaryLabel} $props)
-      CREATE (n)-[:BELONGS_TO]->(p)
-      RETURN n
-    `;
+    const records = outlineSceneKey
+      ? await runWriteTransaction(async (runTxQuery) => {
+          const existingRecords = await runTxQuery(
+            `
+              MATCH (p:Project { id: $projectId })
+              MATCH (n:StoryNode { type: 'event', chapter: $chapter, outlineSceneId: $outlineSceneId })-[:BELONGS_TO]->(p)
+              RETURN n
+              ORDER BY n.createdAt, n.id
+              LIMIT 1
+            `,
+            {
+              projectId,
+              chapter: nodeProperties.chapter,
+              outlineSceneId: nodeProperties.outlineSceneId,
+            }
+          );
+          if (existingRecords.length > 0) {
+            const existingNode = existingRecords[0].n;
+            if (!existingNode.outlineSceneKey) {
+              const adoptedRecords = await runTxQuery(
+                'MATCH (n:StoryNode { id: $id }) SET n.outlineSceneKey = $outlineSceneKey RETURN n',
+                { id: existingNode.id, outlineSceneKey }
+              );
+              return adoptedRecords;
+            }
+            return existingRecords;
+          }
 
-    const records = await runQuery(createQuery, {
-      projectId,
-      props: nodeProperties,
-    });
+          return runTxQuery(
+            `
+              MATCH (p:Project { id: $projectId })
+              MERGE (n:StoryNode:${secondaryLabel} { outlineSceneKey: $outlineSceneKey })
+              ON CREATE SET n = $props
+              MERGE (n)-[:BELONGS_TO]->(p)
+              RETURN n
+            `,
+            { projectId, outlineSceneKey, props: nodeProperties }
+          );
+        })
+      : await runQuery(
+          `
+            MATCH (p:Project { id: $projectId })
+            CREATE (n:StoryNode:${secondaryLabel} $props)
+            CREATE (n)-[:BELONGS_TO]->(p)
+            RETURN n
+          `,
+          { projectId, props: nodeProperties }
+        );
 
     const createdNode = records[0].n;
     await syncNodeRelationships(createdNode.id, projectId, createdNode);
