@@ -780,7 +780,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const oldNameCount =
         oldTrimmed
           ? draftNodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length +
-            nodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length
+          nodes.filter((n) => n.name.trim().toLowerCase() === oldLower).length
           : 0;
       const nextLinks = draftLinks.map((l) => {
         let updated = l;
@@ -817,7 +817,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const removedNameLower = removed?.name.trim().toLowerCase();
     const sameNameCount = removedNameLower
       ? draftNodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length +
-        nodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length
+      nodes.filter((n) => n.name.trim().toLowerCase() === removedNameLower).length
       : 0;
     onUpdateProjectOutline({
       draftNodes: draftNodes.filter((n) => n.id !== id),
@@ -1237,9 +1237,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           ? obj.weapon.map((w) => String(w ?? '').trim()).filter(Boolean)
           : typeof obj.weapon === 'string' && obj.weapon.trim()
             ? obj.weapon
-                .split(',')
-                .map((w) => w.trim())
-                .filter(Boolean)
+              .split(',')
+              .map((w) => w.trim())
+              .filter(Boolean)
             : [];
         const rawDobVal = obj.dob ?? obj.dateOfBirth ?? obj.birthDate;
         const rawDobStr =
@@ -1558,30 +1558,30 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const stagedDraftNodesText =
       draftNodes.length > 0
         ? draftNodes
-            .filter((n) => n.name.trim())
-            .slice(0, 12)
-            .map((n) => {
-              const brief = [
-                n.role,
-                n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '',
-                n.desc ? `Mô tả: ${truncateCompact(n.desc, 90)}` : '',
-                n.personality ? `Tính cách: ${truncateCompact(n.personality, 70)}` : '',
-                n.speechStyle ? `Cách nói: ${truncateCompact(n.speechStyle, 70)}` : '',
-              ]
-                .filter(Boolean)
-                .join(' | ');
-              return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
-            })
-            .join('\n')
+          .filter((n) => n.name.trim())
+          .slice(0, 12)
+          .map((n) => {
+            const brief = [
+              n.role,
+              n.goals ? `Mục tiêu: ${truncateCompact(n.goals, 80)}` : '',
+              n.desc ? `Mô tả: ${truncateCompact(n.desc, 90)}` : '',
+              n.personality ? `Tính cách: ${truncateCompact(n.personality, 70)}` : '',
+              n.speechStyle ? `Cách nói: ${truncateCompact(n.speechStyle, 70)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' | ');
+            return `  · ${n.name.trim()} (${DRAFT_NODE_TYPE_META[n.type].label})${brief ? `: ${brief}` : ''}`;
+          })
+          .join('\n')
         : '';
     const stagedDraftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
     const stagedDraftLinksText =
       stagedDraftLinks.length > 0
         ? stagedDraftLinks
-            .filter((l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim())
-            .slice(0, 12)
-            .map((l) => `  · ${l.sourceName.trim()} --[${l.label.trim()}]--> ${l.targetName.trim()}`)
-            .join('\n')
+          .filter((l) => l.sourceName.trim() && l.targetName.trim() && l.label.trim())
+          .slice(0, 12)
+          .map((l) => `  · ${l.sourceName.trim()} --[${l.label.trim()}]--> ${l.targetName.trim()}`)
+          .join('\n')
         : '';
     const compactDrafts = [
       stagedDraftNodesText,
@@ -1763,9 +1763,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             ? s.characters.map((c) => String(c ?? '').trim()).filter(Boolean)
             : typeof s.characters === 'string' && s.characters.trim()
               ? s.characters
-                  .split(',')
-                  .map((c) => c.trim())
-                  .filter(Boolean)
+                .split(',')
+                .map((c) => c.trim())
+                .filter(Boolean)
               : [];
           const rawPov = typeof s.povCharacter === 'string' ? s.povCharacter.trim() : '';
           const matchedCastPov = rawPov
@@ -1794,8 +1794,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const validAxis: ChapterAxisType | undefined =
         parsed.axisType === 'time_space' ||
-        parsed.axisType === 'emotion_theme' ||
-        parsed.axisType === 'hidden_causality'
+          parsed.axisType === 'emotion_theme' ||
+          parsed.axisType === 'hidden_causality'
           ? parsed.axisType
           : undefined;
 
@@ -2150,7 +2150,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               {/* Staged Draft Nodes List (Full App-Parity NodeFormFields) */}
               {draftNodes.length === 0 ? (
                 <div className="scene-empty-box">
-                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa chi tiết đầy đủ chuẩn App trước khi lưu vào Database.
+                  Chưa có node trọng tâm nào trong khu vực nháp. Bạn có thể bấm <strong>AI tạo Node nháp</strong> hoặc <strong>+ Nhân vật / Phe phái / Địa điểm / Vật phẩm</strong> để tạo và chỉnh sửa chi tiết trước khi lưu vào Database.
                 </div>
               ) : (
                 (() => {
@@ -2950,7 +2950,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                       {/* 3.3 Kết quả tổng của Chương (Chapter Summary) */}
                       <div className="outline-field outline-field-full">
                         <label className="outline-label">
-                          3.3 Kết quả tổng cuối chương (Chapter Summary — nạp cho AI ở các chương sau)
+                          3.3 Kết quả tổng cuối chương (Chapter Summary)
                         </label>
                         <AutoGrowTextarea
                           className="outline-textarea"

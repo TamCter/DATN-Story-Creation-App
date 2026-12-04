@@ -94,6 +94,26 @@ function stripDiacritics(input: string): string {
     .toLowerCase();
 }
 
+function findTextRange(content: string, query: string): { start: number; end: number } | null {
+  if (!content || !query) return null;
+  const directIdx = content.indexOf(query);
+  if (directIdx >= 0) return { start: directIdx, end: directIdx + query.length };
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+  const trimmedIdx = content.indexOf(trimmed);
+  if (trimmedIdx >= 0) return { start: trimmedIdx, end: trimmedIdx + trimmed.length };
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  try {
+    const match = new RegExp(escaped).exec(content);
+    if (match && typeof match.index === 'number') {
+      return { start: match.index, end: match.index + match[0].length };
+    }
+  } catch {
+    // ignore regex edge cases
+  }
+  return null;
+}
+
 function getCaretViewportCoords(
   textarea: HTMLTextAreaElement,
   position: number
@@ -182,6 +202,8 @@ export default function App() {
   const [mentionIndex, setMentionIndex] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const manuscriptScrollRef = useRef<HTMLDivElement | null>(null);
+  const pendingSelectionRef = useRef<{ chapterId: string; start: number; end: number } | null>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const outlineSaveTimersRef = useRef<Map<string, number>>(new Map());
   const inFlightSavesRef = useRef<
@@ -280,6 +302,94 @@ export default function App() {
     prefs.pageWidth,
     workspaceMode,
   ]);
+
+  const applySelectionAndScroll = useCallback((start: number, end: number) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(460, el.scrollHeight)}px`;
+
+    const safeStart = Math.max(0, Math.min(start, el.value.length));
+    const safeEnd = Math.max(safeStart, Math.min(end, el.value.length));
+
+    let markerTop = 0;
+    const computed = window.getComputedStyle(el);
+    const mirror = document.createElement('div');
+    const styleProps = [
+      'font-family',
+      'font-size',
+      'font-weight',
+      'font-style',
+      'letter-spacing',
+      'line-height',
+      'padding-top',
+      'padding-right',
+      'padding-bottom',
+      'padding-left',
+      'border-top-width',
+      'border-right-width',
+      'border-bottom-width',
+      'border-left-width',
+      'tab-size',
+    ];
+    for (const prop of styleProps) {
+      mirror.style.setProperty(prop, computed.getPropertyValue(prop));
+    }
+    mirror.style.boxSizing = 'border-box';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordWrap = 'break-word';
+    mirror.style.overflowWrap = 'break-word';
+    mirror.style.width = `${el.clientWidth}px`;
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.left = '-9999px';
+    mirror.style.top = '0';
+    mirror.style.pointerEvents = 'none';
+    mirror.textContent = el.value.slice(0, safeStart);
+    const marker = document.createElement('span');
+    marker.textContent = '\u200b';
+    mirror.appendChild(marker);
+    document.body.appendChild(mirror);
+    markerTop = marker.offsetTop;
+    mirror.remove();
+
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+    el.setSelectionRange(safeStart, safeEnd);
+
+    const scrollContainer = manuscriptScrollRef.current;
+    if (scrollContainer) {
+      const textareaRect = el.getBoundingClientRect();
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const textareaTopInContainer =
+        textareaRect.top - containerRect.top + scrollContainer.scrollTop;
+      const targetTop = Math.max(
+        0,
+        textareaTopInContainer + markerTop - scrollContainer.clientHeight * 0.32
+      );
+      scrollContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (
+      !pending ||
+      workspaceMode !== 'manuscript' ||
+      !activeChapter ||
+      activeChapter.id !== pending.chapterId
+    ) {
+      return;
+    }
+    pendingSelectionRef.current = null;
+    const rafId = window.requestAnimationFrame(() => {
+      applySelectionAndScroll(pending.start, pending.end);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [workspaceMode, activeChapter?.id, activeChapter?.content, applySelectionAndScroll]);
 
   const loadLocalWorkspace = useCallback(() => {
     projectLoadGenRef.current += 1;
@@ -1504,24 +1614,66 @@ export default function App() {
   );
 
   // Insert text at cursor position in manuscript textarea (guarded by chapter ID & analysis lock)
-  const handleInsertText = (textToInsert: string, expectedChapterId?: string): boolean => {
+  const handleInsertText = (
+    textToInsert: string,
+    expectedChapterId?: string,
+    options?: { selectInserted?: boolean }
+  ): boolean => {
     if (!activeChapter || isAnalyzingChapter) return false;
     if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
     const el = textareaRef.current;
     const current = activeChapter.content || '';
-    if (!el) {
-      updateActiveChapter({ content: current + textToInsert });
+    const start = el ? (el.selectionStart ?? current.length) : current.length;
+    const end = el ? (el.selectionEnd ?? current.length) : current.length;
+    const next = current.slice(0, start) + textToInsert + current.slice(end);
+    if (options?.selectInserted) {
+      const leadLen = (textToInsert.match(/^\s*/) || [''])[0].length;
+      const trailLen = (textToInsert.match(/\s*$/) || [''])[0].length;
+      let selStart = start + leadLen;
+      let selEnd = start + textToInsert.length - trailLen;
+      if (selEnd <= selStart) {
+        selStart = start;
+        selEnd = start + textToInsert.length;
+      }
+      pendingSelectionRef.current = {
+        chapterId: activeChapter.id,
+        start: selStart,
+        end: selEnd,
+      };
+      if (workspaceMode !== 'manuscript') {
+        setWorkspaceMode('manuscript');
+      }
+      updateActiveChapter({ content: next });
       return true;
     }
-    const start = el.selectionStart ?? current.length;
-    const end = el.selectionEnd ?? current.length;
-    const next = current.slice(0, start) + textToInsert + current.slice(end);
     updateActiveChapter({ content: next });
-    window.requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + textToInsert.length;
-      el.setSelectionRange(pos, pos);
-    });
+    if (el) {
+      window.requestAnimationFrame(() => {
+        el.focus();
+        const pos = start + textToInsert.length;
+        el.setSelectionRange(pos, pos);
+      });
+    }
+    return true;
+  };
+
+  const handleLocateQuote = (quote: string, expectedChapterId?: string): boolean => {
+    if (!activeChapter) return false;
+    if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
+    const range = findTextRange(activeChapter.content || '', quote);
+    if (!range) return false;
+    if (workspaceMode !== 'manuscript') {
+      pendingSelectionRef.current = {
+        chapterId: activeChapter.id,
+        start: range.start,
+        end: range.end,
+      };
+      setWorkspaceMode('manuscript');
+    } else {
+      window.requestAnimationFrame(() => {
+        applySelectionAndScroll(range.start, range.end);
+      });
+    }
     return true;
   };
 
@@ -1533,8 +1685,18 @@ export default function App() {
     if (!activeChapter || isAnalyzingChapter) return false;
     if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
     const current = activeChapter.content || '';
-    if (!current.includes(quote)) return false;
-    updateActiveChapter({ content: current.replace(quote, () => replacement) });
+    const range = findTextRange(current, quote);
+    if (!range) return false;
+    const next = current.slice(0, range.start) + replacement + current.slice(range.end);
+    pendingSelectionRef.current = {
+      chapterId: activeChapter.id,
+      start: range.start,
+      end: range.start + replacement.length,
+    };
+    if (workspaceMode !== 'manuscript') {
+      setWorkspaceMode('manuscript');
+    }
+    updateActiveChapter({ content: next });
     return true;
   };
 
@@ -2053,7 +2215,7 @@ export default function App() {
             onNotify={notify}
           />
         ) : (
-        <div className="editor-scroll-area">
+        <div ref={manuscriptScrollRef} className="editor-scroll-area">
           {activeChapter ? (
             <article
               className={`paper-sheet width-${prefs.pageWidth}${
@@ -2188,6 +2350,7 @@ export default function App() {
         links={links}
         hidden={focusMode || !showRight}
         onInsertText={handleInsertText}
+        onLocateQuote={handleLocateQuote}
         onReplaceQuote={handleReplaceQuote}
         onRefreshGraph={async () => {
           await handleRefreshGraphOnly();

@@ -2893,6 +2893,9 @@ Hãy rà soát toàn diện các nhóm lỗi sau (chỉ báo lỗi thực sự c
 - "Mâu thuẫn địa điểm": Nhân vật đã từng đến địa điểm đó (trong sự kiện đã tham gia, nơi sinh, trụ sở hoặc liên kết) nhưng văn bản lại viết là "lần đầu đặt chân đến", "chưa từng nghe qua" hoặc không nhận ra nơi đó.
 - "Đặc điểm nhân vật": Sai giới tính, sai vai trò, tính cách/năng lực trái ngược hoàn toàn với hồ sơ đã thiết lập.
 - "Mâu thuẫn quan hệ": Cách xưng hô hoặc thái độ thù địch/thân thiết mâu thuẫn với các mối liên kết hiện có trên đồ thị.
+- BẮT BUỘC cho MỌI cảnh báo trong "issues":
+  + "quote": Trích dẫn CHÍNH XÁC nguyên văn câu/đoạn ngắn chứa lỗi từ văn bản chương để hệ thống định vị và bôi đen trực tiếp trên bản thảo.
+  + "suggestedRewrite": BẮT BUỘC viết kèm đoạn văn/câu gợi ý sửa hoàn chỉnh bằng tiếng Việt tự nhiên, đúng văn phong chương, khắc phục triệt để sai lệch cốt truyện/logic đó để thay thế trực tiếp cho "quote" (nếu cần thêm câu giải thích/chuyển ý thì gộp câu neo trong "quote" cùng phần bổ sung để áp dụng 1 chạm).
 - "Bối cảnh & Địa lý": Mô tả khí hậu, địa hình, mức độ nguy hiểm, vùng miền, thế lực cai quản (ruler) trái ngược với thiết lập của địa điểm.
 - "Mâu thuẫn nội tại": Mâu thuẫn tự thân ngay trong văn bản chương (đổi tên nhân vật, buổi sáng đột ngột thành đêm khuya không chuyển cảnh, chi tiết trước đá chi tiết sau).
 

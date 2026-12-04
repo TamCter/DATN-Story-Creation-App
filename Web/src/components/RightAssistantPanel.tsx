@@ -11,6 +11,7 @@ import {
   Info,
   Link2,
   Loader2,
+  LocateFixed,
   MessageSquare,
   Search,
   Send,
@@ -43,7 +44,12 @@ interface RightAssistantPanelProps {
   nodes: StoryNode[];
   links: StoryLink[];
   hidden?: boolean;
-  onInsertText: (text: string, expectedChapterId?: string) => boolean;
+  onInsertText: (
+    text: string,
+    expectedChapterId?: string,
+    options?: { selectInserted?: boolean }
+  ) => boolean;
+  onLocateQuote?: (quote: string, expectedChapterId?: string) => boolean;
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
   onAddOutlineReferences?: (
@@ -86,6 +92,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   links,
   hidden = false,
   onInsertText,
+  onLocateQuote,
   onReplaceQuote,
   onRefreshGraph,
   onAddOutlineReferences,
@@ -894,24 +901,96 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                   <CheckCircle2 size={16} /> Không phát hiện mâu thuẫn nào!
                 </div>
               ) : (
-                analysis.issues.map((issue) => (
-                  <div key={issue.id} className={`card issue-card severity-${issue.severity}`}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
-                      {renderIssueIcon(issue.severity)}
-                      <span>{issue.title}</span>
-                    </div>
-                    {issue.quote && <div className="issue-quote">“{issue.quote}”</div>}
-                    <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
-                      {issue.explanation}
-                    </div>
-                    {issue.suggestion && (
-                      <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--text-primary)' }}>
-                        <strong>Gợi ý:</strong> {issue.suggestion}
+                analysis.issues.map((issue) => {
+                  const isApplied = appliedIssueIds.has(issue.id);
+                  const locateTarget =
+                    isApplied && issue.suggestedRewrite
+                      ? issue.suggestedRewrite
+                      : issue.quote || '';
+                  const handleJumpToPassage = () => {
+                    if (!locateTarget || !onLocateQuote) return;
+                    const found = onLocateQuote(locateTarget, analysisState.chapterId);
+                    if (!found) {
+                      onNotify(
+                        isApplied
+                          ? 'Không tìm thấy đoạn văn đã sửa trong bản thảo (có thể bạn đã chỉnh sửa lại).'
+                          : 'Không tìm thấy chính xác đoạn trích dẫn trong bản thảo (có thể bạn đã chỉnh sửa).'
+                      );
+                    }
+                  };
+
+                  return (
+                    <div key={issue.id} className={`card issue-card severity-${issue.severity}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+                        {renderIssueIcon(issue.severity)}
+                        <span>{issue.title}</span>
                       </div>
-                    )}
-                    {issue.suggestedRewrite && issue.quote && (() => {
-                      const isApplied = appliedIssueIds.has(issue.id);
-                      return (
+                      {issue.quote && (
+                        <button
+                          type="button"
+                          className="issue-quote issue-quote-clickable"
+                          onClick={handleJumpToPassage}
+                          title={
+                            isApplied
+                              ? 'Bấm để di chuyển tới và bôi đen đoạn văn đã sửa'
+                              : 'Bấm để di chuyển tới và bôi đen đoạn văn cần sửa'
+                          }
+                        >
+                          <div>“{issue.quote}”</div>
+                          <span className="issue-quote-hint">
+                            <LocateFixed size={11} />
+                            {isApplied
+                              ? 'Bấm để tới & bôi đen đoạn đã sửa'
+                              : 'Bấm để tới & bôi đen đoạn cần sửa'}
+                          </span>
+                        </button>
+                      )}
+                      <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                        {issue.explanation}
+                      </div>
+                      {issue.suggestion && (
+                        <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--text-primary)' }}>
+                          <strong>Gợi ý:</strong> {issue.suggestion}
+                        </div>
+                      )}
+                      {issue.suggestedRewrite && (
+                        <div
+                          className={`issue-rewrite-box${locateTarget ? ' clickable' : ''}`}
+                          role={locateTarget ? 'button' : undefined}
+                          tabIndex={locateTarget ? 0 : undefined}
+                          onClick={locateTarget ? handleJumpToPassage : undefined}
+                          onKeyDown={
+                            locateTarget
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleJumpToPassage();
+                                  }
+                                }
+                              : undefined
+                          }
+                          title={
+                            locateTarget
+                              ? isApplied
+                                ? 'Bấm để di chuyển tới và bôi đen đoạn văn đã sửa'
+                                : 'Bấm để di chuyển tới và bôi đen đoạn gốc cần sửa'
+                              : undefined
+                          }
+                        >
+                          <div className="issue-rewrite-head">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <Sparkles size={12} /> Đoạn văn gợi ý của AI
+                            </span>
+                            {locateTarget && (
+                              <span style={{ fontSize: 11, fontWeight: 500 }}>
+                                {isApplied ? 'Đã áp dụng · Bấm để xem' : 'Bấm để bôi đen đoạn gốc'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="issue-rewrite-text">{issue.suggestedRewrite}</div>
+                        </div>
+                      )}
+                      {issue.suggestedRewrite && (
                         <button
                           type="button"
                           className="icon-btn bordered"
@@ -919,11 +998,17 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                           style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontSize: 12 }}
                           onClick={() => {
                             if (isApplied || analyzing || savingExtracted) return;
-                            const ok = onReplaceQuote(
-                              issue.quote,
-                              issue.suggestedRewrite!,
-                              analysisState.chapterId
-                            );
+                            const ok = issue.quote
+                              ? onReplaceQuote(
+                                  issue.quote,
+                                  issue.suggestedRewrite!,
+                                  analysisState.chapterId
+                                )
+                              : onInsertText(
+                                  `\n\n${issue.suggestedRewrite!}`,
+                                  analysisState.chapterId,
+                                  { selectInserted: true }
+                                );
                             if (ok) {
                               const next = new Set(appliedIssueIds);
                               next.add(issue.id);
@@ -934,7 +1019,11 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                                 next,
                                 savedExtractedDone
                               );
-                              onNotify('Đã áp dụng gợi ý sửa vào bản thảo.');
+                              onNotify(
+                                issue.quote
+                                  ? 'Đã áp dụng gợi ý sửa và bôi đen đoạn văn mới.'
+                                  : 'Đã chèn đoạn gợi ý vào bản thảo và bôi đen phần vừa thêm.'
+                              );
                             } else {
                               onNotify('Không tìm thấy chính xác đoạn trích dẫn trong bản thảo.');
                             }
@@ -946,14 +1035,15 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                             </>
                           ) : (
                             <>
-                              <CornerDownLeft size={13} /> Áp dụng gợi ý sửa
+                              <CornerDownLeft size={13} />{' '}
+                              {issue.quote ? 'Áp dụng gợi ý sửa' : 'Chèn đoạn gợi ý vào chương'}
                             </>
                           )}
                         </button>
-                      );
-                    })()}
-                  </div>
-                ))
+                      )}
+                    </div>
+                  );
+                })
               )}
 
               {((analysis.suggestedNodes && analysis.suggestedNodes.length > 0) ||
@@ -1331,7 +1421,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                             onClick={() => {
                               const inserted = onInsertText(
                                 `\n\n${msg.content}`,
-                                msg.chapterId || activeChapterId || undefined
+                                msg.chapterId || activeChapterId || undefined,
+                                { selectInserted: true }
                               );
                               if (inserted) {
                                 onNotify('Đã chèn gợi ý vào chương.');
