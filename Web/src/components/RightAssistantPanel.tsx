@@ -1384,7 +1384,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                       selectedEventIdxs.size +
                       selectedRefIdxs.size +
                       (isSyncedProject ? selectedStatusIdxs.size + selectedItemStatusIdxs.size : 0);
-                    return (
+                    return savedExtractedDone ? null : (
                       <button
                         type="button"
                         className="primary-btn"
@@ -1395,10 +1395,6 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                         {savingExtracted ? (
                           <>
                             <Loader2 size={14} className="spin" /> Đang lưu vào dự án...
-                          </>
-                        ) : savedExtractedDone ? (
-                          <>
-                            <Check size={14} /> Đã lưu vào dự án
                           </>
                         ) : (
                           <>
