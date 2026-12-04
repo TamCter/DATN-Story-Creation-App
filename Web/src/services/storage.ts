@@ -11,6 +11,7 @@ import type {
   StoryProject,
 } from '../types/story';
 import { parseStringList } from '../constants/nodeOptions';
+import { serializeSceneCharacterRoles } from '../utils/sceneEventFields';
 
 const KEYS = {
   AUTH_TOKEN: 'story_web_auth_token',
@@ -244,11 +245,10 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
           outcome: typeof s.outcome === 'string' ? s.outcome : '',
           consequences: typeof s.consequences === 'string' ? s.consequences : '',
           impact: typeof s.impact === 'string' ? s.impact : '',
-          characterRoles: typeof s.characterRoles === 'string' ? s.characterRoles : '',
+          characterRoles: serializeSceneCharacterRoles(s.characterRoles, characters),
           itemsInvolved: normalizeStringList(s.itemsInvolved),
           factionsInvolved: normalizeStringList(s.factionsInvolved),
           timelineType: typeof s.timelineType === 'string' ? s.timelineType : '',
-          duration: typeof s.duration === 'string' ? s.duration : '',
           summary: legacySummary,
         };
       });

@@ -36,6 +36,7 @@ import { OutlineView } from './components/OutlineView';
 import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
+import { formatSceneCharacterRoles } from './utils/sceneEventFields';
 import { ApiError, webApi } from './services/api';
 import {
   EMPTY_CHAPTER_OUTLINE,
@@ -1477,6 +1478,32 @@ export default function App() {
         notify('Chương này chưa có cảnh nào để lưu thành sự kiện.');
         return;
       }
+      const locationNames = new Map(
+        nodes
+          .filter((node) => node.type === 'location' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const itemNames = new Map(
+        nodes
+          .filter((node) => node.type === 'item' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const factionNames = new Map(
+        nodes
+          .filter((node) => node.type === 'faction' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const sceneMissingLocation = scenes.find(
+        (scene) =>
+          !(scene.location || '').trim() ||
+          !locationNames.has((scene.location || '').trim().toLocaleLowerCase())
+      );
+      if (sceneMissingLocation) {
+        notify(
+          `Hãy chọn địa điểm đã có trong Thế giới cho "${sceneMissingLocation.title || 'cảnh'}" trước khi lưu sự kiện.`
+        );
+        return;
+      }
 
       const currentChapterNodes = nodes.filter(
         (node) => node.type === 'event' && node.chapter === chapterId && node.outlineSceneId
@@ -1519,17 +1546,26 @@ export default function App() {
           eventType: scene.eventType || 'Khác',
           importance: scene.importance || '',
           time: scene.time || '',
-          location: scene.location || '',
+          location: locationNames.get((scene.location || '').trim().toLocaleLowerCase()) || '',
           arcName: scene.arcName || chapterTitle,
           sequenceOrder: String(index + 1),
           charactersInvolved: JSON.stringify(characters),
-          characterRoles: scene.characterRoles?.trim() || ((scene.povCharacter || '').trim()
-            ? `${(scene.povCharacter || '').trim()}: góc nhìn POV`
-            : ''),
-          itemsInvolved: JSON.stringify(scene.itemsInvolved || []),
-          factionsInvolved: JSON.stringify(scene.factionsInvolved || []),
+          characterRoles:
+            formatSceneCharacterRoles(scene.characterRoles, scene.characters || []) ||
+            ((scene.povCharacter || '').trim()
+              ? `${(scene.povCharacter || '').trim()}: góc nhìn POV`
+              : ''),
+          itemsInvolved: JSON.stringify(
+            (scene.itemsInvolved || [])
+              .map((name) => itemNames.get(name.trim().toLocaleLowerCase()) || '')
+              .filter(Boolean)
+          ),
+          factionsInvolved: JSON.stringify(
+            (scene.factionsInvolved || [])
+              .map((name) => factionNames.get(name.trim().toLocaleLowerCase()) || '')
+              .filter(Boolean)
+          ),
           timelineType: scene.timelineType || '',
-          duration: scene.duration || '',
           cause: scene.cause || '',
           conflict: scene.conflict || '',
           outcome: scene.outcome || scene.microResult,

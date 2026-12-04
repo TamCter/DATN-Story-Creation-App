@@ -671,7 +671,6 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
             location: allowRelVal('location', ev.location),
             time: ev.time || '',
             timelineType: ev.timelineType || '',
-            duration: ev.duration || '',
             cause: ev.cause || '',
             conflict: ev.conflict || '',
             outcome: ev.outcome || '',

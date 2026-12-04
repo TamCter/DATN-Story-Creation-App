@@ -37,6 +37,7 @@ import {
   selectRelevantNodesForChapter,
 } from '../utils/outlineAiGuard';
 import { htmlToPlainText } from '../utils/richText';
+import { formatSceneCharacterRoles } from '../utils/sceneEventFields';
 import { countWords } from '../utils/text';
 
 interface DraftingViewProps {
@@ -386,11 +387,14 @@ function buildOutlineContextBlock(
         if (sc.outcome?.trim()) sub.push(`Kết quả trực tiếp: ${sc.outcome.trim()}`);
         if (sc.consequences?.trim()) sub.push(`Hệ quả: ${sc.consequences.trim()}`);
         if (sc.impact?.trim()) sub.push(`Tác động: ${sc.impact.trim()}`);
-        if (sc.characterRoles?.trim()) sub.push(`Vai trò nhân vật: ${sc.characterRoles.trim()}`);
+        const characterRoles = formatSceneCharacterRoles(
+          sc.characterRoles,
+          sc.characters || []
+        );
+        if (characterRoles) sub.push(`Vai trò nhân vật: ${characterRoles}`);
         if (sc.itemsInvolved?.length) sub.push(`Vật phẩm: ${sc.itemsInvolved.join(', ')}`);
         if (sc.factionsInvolved?.length) sub.push(`Tổ chức: ${sc.factionsInvolved.join(', ')}`);
         if (sc.timelineType?.trim()) sub.push(`Dòng thời gian: ${sc.timelineType.trim()}`);
-        if (sc.duration?.trim()) sub.push(`Thời lượng: ${sc.duration.trim()}`);
         return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sub.length ? `\n     - ${sub.join('\n     - ')}` : ''}`;
       })
       .join('\n');
@@ -412,10 +416,10 @@ function buildOutlineContextBlock(
         event.time && `thời gian: ${event.time}`,
         event.arcName && `arc: ${event.arcName}`,
         event.timelineType && `dòng thời gian: ${event.timelineType}`,
-        event.duration && `thời lượng: ${event.duration}`,
         event.desc && `diễn biến: ${event.desc}`,
         event.charactersInvolved && `nhân vật: ${event.charactersInvolved}`,
-        event.characterRoles && `vai trò: ${event.characterRoles}`,
+        event.characterRoles &&
+          `vai trò: ${formatSceneCharacterRoles(event.characterRoles, parseNodeList(event.charactersInvolved || event.characters)) || event.characterRoles}`,
         event.itemsInvolved && `vật phẩm: ${event.itemsInvolved}`,
         event.factionsInvolved && `tổ chức: ${event.factionsInvolved}`,
         event.location && `địa điểm: ${event.location}`,

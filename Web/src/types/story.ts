@@ -95,7 +95,6 @@ export interface StoryNode {
   itemsInvolved?: string;
   factionsInvolved?: string;
   timelineType?: string;
-  duration?: string;
   x?: number;
   y?: number;
 }
@@ -164,7 +163,6 @@ export interface ChapterAnalysisResult {
     location?: string;
     time?: string;
     timelineType?: string;
-    duration?: string;
     cause?: string;
     conflict?: string;
     outcome?: string;
@@ -261,7 +259,6 @@ export interface OutlineScene {
   itemsInvolved?: string[];
   factionsInvolved?: string[];
   timelineType?: string;
-  duration?: string;
   /** Legacy field kept for backward compatibility */
   summary?: string;
 }

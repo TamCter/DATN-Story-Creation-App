@@ -317,7 +317,7 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
-   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles, itemsInvolved (mảng), factionsInvolved (mảng), timelineType và duration.
+   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles (object ánh xạ tên nhân vật trong characters sang vai trò), itemsInvolved (mảng), factionsInvolved (mảng) và timelineType.
    - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; để chuỗi rỗng / mảng rỗng nếu chưa có căn cứ. characters là danh sách nhân vật tham gia.
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
@@ -348,11 +348,10 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "outcome": "",
       "consequences": "",
       "impact": "",
-      "characterRoles": "",
+      "characterRoles": {},
       "itemsInvolved": [],
       "factionsInvolved": [],
-      "timelineType": "",
-      "duration": ""
+      "timelineType": ""
     }
   ],
   "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp",
@@ -469,7 +468,7 @@ Khi người dùng mô tả một thực thể hoặc hỏi về việc tạo no
   item: name, type, desc, rarity, origin, element, holderOrLocation
   location: name, type, desc, region, climate, terrain, dangerLevel, ruler
   faction: name, type, desc, subType, alignment, status, leader, headquarters, motto
-  event: name, type, desc, chapter, time, timelineType, duration, location, status, eventType, importance, arcName, sequenceOrder, cause, conflict, outcome, consequences, impact, charactersInvolved, characterRoles, itemsInvolved, factionsInvolved
+  event: name, type, desc, chapter, time, timelineType, location, status, eventType, importance, arcName, sequenceOrder, cause, conflict, outcome, consequences, impact, charactersInvolved, characterRoles, itemsInvolved, factionsInvolved
 - Mọi trường phải là chuỗi vô hướng (danh sách nhiều tên như charactersInvolved, itemsInvolved, factionsInvolved viết thành chuỗi phân tách bằng dấu phẩy, không dùng object/array). Nếu tạo một node, trả về đúng một JSON thuần (không bọc trong \`\`\`json):
   {"action":"create_node","node":{...}}
 - Nếu tạo từ 2 đến 3 node, trả về đúng một JSON thuần (không bọc trong \`\`\`json):
@@ -1991,7 +1990,6 @@ BẮT BUỘC trả về định dạng JSON thuần túy (không thêm lời d�
         sequenceOrder: cleanEventScalar(event.sequenceOrder) || String(idx + 1),
         time: parsedEventDate ? parsedEventDate.formatted : defaultEventDate,
         timelineType: '',
-        duration: '',
         cause: cleanEventScalar(event.cause),
         conflict: cleanEventScalar(event.conflict),
         outcome: cleanEventScalar(event.outcome),
@@ -2065,7 +2063,6 @@ async function generateChapterStory(req, res, next) {
         if (ev.location) detail += `\n- Địa điểm: ${ev.location}`;
         if (ev.time) detail += `\n- Thời điểm: ${ev.time}`;
         if (ev.timelineType) detail += `\n- Dòng thời gian: ${ev.timelineType}`;
-        if (ev.duration) detail += `\n- Thời lượng: ${ev.duration}`;
         if (ev.cause) detail += `\n- Nguyên nhân: ${ev.cause}`;
         if (ev.conflict) detail += `\n- Xung đột chính: ${ev.conflict}`;
         if (ev.outcome) detail += `\n- Kết quả trực tiếp: ${ev.outcome}`;
@@ -2641,6 +2638,41 @@ async function analyzeChapterText(req, res, next) {
         .map((item) => item.trim().slice(0, 120))
         .filter(Boolean);
     };
+    const cleanSceneCharacterRoles = (value, characters) => {
+      let rawRoles = value;
+      if (typeof rawRoles === 'string') {
+        try {
+          rawRoles = JSON.parse(rawRoles);
+        } catch {
+          const legacyRoles = {};
+          for (const entry of value.split(/[;\n]+/)) {
+            const separator = entry.indexOf(':');
+            if (separator <= 0) continue;
+            const name = entry.slice(0, separator).trim();
+            const role = entry.slice(separator + 1).trim();
+            if (name && role) legacyRoles[name] = role;
+          }
+          rawRoles = legacyRoles;
+        }
+      }
+      if (!rawRoles || typeof rawRoles !== 'object' || Array.isArray(rawRoles)) return '';
+
+      const entries = Object.entries(rawRoles)
+        .filter((entry) => typeof entry[1] === 'string')
+        .map(([name, role]) => [name.trim(), role.trim()])
+        .filter(([name, role]) => name && role);
+      const selectedNames = characters.length > 0 ? characters : entries.map(([name]) => name);
+      return selectedNames
+        .map((name) => {
+          const match = entries.find(
+            ([candidate]) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()
+          );
+          return match ? `${name}: ${match[1]}` : '';
+        })
+        .filter(Boolean)
+        .join('; ')
+        .slice(0, 500);
+    };
     const safeChapterScenes = Array.isArray(chapterScenes)
       ? chapterScenes.slice(0, 100).filter((scene) => scene && typeof scene === 'object').map((scene, idx) => ({
           id: String(scene.id || `scene-${idx + 1}`).slice(0, 120),
@@ -2661,11 +2693,13 @@ async function analyzeChapterText(req, res, next) {
           outcome: cleanSceneField(scene.outcome, 800),
           consequences: cleanSceneField(scene.consequences, 800),
           impact: cleanSceneField(scene.impact, 800),
-          characterRoles: cleanSceneField(scene.characterRoles, 500),
+          characterRoles: cleanSceneCharacterRoles(
+            scene.characterRoles,
+            cleanSceneList(scene.characters)
+          ),
           itemsInvolved: cleanSceneList(scene.itemsInvolved),
           factionsInvolved: cleanSceneList(scene.factionsInvolved),
           timelineType: cleanSceneField(scene.timelineType, 100),
-          duration: cleanSceneField(scene.duration, 100),
         }))
       : [];
 
@@ -2991,7 +3025,6 @@ async function analyzeChapterText(req, res, next) {
         n.time && `thời gian=${n.time}`,
         n.arcName && `arc=${n.arcName}`,
         n.timelineType && `dòng thời gian=${n.timelineType}`,
-        n.duration && `thời lượng=${n.duration}`,
         n.location && `địa điểm=${n.location}`,
         n.cause && `nguyên nhân=${String(n.cause).slice(0, 180)}`,
         n.conflict && `xung đột=${String(n.conflict).slice(0, 180)}`,
@@ -3027,7 +3060,6 @@ async function analyzeChapterText(req, res, next) {
         scene.itemsInvolved.length > 0 && `vật phẩm=${scene.itemsInvolved.join(', ')}`,
         scene.factionsInvolved.length > 0 && `tổ chức=${scene.factionsInvolved.join(', ')}`,
         scene.timelineType && `dòng thời gian=${scene.timelineType}`,
-        scene.duration && `thời lượng=${scene.duration}`,
       ].filter(Boolean);
       return `- ${idx + 1}. ${scene.title || `Cảnh ${idx + 1}`}${details.length ? ` | ${details.join(' | ')}` : ''}`;
     });
@@ -3448,7 +3480,6 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         location: cleanField(ev.location),
         time: formatDateDDMMYYYY(cleanField(ev.time)),
         timelineType: '',
-        duration: '',
         cause: cleanField(ev.cause),
         conflict: cleanField(ev.conflict),
         outcome: cleanField(ev.outcome),
@@ -3494,7 +3525,6 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       location: ev.location || '',
       time: formatDateDDMMYYYY(ev.time || ''),
       timelineType: '',
-      duration: '',
       cause: ev.cause || '',
       conflict: ev.conflict || '',
       outcome: ev.outcome || '',

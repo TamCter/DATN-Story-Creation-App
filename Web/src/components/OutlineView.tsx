@@ -47,6 +47,10 @@ import {
   parseStringList,
 } from '../constants/nodeOptions';
 import {
+  normalizeSceneCharacterRoles,
+  serializeSceneCharacterRoles,
+} from '../utils/sceneEventFields';
+import {
   createEmptyNodeForm,
   formValuesToNodePayload,
   NodeFormFields,
@@ -489,6 +493,92 @@ const SceneCastPicker: React.FC<SceneCastPickerProps> = ({
   );
 };
 
+interface SceneEntityPickerProps {
+  selectedNames: string[];
+  availableNames: string[];
+  placeholder: string;
+  disabled?: boolean;
+  onChange: (nextNames: string[]) => void;
+}
+
+const SceneEntityPicker: React.FC<SceneEntityPickerProps> = ({
+  selectedNames,
+  availableNames,
+  placeholder,
+  disabled = false,
+  onChange,
+}) => {
+  const selectedKeys = new Set(selectedNames.map((name) => name.trim().toLocaleLowerCase()));
+  const options = Array.from(
+    new Map(
+      availableNames
+        .map((name) => name.trim())
+        .filter(Boolean)
+      .map((name) => [name.toLocaleLowerCase(), name] as const)
+    ).values()
+  ).filter((name) => !selectedKeys.has(name.toLocaleLowerCase()));
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {selectedNames.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {selectedNames.map((name) => (
+            <span
+              key={name}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '4px 8px',
+                borderRadius: 999,
+                fontSize: 12,
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {name}
+              <button
+                type="button"
+                disabled={disabled}
+                title="Bỏ lựa chọn"
+                aria-label={`Bỏ ${name}`}
+                onClick={() => onChange(selectedNames.filter((selected) => selected !== name))}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text-muted)',
+                  padding: 0,
+                  cursor: disabled ? 'default' : 'pointer',
+                }}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <select
+        className="select-input"
+        disabled={disabled}
+        value=""
+        onChange={(e) => {
+          if (e.target.value) onChange([...selectedNames, e.target.value]);
+        }}
+      >
+        <option value="">{options.length > 0 ? placeholder : 'Không còn lựa chọn có sẵn'}</option>
+        {options.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+};
+
 function getChapterScenes(chOutline: ChapterOutline): OutlineScene[] {
   if (Array.isArray(chOutline.scenes) && chOutline.scenes.length > 0) {
     return chOutline.scenes;
@@ -528,6 +618,19 @@ function parseSceneFieldList(value: unknown): string[] {
     return parseStringList(value.filter((item): item is string => typeof item === 'string'));
   }
   return typeof value === 'string' ? parseStringList(value) : [];
+}
+
+function getAvailableNodeNames(nodes: StoryNode[], type: StoryNode['type']): string[] {
+  const seen = new Set<string>();
+  return nodes
+    .filter((node) => node.type === type)
+    .map((node) => node.name.trim())
+    .filter((name) => {
+      const key = name.toLocaleLowerCase();
+      if (!name || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 function isDefaultChapterTitle(title: string, chapterNumber: number): boolean {
@@ -647,6 +750,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     return list;
   }, [nodes, outline.draftNodes]);
 
+  const availableLocationNames = useMemo(
+    () => getAvailableNodeNames(nodes, 'location'),
+    [nodes]
+  );
+  const availableItemNames = useMemo(() => getAvailableNodeNames(nodes, 'item'), [nodes]);
+  const availableFactionNames = useMemo(() => getAvailableNodeNames(nodes, 'faction'), [nodes]);
+
   if (!project) {
     return (
       <div className="editor-scroll-area">
@@ -696,7 +806,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       itemsInvolved: [],
       factionsInvolved: [],
       timelineType: '',
-      duration: '',
       summary: '',
     };
     updateChapterScenes(chapterId, [...current, newScene]);
@@ -731,7 +840,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         | 'itemsInvolved'
         | 'factionsInvolved'
         | 'timelineType'
-        | 'duration'
       >
     >
   ) => {
@@ -1860,19 +1968,28 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             eventType: typeof s.eventType === 'string' ? s.eventType.trim() : '',
             importance: typeof s.importance === 'string' ? s.importance.trim() : '',
             time: typeof s.time === 'string' ? s.time.trim() : '',
-            location: typeof s.location === 'string' ? s.location.trim() : '',
+            location:
+              availableLocationNames.find(
+                (name) =>
+                  name.toLocaleLowerCase() ===
+                  (typeof s.location === 'string' ? s.location.trim().toLocaleLowerCase() : '')
+              ) || '',
             arcName: typeof s.arcName === 'string' ? s.arcName.trim() : '',
             cause: typeof s.cause === 'string' ? s.cause.trim() : '',
             conflict: typeof s.conflict === 'string' ? s.conflict.trim() : '',
             outcome: typeof s.outcome === 'string' ? s.outcome.trim() : '',
             consequences: typeof s.consequences === 'string' ? s.consequences.trim() : '',
             impact: typeof s.impact === 'string' ? s.impact.trim() : '',
-            characterRoles:
-              typeof s.characterRoles === 'string' ? s.characterRoles.trim() : '',
-            itemsInvolved: parseSceneFieldList(s.itemsInvolved),
-            factionsInvolved: parseSceneFieldList(s.factionsInvolved),
+            characterRoles: serializeSceneCharacterRoles(s.characterRoles, dedupChars),
+            itemsInvolved: parseSceneFieldList(s.itemsInvolved).filter((item) =>
+              availableItemNames.some((name) => name.toLocaleLowerCase() === item.toLocaleLowerCase())
+            ),
+            factionsInvolved: parseSceneFieldList(s.factionsInvolved).filter((faction) =>
+              availableFactionNames.some(
+                (name) => name.toLocaleLowerCase() === faction.toLocaleLowerCase()
+              )
+            ),
             timelineType: typeof s.timelineType === 'string' ? s.timelineType.trim() : '',
-            duration: typeof s.duration === 'string' ? s.duration.trim() : '',
             summary: eventAndPurpose,
           };
         })
@@ -2977,6 +3094,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       onChangeCharacters={(nextChars, nextPov) =>
                                         handleUpdateScene(ch.id, chOutline, scene.id, {
                                           characters: nextChars,
+                                          characterRoles: serializeSceneCharacterRoles(
+                                            scene.characterRoles,
+                                            nextChars
+                                          ),
                                           ...(nextPov !== undefined ? { povCharacter: nextPov } : {}),
                                         })
                                       }
@@ -3107,25 +3228,44 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                                     <div className="outline-field">
                                       <label className="outline-label">Địa điểm sự kiện</label>
-                                      <input
-                                        className="text-input"
-                                        list={`scene-locations-${scene.id}`}
-                                        disabled={chapterLocked}
-                                        value={scene.location || ''}
-                                        onChange={(e) =>
-                                          handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            location: e.target.value,
-                                          })
-                                        }
-                                        placeholder="Tên địa điểm trong thế giới"
-                                      />
-                                      <datalist id={`scene-locations-${scene.id}`}>
-                                        {nodes
-                                          .filter((node) => node.type === 'location')
-                                          .map((node) => (
-                                            <option key={node.id} value={node.name} />
-                                          ))}
-                                      </datalist>
+                                      {(() => {
+                                        const currentLocationName = (scene.location || '').trim();
+                                        const currentExists = availableLocationNames.some(
+                                          (name) =>
+                                            name.toLocaleLowerCase() ===
+                                            currentLocationName.toLocaleLowerCase()
+                                        );
+                                        const selectedLocation =
+                                          availableLocationNames.find(
+                                            (name) =>
+                                              name.toLocaleLowerCase() ===
+                                              currentLocationName.toLocaleLowerCase()
+                                          ) || currentLocationName;
+                                        return (
+                                          <select
+                                            className="select-input"
+                                            disabled={chapterLocked}
+                                            value={selectedLocation}
+                                            onChange={(e) =>
+                                              handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                location: e.target.value,
+                                              })
+                                            }
+                                          >
+                                            <option value="">-- Chọn địa điểm đã có --</option>
+                                            {scene.location && !currentExists && (
+                                              <option value={scene.location} disabled>
+                                                {scene.location} (không còn node, hãy chọn lại)
+                                              </option>
+                                            )}
+                                            {availableLocationNames.map((name) => (
+                                              <option key={name} value={name}>
+                                                {name}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        );
+                                      })()}
                                     </div>
 
                                     <div className="outline-field">
@@ -3158,23 +3298,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       />
                                     </div>
 
-                                    <div className="outline-field">
-                                      <label className="outline-label">Thời lượng</label>
-                                      <input
-                                        className="text-input"
-                                        disabled={chapterLocked}
-                                        value={scene.duration || ''}
-                                        onChange={(e) =>
-                                          handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            duration: e.target.value,
-                                          })
-                                        }
-                                        placeholder="VD: 2 giờ, ba ngày"
-                                      />
-                                    </div>
-
                                     {([
-                                      ['cause', 'Nguyên nhân / Ngòi nổ', 'Điều gì dẫn đến sự kiện này?'],
                                       ['conflict', 'Xung đột chính', 'Mục tiêu hoặc lực lượng đối đầu trong sự kiện'],
                                       ['outcome', 'Kết quả trực tiếp', 'Kết quả cụ thể của sự kiện'],
                                       ['consequences', 'Hệ quả / Thay đổi trạng thái', 'Điều gì thay đổi sau sự kiện?'],
@@ -3199,47 +3323,118 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     ))}
 
                                     <div className="outline-field outline-field-full">
-                                      <label className="outline-label">Vai trò nhân vật trong sự kiện</label>
+                                      <label className="outline-label">Nguyên nhân / Ngòi nổ</label>
                                       <input
                                         className="text-input"
+                                        list={`scene-causes-${scene.id}`}
                                         disabled={chapterLocked}
-                                        value={scene.characterRoles || ''}
+                                        value={scene.cause || ''}
                                         onChange={(e) =>
                                           handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            characterRoles: e.target.value,
+                                            cause: e.target.value,
                                           })
                                         }
-                                        placeholder="VD: An: chủ động; Bình: chứng kiến"
+                                        placeholder="Chọn sự kiện trước hoặc nhập nguyên nhân"
                                       />
+                                      <datalist id={`scene-causes-${scene.id}`}>
+                                        {Array.from(
+                                          new Map(
+                                            [
+                                              ...nodes
+                                                .filter(
+                                                  (node) =>
+                                                    node.type === 'event' &&
+                                                    node.id !== scene.id &&
+                                                    node.outlineSceneId !== scene.id &&
+                                                    node.name.trim()
+                                                )
+                                                .map((node) => node.name.trim()),
+                                              ...(chOutline.scenes || [])
+                                                .filter((plannedScene) => plannedScene.id !== scene.id)
+                                                .map(
+                                                  (plannedScene) =>
+                                                    plannedScene.title.trim() ||
+                                                    plannedScene.eventAndPurpose.trim()
+                                                )
+                                                .filter(Boolean),
+                                            ].map((name) => [name.toLowerCase(), name] as const)
+                                          ).values()
+                                        ).map((name) => (
+                                          <option key={name} value={name} />
+                                        ))}
+                                      </datalist>
+                                    </div>
+
+                                    <div className="outline-field outline-field-full">
+                                      <label className="outline-label">Vai trò nhân vật trong sự kiện</label>
+                                      {(() => {
+                                        const selectedCharacters = Array.isArray(scene.characters)
+                                          ? scene.characters
+                                          : [];
+                                        const roles = normalizeSceneCharacterRoles(
+                                          scene.characterRoles,
+                                          selectedCharacters
+                                        );
+                                        return selectedCharacters.length > 0 ? (
+                                          <div className="outline-grid">
+                                            {selectedCharacters.map((character) => (
+                                              <div className="outline-field" key={character}>
+                                                <label className="outline-label">{character}</label>
+                                                <input
+                                                  className="text-input"
+                                                  disabled={chapterLocked}
+                                                  value={roles[character] || ''}
+                                                  onChange={(e) =>
+                                                    handleUpdateScene(ch.id, chOutline, scene.id, {
+                                                      characterRoles: serializeSceneCharacterRoles(
+                                                        {
+                                                          ...roles,
+                                                          [character]: e.target.value,
+                                                        },
+                                                        selectedCharacters
+                                                      ),
+                                                    })
+                                                  }
+                                                  placeholder={`Vai trò của ${character} trong sự kiện`}
+                                                />
+                                              </div>
+                                            ))}
+                                          </div>
+                                        ) : (
+                                          <div className="outline-hint">
+                                            Chọn nhân vật tham gia cảnh để nhập vai trò cho từng người.
+                                          </div>
+                                        );
+                                      })()}
                                     </div>
 
                                     <div className="outline-field">
                                       <label className="outline-label">Vật phẩm liên quan</label>
-                                      <input
-                                        className="text-input"
+                                      <SceneEntityPicker
+                                        selectedNames={scene.itemsInvolved || []}
+                                        availableNames={availableItemNames}
+                                        placeholder="+ Chọn vật phẩm..."
                                         disabled={chapterLocked}
-                                        value={(scene.itemsInvolved || []).join(', ')}
-                                        onChange={(e) =>
+                                        onChange={(itemsInvolved) =>
                                           handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            itemsInvolved: parseStringList(e.target.value),
+                                            itemsInvolved,
                                           })
                                         }
-                                        placeholder="Tên vật phẩm, phân cách bằng dấu phẩy"
                                       />
                                     </div>
 
                                     <div className="outline-field">
                                       <label className="outline-label">Tổ chức / Phe phái liên quan</label>
-                                      <input
-                                        className="text-input"
+                                      <SceneEntityPicker
+                                        selectedNames={scene.factionsInvolved || []}
+                                        availableNames={availableFactionNames}
+                                        placeholder="+ Chọn tổ chức / phe phái..."
                                         disabled={chapterLocked}
-                                        value={(scene.factionsInvolved || []).join(', ')}
-                                        onChange={(e) =>
+                                        onChange={(factionsInvolved) =>
                                           handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            factionsInvolved: parseStringList(e.target.value),
+                                            factionsInvolved,
                                           })
                                         }
-                                        placeholder="Tên tổ chức, phân cách bằng dấu phẩy"
                                       />
                                     </div>
                                   </div>
