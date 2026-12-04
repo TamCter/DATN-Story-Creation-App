@@ -2090,57 +2090,62 @@ export default function App() {
           </div>
         </header>
 
-        {workspaceMode === 'outline' ? (
-          <OutlineView
-            user={user}
-            project={activeProject}
-            chapters={chapters}
-            nodes={nodes}
-            activeChapterId={activeChapterId}
-            outline={projectOutline}
-            onUpdateProjectOutline={handleUpdateProjectOutline}
-            onUpdateChapterOutline={handleUpdateChapterOutline}
-            onRenameChapter={handleRenameChapter}
-            onCreateChapter={handleCreateChapter}
-            onSyncChapterEvents={handleSyncChapterEvents}
-            onReconcileCastSave={handleReconcileCastSave}
-            onRefreshGraph={handleRefreshGraphOnly}
-            graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
-            onOpenChapterDraft={(chapterId) => {
-              setActiveChapterId(chapterId);
-              setWorkspaceMode('draft');
-            }}
-            onOpenChapterManuscript={(chapterId) => {
-              setActiveChapterId(chapterId);
-              setWorkspaceMode('manuscript');
-            }}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onNotify={notify}
-            outlineSaveError={outlineSaveError}
-            onRetrySaveOutline={handleRetrySaveOutline}
-            locked={isAnalyzingChapter}
-            aiBusy={Boolean(activeAiTask)}
-            activeAiTask={activeAiTask}
-            onAiTaskChange={setActiveAiTask}
-          />
-        ) : workspaceMode === 'draft' ? (
-          <DraftingView
-            user={user}
-            project={activeProject}
-            chapter={activeChapter}
-            chapters={chapters}
-            nodes={nodes}
-            outline={projectOutline}
-            prefs={prefs}
-            locked={isAnalyzingChapter}
-            aiBusy={Boolean(activeAiTask)}
-            activeAiTask={activeAiTask}
-            onAiTaskChange={setActiveAiTask}
-            onPublishToManuscript={handlePublishDraftToManuscript}
-            onOpenOutline={() => setWorkspaceMode('outline')}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onNotify={notify}
-          />
+        {workspaceMode === 'outline' || workspaceMode === 'draft' ? (
+          <>
+            <div style={{ display: workspaceMode === 'outline' ? 'contents' : 'none' }}>
+              <OutlineView
+                user={user}
+                project={activeProject}
+                chapters={chapters}
+                nodes={nodes}
+                activeChapterId={activeChapterId}
+                outline={projectOutline}
+                onUpdateProjectOutline={handleUpdateProjectOutline}
+                onUpdateChapterOutline={handleUpdateChapterOutline}
+                onRenameChapter={handleRenameChapter}
+                onCreateChapter={handleCreateChapter}
+                onSyncChapterEvents={handleSyncChapterEvents}
+                onReconcileCastSave={handleReconcileCastSave}
+                onRefreshGraph={handleRefreshGraphOnly}
+                graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
+                onOpenChapterDraft={(chapterId) => {
+                  setActiveChapterId(chapterId);
+                  setWorkspaceMode('draft');
+                }}
+                onOpenChapterManuscript={(chapterId) => {
+                  setActiveChapterId(chapterId);
+                  setWorkspaceMode('manuscript');
+                }}
+                onOpenAuth={() => setAuthModalOpen(true)}
+                onNotify={notify}
+                outlineSaveError={outlineSaveError}
+                onRetrySaveOutline={handleRetrySaveOutline}
+                locked={isAnalyzingChapter}
+                aiBusy={Boolean(activeAiTask)}
+                activeAiTask={activeAiTask}
+                onAiTaskChange={setActiveAiTask}
+              />
+            </div>
+            <div style={{ display: workspaceMode === 'draft' ? 'contents' : 'none' }}>
+              <DraftingView
+                user={user}
+                project={activeProject}
+                chapter={activeChapter}
+                chapters={chapters}
+                nodes={nodes}
+                outline={projectOutline}
+                prefs={prefs}
+                locked={isAnalyzingChapter}
+                aiBusy={Boolean(activeAiTask)}
+                activeAiTask={activeAiTask}
+                onAiTaskChange={setActiveAiTask}
+                onPublishToManuscript={handlePublishDraftToManuscript}
+                onOpenOutline={() => setWorkspaceMode('outline')}
+                onOpenAuth={() => setAuthModalOpen(true)}
+                onNotify={notify}
+              />
+            </div>
+          </>
         ) : workspaceMode === 'world' ? (
           <WorldManagerView
             user={user}
