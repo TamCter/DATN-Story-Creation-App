@@ -30,7 +30,7 @@ import {
   Strikethrough,
   Underline as UnderlineIcon,
 } from 'lucide-react';
-import { findTextRange, isHtmlContent, plainTextToHtml } from '../utils/richText';
+import { escapeHtml, findTextRange, isHtmlContent, plainTextToHtml } from '../utils/richText';
 
 export interface EditorMentionTrigger {
   from: number;
@@ -423,41 +423,30 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
           const match = findTextInProseMirrorDoc(editor.state.doc, quote);
           if (!match) return false;
           const hasNewline = /\r?\n/.test(replacement);
-          const payload = hasNewline ? plainTextToHtml(replacement) : replacement;
+          const payload = hasNewline ? plainTextToHtml(replacement) : escapeHtml(replacement);
           editor.chain().focus().insertContentAt(match, payload).run();
-          const reMatched = findTextInProseMirrorDoc(editor.state.doc, replacement);
-          if (reMatched) {
-            editor.chain().focus().setTextSelection(reMatched).run();
-            scrollPosIntoView(reMatched.from);
-          } else {
-            const fallbackTo = editor.state.selection.to;
-            const fallbackFrom = Math.min(match.from, fallbackTo);
-            editor.chain().focus().setTextSelection({ from: fallbackFrom, to: fallbackTo }).run();
-            scrollPosIntoView(fallbackFrom);
-          }
+          const endPos = editor.state.selection.to;
+          editor.chain().focus().setTextSelection({ from: match.from, to: endPos }).run();
+          scrollPosIntoView(match.from);
           return true;
         },
         insertText: (text: string, options?: { selectInserted?: boolean }) => {
           if (!editor || readOnlyRef.current) return false;
           if (options?.selectInserted) {
-            const cleaned = text.replace(/^\s*\n+|\n+\s*$/g, '');
-            const hasNewline = /\r?\n/.test(cleaned);
-            const payload = hasNewline ? plainTextToHtml(cleaned) : cleaned;
+            const hasNewline = /\r?\n/.test(text);
+            const payload = hasNewline ? plainTextToHtml(text) : escapeHtml(text);
             const targetPos = editor.isFocused
               ? editor.state.selection.from
               : editor.state.doc.content.size;
             editor.chain().focus().insertContentAt(targetPos, payload).run();
-            const reMatched = findTextInProseMirrorDoc(editor.state.doc, cleaned);
-            if (reMatched) {
-              editor.chain().focus().setTextSelection(reMatched).run();
-              scrollPosIntoView(reMatched.from);
-            } else {
-              const endPos = editor.state.selection.to;
-              scrollPosIntoView(endPos);
-            }
+            const endPos = editor.state.selection.to;
+            editor.chain().focus().setTextSelection({ from: targetPos, to: endPos }).run();
+            scrollPosIntoView(targetPos);
             return true;
           }
-          editor.chain().focus().insertContent(text).run();
+          const hasNewline = /\r?\n/.test(text);
+          const payload = hasNewline ? plainTextToHtml(text) : escapeHtml(text);
+          editor.chain().focus().insertContent(payload).run();
           return true;
         },
         selectMentionRange: (from: number, to: number, insertedName: string) => {
@@ -468,7 +457,11 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
           const after = editor.state.doc.textBetween(safeTo, Math.min(safeTo + 2, docSize));
           const needsTrailingSpace = after.length === 0 || !/^[\s.,!?;:)\]”"']/.test(after);
           const inserted = needsTrailingSpace ? `${insertedName} ` : insertedName;
-          editor.chain().focus().insertContentAt({ from: safeFrom, to: safeTo }, inserted).run();
+          editor
+            .chain()
+            .focus()
+            .insertContentAt({ from: safeFrom, to: safeTo }, escapeHtml(inserted))
+            .run();
           onMentionStateChangeRef.current(null);
         },
       }),

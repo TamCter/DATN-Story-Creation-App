@@ -264,7 +264,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "role": "NHÂN VẬT CHÍNH | NHÂN VẬT PHỤ | PHẢN DIỆN | ĐỐI THỦ | BẠN THÂN",
       "subType": "Phân loại phụ / Nghề nghiệp (VD: Kiếm sĩ, Pháp sư, Thám tử, Bác sĩ...)",
       "gender": "Nam | Nữ | Khác",
-      "dob": "DD/MM/YYYY (VD: 15/08/2001 — hoặc để trống \"\" nếu không rõ)",
+      "dob": "DD/MM/YYYY (VD: 15/08/2001 — hoặc để trống nếu không rõ)",
       "age": "Tuổi (VD: 22)",
       "birthplace": "Nơi sinh / xuất thân (nếu có)",
       "weapon": "Vũ khí / trang bị tiêu biểu (nếu có, phân cách bằng dấu phẩy)",
@@ -3340,11 +3340,15 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       })
       .filter((r) => {
         if (!r.source && !r.url && !r.note) return false;
-        const urlKey = r.url ? `url::${r.url.toLowerCase().replace(/\/+$/, '')}` : '';
-        const txtKey = `txt::${r.category}::${r.source.toLowerCase()}::${r.note.toLowerCase()}`;
-        if ((urlKey && seenRefKeys.has(urlKey)) || seenRefKeys.has(txtKey)) return false;
+        const urlKey = r.url ? `url::${r.url}` : '';
+        const txtKey = !r.url
+          ? `txt::${r.category}::${r.source.toLowerCase()}::${r.note.toLowerCase()}`
+          : '';
+        if ((urlKey && seenRefKeys.has(urlKey)) || (txtKey && seenRefKeys.has(txtKey))) {
+          return false;
+        }
         if (urlKey) seenRefKeys.add(urlKey);
-        seenRefKeys.add(txtKey);
+        else if (txtKey) seenRefKeys.add(txtKey);
         return true;
       })
       .slice(0, 8);

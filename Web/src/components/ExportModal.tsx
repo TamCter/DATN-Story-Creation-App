@@ -79,15 +79,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onNotify,
   onClose,
 }) => {
+  const hasActiveChapter = Boolean(activeChapter);
   const [scope, setScope] = useState<'chapter' | 'project'>(
-    activeChapter ? 'chapter' : 'project'
+    hasActiveChapter ? 'chapter' : 'project'
   );
 
   useEffect(() => {
     if (open) {
-      setScope(activeChapter ? 'chapter' : 'project');
+      setScope(hasActiveChapter ? 'chapter' : 'project');
     }
-  }, [open, activeChapter]);
+  }, [open, hasActiveChapter]);
 
   if (!open || !project) return null;
 

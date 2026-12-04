@@ -483,12 +483,12 @@ export function parseAiReferenceItems(
 
     if (!source && !url && !note) continue;
 
-    const urlKey = url ? `url::${url.toLowerCase().replace(/\/+$/, '')}` : '';
-    const textKey = `txt::${category}::${source.toLowerCase()}::${note.toLowerCase()}`;
-    if ((urlKey && seenKeys.has(urlKey)) || seenKeys.has(textKey)) continue;
+    const urlKey = url ? `url::${url}` : '';
+    const textKey = !url ? `txt::${category}::${source.toLowerCase()}::${note.toLowerCase()}` : '';
+    if ((urlKey && seenKeys.has(urlKey)) || (textKey && seenKeys.has(textKey))) continue;
 
     if (urlKey) seenKeys.add(urlKey);
-    seenKeys.add(textKey);
+    else if (textKey) seenKeys.add(textKey);
     results.push({ category, source, url, note });
     if (results.length >= maxItems) break;
   }
@@ -510,10 +510,16 @@ export function mergeOutlineReferenceItems(
   for (const item of safeExisting) {
     const safeUrl = normalizeSafeHttpUrl(item.url || '');
     if (safeUrl) {
-      seenUrlKeys.add(safeUrl.toLowerCase().replace(/\/+$/, ''));
+      seenUrlKeys.add(safeUrl);
+    } else {
+      const source = item.source.trim();
+      const note = item.note.trim();
+      if (source || note) {
+        seenTextKeys.add(
+          `${item.category}::${source.toLowerCase()}::${note.toLowerCase()}`
+        );
+      }
     }
-    const textKey = `${item.category}::${item.source.trim().toLowerCase()}::${item.note.trim().toLowerCase()}`;
-    seenTextKeys.add(textKey);
   }
 
   const merged = [...safeExisting];
@@ -522,20 +528,25 @@ export function mergeOutlineReferenceItems(
 
   incoming.forEach((inc, idx) => {
     const safeUrl = normalizeSafeHttpUrl(inc.url || '');
-    const urlKey = safeUrl ? safeUrl.toLowerCase().replace(/\/+$/, '') : '';
-    const textKey = `${inc.category}::${inc.source.trim().toLowerCase()}::${inc.note.trim().toLowerCase()}`;
+    const urlKey = safeUrl || '';
+    const source = inc.source.trim();
+    const note = inc.note.trim();
+    const textKey =
+      !safeUrl && (source || note)
+        ? `${inc.category}::${source.toLowerCase()}::${note.toLowerCase()}`
+        : '';
 
-    if ((urlKey && seenUrlKeys.has(urlKey)) || seenTextKeys.has(textKey)) {
+    if ((urlKey && seenUrlKeys.has(urlKey)) || (textKey && seenTextKeys.has(textKey))) {
       return;
     }
     if (urlKey) seenUrlKeys.add(urlKey);
-    seenTextKeys.add(textKey);
+    else if (textKey) seenTextKeys.add(textKey);
     merged.push({
       id: `ref-ai-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       category: inc.category,
-      source: inc.source.trim(),
+      source,
       url: safeUrl || '',
-      note: inc.note.trim(),
+      note,
     });
     addedCount += 1;
   });

@@ -583,6 +583,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     Array.isArray(outline.draftLinks) ? outline.draftLinks : []
   );
   draftLinksRef.current = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
+  const referenceItems = Array.isArray(outline.referenceItems) ? outline.referenceItems : [];
+  const referenceItemsRef = useRef<OutlineReferenceItem[]>(referenceItems);
+  referenceItemsRef.current = referenceItems;
   const castClearGenRef = useRef(0);
   const sceneEditRevRef = useRef<Record<string, number>>({});
   const summaryEditRevRef = useRef<Record<string, number>>({});
@@ -897,10 +900,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const handleDeleteDraftLink = (id: string) => {
     onUpdateProjectOutline({ draftLinks: draftLinks.filter((l) => l.id !== id) });
   };
-
-  const referenceItems = Array.isArray(outline.referenceItems) ? outline.referenceItems : [];
-  const referenceItemsRef = useRef<OutlineReferenceItem[]>(referenceItems);
-  referenceItemsRef.current = referenceItems;
 
   const handleAddReferenceItem = (category: OutlineReferenceCategory) => {
     if (locked) return;

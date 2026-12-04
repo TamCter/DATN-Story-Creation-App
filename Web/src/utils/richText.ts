@@ -27,6 +27,8 @@ const ALLOWED_EXPORT_TAGS = new Set([
 ]);
 
 const ALLOWED_TEXT_ALIGNS = new Set(['left', 'center', 'right', 'justify']);
+const HTML_TO_PLAIN_TEXT_CACHE_LIMIT = 100;
+const htmlToPlainTextCache = new Map<string, string>();
 
 export function isHtmlContent(raw: string): boolean {
   const trimmed = String(raw || '').trim();
@@ -76,8 +78,7 @@ function fallbackStripTags(html: string): string {
     .trim();
 }
 
-export function htmlToPlainText(content: string): string {
-  const raw = String(content || '');
+function convertHtmlToPlainText(raw: string): string {
   if (!raw) return '';
   if (!isHtmlContent(raw)) return raw;
 
@@ -125,8 +126,7 @@ export function htmlToPlainText(content: string): string {
         flushInline();
         el.childNodes.forEach((li) => {
           if (li.nodeType === Node.ELEMENT_NODE && (li as HTMLElement).tagName.toUpperCase() === 'LI') {
-            const text = collectInline(li).replace(/\u00a0/g, ' ').trim();
-            if (text) blocks.push(text);
+            walkBlocks(li);
           }
         });
         return;
@@ -170,6 +170,24 @@ export function htmlToPlainText(content: string): string {
 
   walkBlocks(body);
   return blocks.join('\n\n');
+}
+
+export function htmlToPlainText(content: string): string {
+  const raw = String(content || '');
+  if (htmlToPlainTextCache.has(raw)) {
+    const cached = htmlToPlainTextCache.get(raw)!;
+    htmlToPlainTextCache.delete(raw);
+    htmlToPlainTextCache.set(raw, cached);
+    return cached;
+  }
+
+  const plainText = convertHtmlToPlainText(raw);
+  if (htmlToPlainTextCache.size >= HTML_TO_PLAIN_TEXT_CACHE_LIMIT) {
+    const oldestKey = htmlToPlainTextCache.keys().next().value;
+    if (oldestKey !== undefined) htmlToPlainTextCache.delete(oldestKey);
+  }
+  htmlToPlainTextCache.set(raw, plainText);
+  return plainText;
 }
 
 export function htmlToMarkdown(content: string): string {
@@ -218,21 +236,64 @@ export function htmlToMarkdown(content: string): string {
     }
   };
 
-  const renderList = (listEl: HTMLElement, ordered: boolean): string => {
+  const renderList = (listEl: HTMLElement, ordered: boolean, indent = 0): string => {
     const items: string[] = [];
     let index = 1;
+    const itemIndent = ' '.repeat(indent);
     listEl.childNodes.forEach((child) => {
       if (child.nodeType !== Node.ELEMENT_NODE) return;
       const el = child as HTMLElement;
       if (el.tagName.toUpperCase() !== 'LI') return;
-      let text = '';
+      const parts: Array<{ type: 'content' | 'nested'; text: string }> = [];
+      let inlineNodes: Node[] = [];
+      const flushInline = () => {
+        const text = inlineNodes.map((node) => renderInline(node)).join('').trim();
+        if (text) parts.push({ type: 'content', text });
+        inlineNodes = [];
+      };
       el.childNodes.forEach((grandChild) => {
-        text += renderInline(grandChild);
+        if (grandChild.nodeType === Node.ELEMENT_NODE) {
+          const grandEl = grandChild as HTMLElement;
+          const tag = grandEl.tagName.toUpperCase();
+          if (tag === 'P' || tag === 'DIV') {
+            flushInline();
+            const text = renderInline(grandEl).trim();
+            if (text) parts.push({ type: 'content', text });
+            return;
+          }
+          if (tag === 'UL' || tag === 'OL') {
+            flushInline();
+            const text = renderList(grandEl, tag === 'OL', indent + 2);
+            if (text) parts.push({ type: 'nested', text });
+            return;
+          }
+        }
+        inlineNodes.push(grandChild);
       });
-      const cleaned = text.trim();
-      if (cleaned) {
-        const prefix = ordered ? `${index}. ` : '- ';
-        items.push(`${prefix}${cleaned}`);
+      flushInline();
+
+      if (parts.length > 0) {
+        const prefix = ordered ? `${itemIndent}${index}. ` : `${itemIndent}- `;
+        const lines: string[] = [];
+        let hasContent = false;
+        parts.forEach((part) => {
+          if (part.type === 'nested') {
+            lines.push(part.text);
+            return;
+          }
+          const contentLines = part.text.split('\n');
+          if (!hasContent) {
+            lines.push(`${prefix}${contentLines[0]}`);
+            hasContent = true;
+          } else {
+            lines.push(`${' '.repeat(indent + 2)}${contentLines[0]}`);
+          }
+          contentLines.slice(1).forEach((line) => {
+            lines.push(`${' '.repeat(indent + 2)}${line}`);
+          });
+        });
+        if (!hasContent) lines.unshift(prefix.trimEnd());
+        items.push(lines.join('\n'));
         index += 1;
       }
     });

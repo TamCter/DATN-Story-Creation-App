@@ -225,16 +225,18 @@ export default function App() {
       const handle = manuscriptEditorRef.current;
       if (!handle) return;
       pendingEditorActionRef.current = null;
+      let succeeded = true;
       if (pending.kind === 'locate' && pending.quote) {
-        handle.locateQuote(pending.quote);
+        succeeded = handle.locateQuote(pending.quote);
       } else if (pending.kind === 'replace' && pending.quote) {
-        handle.replaceQuote(pending.quote, pending.text);
+        succeeded = handle.replaceQuote(pending.quote, pending.text);
       } else if (pending.kind === 'insert') {
-        handle.insertText(pending.text, { selectInserted: pending.selectInserted });
+        succeeded = handle.insertText(pending.text, { selectInserted: pending.selectInserted });
       }
+      if (!succeeded) notify('Không thể thực hiện thao tác này trong bản thảo.');
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [workspaceMode, activeChapter?.id]);
+  }, [workspaceMode, activeChapter?.id, notify]);
 
   const loadLocalWorkspace = useCallback(() => {
     projectLoadGenRef.current += 1;
