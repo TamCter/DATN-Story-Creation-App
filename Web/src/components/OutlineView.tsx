@@ -221,6 +221,13 @@ interface OutlineViewProps {
   onUpdateChapterOutline: (chapterId: string, patch: Partial<ChapterOutline>) => void;
   onRenameChapter: (chapterId: string, newTitle: string) => void;
   onCreateChapter: () => Promise<void>;
+  onSyncChapterEvents: (
+    projectId: string,
+    chapterId: string,
+    chapterNumber: number,
+    chapterTitle: string,
+    scenes: OutlineScene[]
+  ) => Promise<void>;
   onReconcileCastSave: (
     originProjectId: string,
     acceptedNodeIds: string[],
@@ -531,6 +538,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   onUpdateChapterOutline,
   onRenameChapter,
   onCreateChapter,
+  onSyncChapterEvents,
   onReconcileCastSave,
   onRefreshGraph,
   graphRefreshError = false,
@@ -568,6 +576,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
   const [chapterAiPrompts, setChapterAiPrompts] = useState<Record<string, string>>({});
   const [generatingChapterId, setGeneratingChapterId] = useState<string | null>(null);
+  const [syncingChapterId, setSyncingChapterId] = useState<string | null>(null);
 
   const activeProjectIdRef = useRef<string | null>(project?.id ?? null);
   activeProjectIdRef.current = project?.id ?? null;
@@ -716,6 +725,29 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       chapterId,
       current.filter((sc) => sc.id !== sceneId)
     );
+  };
+
+  const handleSyncChapterEvents = async (
+    chapter: StoryChapter,
+    chapterOutline: ChapterOutline
+  ) => {
+    if (!project || !user || project.isLocalOnly) {
+      onNotify('Hãy đăng nhập và mở dự án đã đồng bộ để lưu sự kiện vào đồ thị thế giới.');
+      return;
+    }
+    if (locked || generatingChapterId || syncingChapterId) return;
+    setSyncingChapterId(chapter.id);
+    try {
+      await onSyncChapterEvents(
+        project.id,
+        chapter.id,
+        chapter.chapterNumber,
+        chapter.title,
+        getChapterScenes(chapterOutline)
+      );
+    } finally {
+      setSyncingChapterId(null);
+    }
   };
 
   const handleMoveScene = (
@@ -2708,7 +2740,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                           <label className="outline-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                             <Clapperboard size={13} color="var(--accent)" />
-                            3.2 Danh sách Cảnh — Công thức Input → Output ({scenes.length} cảnh)
+                            3.2 Danh sách Cảnh / Sự kiện — Input → Output ({scenes.length} cảnh)
                           </label>
                           <button
                             type="button"
@@ -2969,24 +3001,57 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   </>
                 )}
 
-                {isLastChapter && (
+                {(isLastChapter || scenes.length > 0) && (
                   <div
                     style={{
                       marginTop: 12,
                       paddingTop: 10,
                       borderTop: '1px dashed var(--border-subtle)',
                       display: 'flex',
-                      justifyContent: 'flex-end',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <button
-                      type="button"
-                      className="primary-btn"
-                      disabled={locked || Boolean(generatingChapterId)}
-                      onClick={() => void onCreateChapter()}
-                    >
-                      <Plus size={14} /> Thêm khung Chương {ch.chapterNumber + 1}
-                    </button>
+                    {scenes.length > 0 && (
+                      <button
+                        type="button"
+                        className="primary-btn"
+                        disabled={
+                          locked ||
+                          Boolean(generatingChapterId) ||
+                          Boolean(syncingChapterId) ||
+                          !user ||
+                          Boolean(project?.isLocalOnly)
+                        }
+                        title={
+                          !user || project?.isLocalOnly
+                            ? 'Đăng nhập và mở dự án đã đồng bộ để lưu event node'
+                            : 'Mỗi cảnh sẽ được lưu thành một event node gắn với chương này'
+                        }
+                        onClick={() => void handleSyncChapterEvents(ch, chOutline)}
+                      >
+                        {syncingChapterId === ch.id ? (
+                          <>
+                            <Loader2 size={14} className="spin" /> Đang lưu sự kiện...
+                          </>
+                        ) : (
+                          <>
+                            <Database size={14} /> Lưu {scenes.length} sự kiện vào thế giới
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {isLastChapter && (
+                      <button
+                        type="button"
+                        className="primary-btn"
+                        disabled={locked || Boolean(generatingChapterId)}
+                        onClick={() => void onCreateChapter()}
+                      >
+                        <Plus size={14} /> Thêm khung Chương {ch.chapterNumber + 1}
+                      </button>
+                    )}
                   </div>
                 )}
               </article>

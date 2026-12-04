@@ -77,6 +77,7 @@ export interface StoryNode {
   headquarters?: string;
   motto?: string;
   chapter?: string;
+  outlineSceneId?: string;
   time?: string;
   location?: string;
   eventType?: string;

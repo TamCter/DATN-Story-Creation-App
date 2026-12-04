@@ -56,6 +56,7 @@ import type {
   PageWidthMode,
   PaperStyle,
   ProjectOutline,
+  OutlineScene,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -1460,6 +1461,116 @@ export default function App() {
     [activeProject, user]
   );
 
+  const handleSyncChapterEvents = useCallback(
+    async (
+      projectId: string,
+      chapterId: string,
+      chapterNumber: number,
+      chapterTitle: string,
+      scenes: OutlineScene[]
+    ) => {
+      if (!user || !activeProject || activeProject.id !== projectId || activeProject.isLocalOnly) {
+        notify('Hãy đăng nhập và mở dự án đã đồng bộ để lưu sự kiện vào đồ thị thế giới.');
+        return;
+      }
+      if (scenes.length === 0) {
+        notify('Chương này chưa có cảnh nào để lưu thành sự kiện.');
+        return;
+      }
+
+      const currentChapterNodes = nodes.filter(
+        (node) => node.type === 'event' && node.chapter === chapterId && node.outlineSceneId
+      );
+      const nodesBySceneId = new Map(
+        currentChapterNodes.map((node) => [node.outlineSceneId!, node])
+      );
+      let createdCount = 0;
+      let updatedCount = 0;
+      const failedScenes: string[] = [];
+
+      for (const [index, scene] of scenes.entries()) {
+        const sceneTitle =
+          scene.title.trim() || `Sự kiện Chương ${chapterNumber} - Cảnh ${index + 1}`;
+        const characters = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(scene.characters) ? scene.characters : []),
+              scene.povCharacter || '',
+            ]
+              .map((name) => name.trim())
+              .filter(Boolean)
+          )
+        );
+        const descParts = [
+          scene.setting?.trim() && `Bối cảnh: ${scene.setting.trim()}`,
+          (scene.eventAndPurpose || scene.summary || '').trim() &&
+            `Diễn biến: ${(scene.eventAndPurpose || scene.summary || '').trim()}`,
+          scene.microResult.trim() && `Kết quả: ${scene.microResult.trim()}`,
+          scene.transition.trim() && `Chuyển cảnh: ${scene.transition.trim()}`,
+        ].filter(Boolean);
+        const payload: Record<string, unknown> = {
+          name: sceneTitle,
+          type: 'event',
+          role: 'BIẾN CỐ',
+          desc: descParts.join('\n'),
+          chapter: chapterId,
+          outlineSceneId: scene.id,
+          eventType: 'Khác',
+          arcName: chapterTitle,
+          sequenceOrder: String(index + 1),
+          charactersInvolved: JSON.stringify(characters),
+          characterRoles: (scene.povCharacter || '').trim()
+            ? `${(scene.povCharacter || '').trim()}: góc nhìn POV`
+            : '',
+          outcome: scene.microResult.trim(),
+          consequences: scene.transition.trim(),
+        };
+        const existing = nodesBySceneId.get(scene.id);
+        try {
+          if (existing) {
+            const result = await webApi.updateNode(existing.id, payload);
+            if (!result.success || !result.data) {
+              throw new Error(result.message || 'Không nhận được xác nhận cập nhật.');
+            }
+            updatedCount += 1;
+          } else {
+            const result = await webApi.createNode(projectId, payload);
+            if (!result.success || !result.data) {
+              throw new Error(result.message || 'Không nhận được xác nhận tạo node.');
+            }
+            createdCount += 1;
+          }
+        } catch (error) {
+          failedScenes.push(
+            `${sceneTitle}${error instanceof Error ? `: ${error.message}` : ''}`
+          );
+        }
+      }
+
+      const refreshed = await handleRefreshGraphOnly(projectId);
+      const resultParts = [];
+      if (createdCount > 0) resultParts.push(`đã tạo ${createdCount} event node`);
+      if (updatedCount > 0) resultParts.push(`đã cập nhật ${updatedCount} event node`);
+      if (failedScenes.length > 0) {
+        const failurePreview = failedScenes.slice(0, 3).join('; ');
+        resultParts.push(
+          `không lưu được ${failedScenes.length} cảnh${
+            failurePreview
+              ? ` (${failurePreview}${failedScenes.length > 3 ? '; ...' : ''})`
+              : ''
+          }`
+        );
+      }
+      if (!refreshed) resultParts.push('không tải lại được đồ thị mới nhất');
+      notify(
+        resultParts.length > 0
+          ? `${resultParts.join('; ')}.`
+          : 'Các sự kiện của chương đã được đồng bộ.'
+      );
+    },
+    [activeProject, handleRefreshGraphOnly, nodes, notify, user]
+  );
+
   // Insert text at cursor position in manuscript editor (guarded by chapter ID & analysis lock)
   const handleInsertText = (
     textToInsert: string,
@@ -1944,6 +2055,7 @@ export default function App() {
             onUpdateChapterOutline={handleUpdateChapterOutline}
             onRenameChapter={handleRenameChapter}
             onCreateChapter={handleCreateChapter}
+            onSyncChapterEvents={handleSyncChapterEvents}
             onReconcileCastSave={handleReconcileCastSave}
             onRefreshGraph={handleRefreshGraphOnly}
             graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
@@ -2116,6 +2228,7 @@ export default function App() {
         activeProject={activeProject}
         activeChapter={activeChapter}
         chapters={chapters}
+        outline={projectOutline}
         nodes={nodes}
         links={links}
         hidden={focusMode || !showRight}

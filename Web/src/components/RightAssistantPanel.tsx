@@ -26,10 +26,13 @@ import { htmlToPlainText } from '../utils/richText';
 import type {
   AIChatMessage,
   AuthUser,
+  ChapterOutline,
   ChapterAnalysisIssue,
   ChapterAnalysisResult,
+  OutlineScene,
   OutlineReferenceItem,
   PersistedChapterAnalysis,
+  ProjectOutline,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -42,6 +45,7 @@ interface RightAssistantPanelProps {
   activeProject: StoryProject | null;
   activeChapter: StoryChapter | null;
   chapters: StoryChapter[];
+  outline: ProjectOutline;
   nodes: StoryNode[];
   links: StoryLink[];
   hidden?: boolean;
@@ -84,11 +88,34 @@ const NODE_TYPE_COLORS: Record<StoryNodeType, string> = {
   event: 'var(--node-event)',
 };
 
+function getAnalysisChapterScenes(chapterOutline?: ChapterOutline): OutlineScene[] {
+  if (Array.isArray(chapterOutline?.scenes) && chapterOutline.scenes.length > 0) {
+    return chapterOutline.scenes;
+  }
+  const legacyEvents = (chapterOutline?.roughEvents || '')
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
+    .filter(Boolean);
+  return legacyEvents.map((event, index) => ({
+    id: `legacy-${index}`,
+    title: `Cảnh ${index + 1}`,
+    setting: '',
+    characters: [],
+    povCharacter: '',
+    settingAndCast: '',
+    eventAndPurpose: event,
+    microResult: '',
+    transition: '',
+    summary: event,
+  }));
+}
+
 export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   user,
   activeProject,
   activeChapter,
   chapters,
+  outline,
   nodes,
   links,
   hidden = false,
@@ -273,9 +300,11 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     try {
       const res = await webApi.analyzeChapterText({
         projectTitle: activeProject?.title || 'Truyện chưa đặt tên',
+        chapterId: activeChapter.id,
         chapterNumber: activeChapter.chapterNumber,
         chapterTitle: activeChapter.title,
         chapterText: plainActiveText,
+        chapterScenes: getAnalysisChapterScenes(outline.chapters[activeChapter.id]),
         nodes,
         links,
         chapters: chapters.map((c) => ({

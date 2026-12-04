@@ -283,6 +283,7 @@ function buildOutlineContextBlock(
   chapter: StoryChapter,
   projectOutline: ProjectOutline,
   chapterOutline: ChapterOutline,
+  chapterEvents: StoryNode[],
   options?: { maxRefChars?: number }
 ): string {
   const parts: string[] = [];
@@ -386,11 +387,56 @@ function buildOutlineContextBlock(
     chParts.push(`- Kết quả tổng cuối chương: ${chapterOutline.chapterSummary.trim()}`);
   }
   if (chapterOutline.logicNotes.trim()) chParts.push(`- Móc nối logic & mục tiêu: ${chapterOutline.logicNotes.trim()}`);
+  if (chapterEvents.length > 0) {
+    const eventLines = chapterEvents.map((event, idx) =>
+      [
+        `  ${idx + 1}. ${event.name}`,
+        event.sequenceOrder && `thứ tự: ${event.sequenceOrder}`,
+        event.eventType && `loại: ${event.eventType}`,
+        event.desc && `diễn biến: ${event.desc}`,
+        event.charactersInvolved && `nhân vật: ${event.charactersInvolved}`,
+        event.location && `địa điểm: ${event.location}`,
+        event.outcome && `kết quả: ${event.outcome}`,
+        event.consequences && `hệ quả: ${event.consequences}`,
+      ]
+        .filter(Boolean)
+        .join(' | ')
+    );
+    chParts.push(`- Event node đã lưu cho chương này:\n${eventLines.join('\n')}`);
+  }
   if (chParts.length > 0) {
     parts.push(`\n[DÀN Ý CHƯƠNG NÀY]\n${chParts.join('\n')}`);
   }
 
   return parts.join('\n');
+}
+
+function parseNodeList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+  } catch {
+    return value
+      .split(/[,;\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return value
+    .split(/[,;\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 export const DraftingView: React.FC<DraftingViewProps> = ({
@@ -875,6 +921,37 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
 
+    const chapterEvents = nodes.filter(
+      (node) => node.type === 'event' && node.chapter === chapter.id
+    );
+    const referencedNodeNames = new Set<string>();
+    const referencedNodeIds = new Set<string>();
+    chapterEvents.forEach((event) => {
+      [
+        ...parseNodeList(event.charactersInvolved || event.characters),
+        ...parseNodeList(event.itemsInvolved),
+        ...parseNodeList(event.factionsInvolved),
+        ...parseNodeList(event.location),
+      ].forEach((value) => {
+        referencedNodeNames.add(value.toLocaleLowerCase());
+        referencedNodeIds.add(value);
+      });
+    });
+    chapterOutline.scenes.forEach((scene) => {
+      [
+        ...(Array.isArray(scene.characters) ? scene.characters : []),
+        scene.povCharacter || '',
+        scene.setting || '',
+      ]
+        .filter(Boolean)
+        .forEach((value) => referencedNodeNames.add(value.toLocaleLowerCase()));
+    });
+    const chapterRelatedNodes = nodes.filter(
+      (node) =>
+        referencedNodeNames.has(node.name.trim().toLocaleLowerCase()) ||
+        referencedNodeIds.has(node.id)
+    );
+
     // Extract characters participating in Chapter N scenes for Layer 3 character-tag filtering
     const chapterCastNames: string[] = [];
     if (Array.isArray(chapterOutline.scenes)) {
@@ -958,16 +1035,26 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         : instruction;
 
     // Reserve budget for current chapter, draft, and revision instructions before adding optional references
-    const coreOutlineBlock = buildOutlineContextBlock(project, chapter, outline, chapterOutline, {
-      maxRefChars: 0,
-    });
+    const coreOutlineBlock = buildOutlineContextBlock(
+      project,
+      chapter,
+      outline,
+      chapterOutline,
+      chapterEvents,
+      { maxRefChars: 0 }
+    );
     const basePrompt = buildPromptWithOutline(coreOutlineBlock);
     const remainingRefBudget = Math.max(0, MAX_DRAFT_PROMPT_CHARS - basePrompt.length);
     const fullOutlineBlock =
       remainingRefBudget > 0
-        ? buildOutlineContextBlock(project, chapter, outline, chapterOutline, {
-          maxRefChars: remainingRefBudget,
-        })
+        ? buildOutlineContextBlock(
+            project,
+            chapter,
+            outline,
+            chapterOutline,
+            chapterEvents,
+            { maxRefChars: remainingRefBudget }
+          )
         : coreOutlineBlock;
     const promptText = buildPromptWithOutline(fullOutlineBlock);
 
@@ -984,6 +1071,10 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       chapterCastNames,
       `${chapter.title} ${fullOutlineBlock} ${compressedHistory} ${instruction}`
     );
+    const contextualNodesById = new Map<string, StoryNode>();
+    [...chapterEvents, ...chapterRelatedNodes, ...relevantNodes].forEach((node) => {
+      contextualNodesById.set(node.id, node);
+    });
     const storyCorePayload = buildStoryCorePayload(outline);
 
     setGenerating(true);
@@ -999,7 +1090,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
           chapterTitle: chapter.title,
           chapterDesc: chapter.desc,
           storyCore: storyCorePayload,
-          nodes: relevantNodes,
+          nodes: Array.from(contextualNodesById.values()),
         },
       });
 

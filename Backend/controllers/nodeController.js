@@ -172,6 +172,7 @@ const ALLOWED_NODE_SCALARS = new Set([
   'time',
   'location',
   'chapter',
+  'outlineSceneId',
   'impact',
   'charactersInvolved',
   'characters',
