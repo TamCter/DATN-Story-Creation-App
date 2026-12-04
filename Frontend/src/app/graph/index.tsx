@@ -553,7 +553,7 @@ export default function GraphScreen() {
         : defaultType === 'faction'
           ? 'Đang hoạt động'
           : defaultType === 'event'
-            ? 'Đã diễn ra'
+            ? ''
             : 'Hoạt động'
     );
     setFormStatusEvent('');
@@ -1178,7 +1178,7 @@ export default function GraphScreen() {
     } else if (formType === 'event') {
       payload.role = formRole.trim() || 'BIẾN CỐ';
       payload.subType = formSubType.trim();
-      payload.status = formStatus.trim() || 'Đã diễn ra';
+      payload.status = '';
       payload.chapter = formChapter.trim();
       payload.time = formatDateDDMMYYYY(formTime);
       if (!isEditingNode) {
@@ -1455,7 +1455,7 @@ export default function GraphScreen() {
                   {NODE_TYPE_CONFIG[selectedNode.type]?.badgeText || 'THỰC THỂ'}
                   {selectedNode.type === 'character' && selectedNode.role ? ` · ${selectedNode.role}` : ''}
                 </Text>
-                {selectedNode.status ? (
+                {selectedNode.type !== 'event' && selectedNode.status ? (
                   <View style={styles.statusBadge}>
                     <Text style={styles.statusBadgeText}>{selectedNode.status}</Text>
                   </View>
@@ -1605,7 +1605,7 @@ export default function GraphScreen() {
                                   ? 'Hoạt động'
                                   : t === 'faction'
                                     ? 'Đang hoạt động'
-                                    : 'Đã diễn ra'
+                                    : ''
                           );
                         }}>
                         <Text
@@ -2949,7 +2949,7 @@ export default function GraphScreen() {
                       {NODE_TYPE_CONFIG[selectedNode.type]?.badgeText || 'THỰC THỂ'}
                       {selectedNode.type === 'character' && selectedNode.role ? ` · ${selectedNode.role}` : ''}
                     </Text>
-                    {selectedNode.status ? (
+                    {selectedNode.type !== 'event' && selectedNode.status ? (
                       <View style={styles.statusBadge}>
                         <Text style={styles.statusBadgeText}>{selectedNode.status}</Text>
                       </View>
@@ -2981,7 +2981,7 @@ export default function GraphScreen() {
                         <Text style={styles.detailItemVal}>{selectedNode.subType}</Text>
                       </View>
                     ) : null}
-                    {selectedNode.status ? (
+                    {selectedNode.type !== 'event' && selectedNode.status ? (
                       <View style={styles.detailRowItem}>
                         <Text style={styles.detailItemKey}>Trạng thái:</Text>
                         <Text style={[styles.detailItemVal, { color: '#e5a93c' }]}>

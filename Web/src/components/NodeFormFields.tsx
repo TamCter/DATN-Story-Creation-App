@@ -5,7 +5,6 @@ import {
   CHARACTER_PROFESSIONS,
   CHARACTER_STATUS_OPTIONS,
   EVENT_IMPORTANCE_OPTIONS,
-  EVENT_STATUS_OPTIONS,
   EVENT_TYPE_OPTIONS,
   FACTION_CLASSIFICATIONS,
   FACTION_STATUS_OPTIONS,
@@ -18,6 +17,10 @@ import {
   parseStringList,
   type SelectOptionItem,
 } from '../constants/nodeOptions';
+import {
+  normalizeSceneCharacterRoles,
+  serializeSceneCharacterRoles,
+} from '../utils/sceneEventFields';
 import type { StoryChapter, StoryNode, StoryNodeType } from '../types/story';
 
 export interface NodeFormValues {
@@ -176,7 +179,14 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
     consequences: node.consequences || '',
     impact: node.impact || '',
     charactersInvolved: parseStringList(node.charactersInvolved || node.characters),
-    characterRoles: node.characterRoles || '',
+    characterRoles: parseStringList(node.charactersInvolved || node.characters).length
+      ? JSON.stringify(
+          normalizeSceneCharacterRoles(
+            node.characterRoles,
+            parseStringList(node.charactersInvolved || node.characters)
+          )
+        )
+      : node.characterRoles || '',
     itemsInvolved: parseStringList(node.itemsInvolved),
     factionsInvolved: parseStringList(node.factionsInvolved),
   };
@@ -188,10 +198,13 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     type: form.type,
     role: form.role.trim(),
     subType: form.subType.trim(),
-    status: form.status.trim() || NODE_TYPE_META[form.type].defaultStatus,
     desc: form.desc.trim(),
     goals: form.goals.trim(),
   };
+
+  if (form.type !== 'event') {
+    payload.status = form.status.trim() || NODE_TYPE_META[form.type].defaultStatus;
+  }
 
   if (form.type === 'character') {
     payload.gender = form.gender.trim();
@@ -231,6 +244,7 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
       payload.statusEvent = '';
     }
   } else if (form.type === 'event') {
+    payload.status = '';
     payload.role = form.role.trim() || 'BIẾN CỐ';
     payload.chapter = form.chapter.trim();
     payload.time = form.time.trim();
@@ -244,7 +258,9 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     payload.outcome = form.outcome.trim();
     payload.consequences = form.consequences.trim();
     payload.impact = form.impact.trim();
-    payload.characterRoles = form.characterRoles.trim();
+    payload.characterRoles = form.charactersInvolved.length
+      ? serializeSceneCharacterRoles(form.characterRoles, form.charactersInvolved)
+      : form.characterRoles;
     payload.charactersInvolved = JSON.stringify(form.charactersInvolved);
     payload.itemsInvolved = JSON.stringify(form.itemsInvolved);
     payload.factionsInvolved = JSON.stringify(form.factionsInvolved);
@@ -286,7 +302,11 @@ const SelectOrCustomField: React.FC<{
   }, [isCustomValue]);
 
   const showCustomInput = allowCustom && (customMode || isCustomValue);
-  const selectVal = showCustomInput ? CUSTOM_SENTINEL : isKnownPreset ? value : '';
+  const selectVal = showCustomInput
+    ? CUSTOM_SENTINEL
+    : isKnownPreset || (isCustomValue && !allowCustom)
+      ? value
+      : '';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
@@ -315,6 +335,7 @@ const SelectOrCustomField: React.FC<{
             {opt.subtitle ? ` (${opt.subtitle})` : ''}
           </option>
         ))}
+        {isCustomValue && !allowCustom && <option value={value}>{value}</option>}
         {allowCustom && <option value={CUSTOM_SENTINEL}>✏️ Tự nhập mới...</option>}
       </select>
       {showCustomInput && (
@@ -1193,8 +1214,6 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                   icon: '📍',
                 }))}
                 placeholder="-- Chọn nơi diễn ra hoặc bỏ trống --"
-                allowCustom
-                customPlaceholder="Nhập tên địa điểm mới để tự tạo node..."
                 disabled={disabled}
               />
             </div>
@@ -1206,19 +1225,6 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 value={form.time}
                 onChange={(e) => onChange({ time: e.target.value })}
                 placeholder="DD/MM/YYYY"
-              />
-            </div>
-            <div className="outline-field">
-              <label className="outline-label" htmlFor={`${fieldId}-event-status`}>
-                Trạng thái sự kiện
-              </label>
-              <SelectOrCustomField
-                id={`${fieldId}-event-status`}
-                value={form.status}
-                onChange={(v) => onChange({ status: v })}
-                options={EVENT_STATUS_OPTIONS}
-                placeholder="-- Chọn trạng thái --"
-                disabled={disabled}
               />
             </div>
             <div className="outline-field">
@@ -1310,7 +1316,12 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
               <label className="outline-label">Nhân vật tham gia</label>
               <MultiChipField
                 selected={form.charactersInvolved}
-                onChange={(next) => onChange({ charactersInvolved: next })}
+                onChange={(next) =>
+                  onChange({
+                    charactersInvolved: next,
+                    characterRoles: serializeSceneCharacterRoles(form.characterRoles, next),
+                  })
+                }
                 availableNames={characterNodes.map((c) => c.name)}
                 icon="👤"
                 emptyText="Chưa có node nhân vật nào trong dự án."
@@ -1321,13 +1332,50 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
 
             <div className="outline-field outline-field-full">
               <label className="outline-label">Vai trò nhân vật trong sự kiện</label>
-              <input
-                className="text-input"
-                disabled={disabled}
-                value={form.characterRoles}
-                onChange={(e) => onChange({ characterRoles: e.target.value })}
-                placeholder="VD: Lăng Tiêu: Chủ động; Mộc Lan: Chứng kiến"
-              />
+              {form.charactersInvolved.length > 0 ? (
+                <div className="outline-grid">
+                  {form.charactersInvolved.map((character) => {
+                    const roles = normalizeSceneCharacterRoles(
+                      form.characterRoles,
+                      form.charactersInvolved
+                    );
+                    return (
+                      <div className="outline-field" key={character}>
+                        <label className="outline-label">{character}</label>
+                        <input
+                          className="text-input"
+                          disabled={disabled}
+                          value={roles[character] || ''}
+                          onChange={(e) =>
+                            onChange({
+                              characterRoles: JSON.stringify({
+                                ...roles,
+                                [character]: e.target.value,
+                              }),
+                            })
+                          }
+                          onBlur={(e) =>
+                            onChange({
+                              characterRoles: serializeSceneCharacterRoles(
+                                JSON.stringify({
+                                  ...roles,
+                                  [character]: e.currentTarget.value,
+                                }),
+                                form.charactersInvolved
+                              ),
+                            })
+                          }
+                          placeholder={`Vai trò của ${character} trong sự kiện`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="outline-hint">
+                  Chọn nhân vật tham gia để nhập vai trò cho từng người.
+                </div>
+              )}
             </div>
 
             <div className="outline-field outline-field-full">
@@ -1338,7 +1386,7 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 availableNames={itemNodes.map((i) => i.name)}
                 icon="🗡️"
                 emptyText="Chưa có node vật phẩm nào trong dự án."
-                addPlaceholder="Nhập tên vật phẩm liên quan..."
+                allowAddCustom={false}
                 disabled={disabled}
               />
             </div>
@@ -1351,7 +1399,7 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 availableNames={factionNodes.map((f) => f.name)}
                 icon="🏛️"
                 emptyText="Chưa có node tổ chức nào trong dự án."
-                addPlaceholder="Nhập tên tổ chức liên quan..."
+                allowAddCustom={false}
                 disabled={disabled}
               />
             </div>

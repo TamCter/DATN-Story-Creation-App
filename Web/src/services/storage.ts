@@ -10,6 +10,8 @@ import type {
   StoryChapter,
   StoryProject,
 } from '../types/story';
+import { parseStringList } from '../constants/nodeOptions';
+import { serializeSceneCharacterRoles } from '../utils/sceneEventFields';
 
 const KEYS = {
   AUTH_TOKEN: 'story_web_auth_token',
@@ -178,6 +180,14 @@ function safeRemove(key: string): void {
   }
 }
 
+function normalizeStringList(value: unknown): string[] {
+  if (typeof value === 'string') return parseStringList(value);
+  if (Array.isArray(value)) {
+    return parseStringList(value.filter((item): item is string => typeof item === 'string'));
+  }
+  return [];
+}
+
 export function getTodayKey(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -225,6 +235,20 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
           eventAndPurpose,
           microResult: typeof s.microResult === 'string' ? s.microResult : '',
           transition: typeof s.transition === 'string' ? s.transition : '',
+          eventType: typeof s.eventType === 'string' ? s.eventType : '',
+          importance: typeof s.importance === 'string' ? s.importance : '',
+          time: typeof s.time === 'string' ? s.time : '',
+          location: typeof s.location === 'string' ? s.location : '',
+          arcName: typeof s.arcName === 'string' ? s.arcName : '',
+          cause: typeof s.cause === 'string' ? s.cause : '',
+          conflict: typeof s.conflict === 'string' ? s.conflict : '',
+          outcome: typeof s.outcome === 'string' ? s.outcome : '',
+          consequences: typeof s.consequences === 'string' ? s.consequences : '',
+          impact: typeof s.impact === 'string' ? s.impact : '',
+          characterRoles: serializeSceneCharacterRoles(s.characterRoles, characters),
+          itemsInvolved: normalizeStringList(s.itemsInvolved),
+          factionsInvolved: normalizeStringList(s.factionsInvolved),
+          timelineType: typeof s.timelineType === 'string' ? s.timelineType : '',
           summary: legacySummary,
         };
       });

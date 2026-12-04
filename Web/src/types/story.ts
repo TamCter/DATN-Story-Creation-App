@@ -77,6 +77,7 @@ export interface StoryNode {
   headquarters?: string;
   motto?: string;
   chapter?: string;
+  outlineSceneId?: string;
   time?: string;
   location?: string;
   eventType?: string;
@@ -93,6 +94,7 @@ export interface StoryNode {
   characterRoles?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
+  timelineType?: string;
   x?: number;
   y?: number;
 }
@@ -161,7 +163,6 @@ export interface ChapterAnalysisResult {
     location?: string;
     time?: string;
     timelineType?: string;
-    duration?: string;
     cause?: string;
     conflict?: string;
     outcome?: string;
@@ -244,6 +245,20 @@ export interface OutlineScene {
   eventAndPurpose: string;
   microResult: string;
   transition: string;
+  eventType?: string;
+  importance?: string;
+  time?: string;
+  location?: string;
+  arcName?: string;
+  cause?: string;
+  conflict?: string;
+  outcome?: string;
+  consequences?: string;
+  impact?: string;
+  characterRoles?: string;
+  itemsInvolved?: string[];
+  factionsInvolved?: string[];
+  timelineType?: string;
   /** Legacy field kept for backward compatibility */
   summary?: string;
 }

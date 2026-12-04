@@ -1,6 +1,7 @@
 import type {
   AuthUser,
   ChapterAnalysisResult,
+  OutlineScene,
   ProjectOutline,
   StoryChapter,
   StoryLink,
@@ -367,9 +368,11 @@ class WebApiClient {
   // AI Tools
   async analyzeChapterText(payload: {
     projectTitle: string;
+    chapterId?: string;
     chapterNumber?: number;
     chapterTitle?: string;
     chapterText: string;
+    chapterScenes?: OutlineScene[];
     nodes?: StoryNode[];
     links?: StoryLink[];
     chapters?: StoryChapter[];

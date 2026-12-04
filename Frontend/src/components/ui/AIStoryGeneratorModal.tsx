@@ -592,7 +592,7 @@ export default function AIStoryGeneratorModal({
               factionsInvolved: JSON.stringify(ev.factionsInvolved || []),
               impact: ev.impact || '',
               role: 'BIẾN CỐ',
-              status: 'Đã diễn ra',
+              status: '',
               charactersInvolved: JSON.stringify(participants),
             };
             const savedNodeId = savedEventNodeIdsRef.current.ids[eventIndex];

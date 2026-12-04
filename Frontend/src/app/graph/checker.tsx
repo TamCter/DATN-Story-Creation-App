@@ -1169,7 +1169,7 @@ export default function TextCheckerScreen() {
             name: evName,
             role: 'SỰ KIỆN',
             desc: ev.desc.trim() || `Sự kiện trong ${effectiveTitle}`,
-            status: 'Đã diễn ra',
+            status: '',
             chapter: savedChapter.id,
             eventType: ev.eventType.trim(),
             importance: ev.importance.trim(),

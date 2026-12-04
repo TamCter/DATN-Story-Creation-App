@@ -10,6 +10,21 @@ const TYPE_LABELS = {
   location: 'Location',
 };
 
+function buildOutlineSceneKey(projectId, chapter, outlineSceneId) {
+  return [projectId, chapter, outlineSceneId]
+    .map((part) => {
+      const value = String(part);
+      return `${Array.from(value).length}:${value}`;
+    })
+    .join(':');
+}
+
+function outlineSceneKeyExpression(projectExpr, chapterExpr, sceneIdExpr) {
+  return [projectExpr, chapterExpr, sceneIdExpr]
+    .map((expr) => `toString(size(${expr})) + ':' + ${expr}`)
+    .join(" + ':' + ");
+}
+
 function isLostOrDestroyedItemStatus(raw) {
   const s = String(raw || '').trim().toLowerCase();
   return (
@@ -172,6 +187,7 @@ const ALLOWED_NODE_SCALARS = new Set([
   'time',
   'location',
   'chapter',
+  'outlineSceneId',
   'impact',
   'charactersInvolved',
   'characters',
@@ -381,7 +397,6 @@ async function createNode(req, res, next) {
       item: 'Bình thường',
       location: 'Hoạt động',
       faction: 'Hoạt động',
-      event: 'Đã diễn ra',
     };
 
     const nodeProperties = {
@@ -395,7 +410,7 @@ async function createNode(req, res, next) {
       y: parsedY,
       status: status !== undefined && status !== null && String(status).trim() !== ''
         ? String(status).trim()
-        : (defaultStatusByType[normalizedType] || 'Hoạt động'),
+        : (defaultStatusByType[normalizedType] || (normalizedType === 'event' ? '' : 'Hoạt động')),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -406,6 +421,13 @@ async function createNode(req, res, next) {
       if (body[field] !== undefined) {
         nodeProperties[field] = body[field] !== null ? String(body[field]).trim() : '';
       }
+    }
+    const outlineSceneKey =
+      normalizedType === 'event' && nodeProperties.chapter && nodeProperties.outlineSceneId
+        ? buildOutlineSceneKey(projectId, nodeProperties.chapter, nodeProperties.outlineSceneId)
+        : '';
+    if (outlineSceneKey) {
+      nodeProperties.outlineSceneKey = outlineSceneKey;
     }
     if (nodeProperties.dob) {
       nodeProperties.dob = formatDateDDMMYYYY(nodeProperties.dob);
@@ -419,18 +441,86 @@ async function createNode(req, res, next) {
     if (body.autoCreatedStub !== undefined) {
       nodeProperties.autoCreatedStub = body.autoCreatedStub;
     }
+    const sceneParticipantFieldsChanged =
+      body.charactersInvolved !== undefined ||
+      body.characters !== undefined ||
+      body.character !== undefined ||
+      body.itemsInvolved !== undefined ||
+      body.factionsInvolved !== undefined;
+    if (normalizedType === 'event' && sceneParticipantFieldsChanged) {
+      nodeProperties._participantSyncRevision = crypto.randomUUID();
+    }
+    const mutableSceneProperties = { ...nodeProperties };
+    delete mutableSceneProperties.id;
+    delete mutableSceneProperties.createdAt;
+    if (body.charactersInvolved !== undefined && body.characters === undefined) {
+      mutableSceneProperties.characters = '';
+    }
+    for (const field of ['role', 'desc', 'subType', 'status', 'x', 'y']) {
+      if (body[field] === undefined) {
+        delete mutableSceneProperties[field];
+      }
+    }
 
-    const createQuery = `
-      MATCH (p:Project { id: $projectId })
-      CREATE (n:StoryNode:${secondaryLabel} $props)
-      CREATE (n)-[:BELONGS_TO]->(p)
-      RETURN n
-    `;
+    const records = outlineSceneKey
+      ? await runWriteTransaction(async (runTxQuery) => {
+          const existingRecords = await runTxQuery(
+            `
+              MATCH (p:Project { id: $projectId })
+              MATCH (n:StoryNode { type: 'event', chapter: $chapter, outlineSceneId: $outlineSceneId })-[:BELONGS_TO]->(p)
+              RETURN n
+              ORDER BY n.createdAt, n.id
+              LIMIT 1
+            `,
+            {
+              projectId,
+              chapter: nodeProperties.chapter,
+              outlineSceneId: nodeProperties.outlineSceneId,
+            }
+          );
+          if (existingRecords.length > 0) {
+            const existingNode = existingRecords[0].n;
+            return runTxQuery(
+              `
+                MATCH (n:StoryNode { id: $id })
+                SET n.outlineSceneKey = $outlineSceneKey
+                SET n += $updates
+                RETURN n
+              `,
+              {
+                id: existingNode.id,
+                outlineSceneKey,
+                updates: mutableSceneProperties,
+              }
+            );
+          }
 
-    const records = await runQuery(createQuery, {
-      projectId,
-      props: nodeProperties,
-    });
+          return runTxQuery(
+            `
+              MATCH (p:Project { id: $projectId })
+              MERGE (n:StoryNode:${secondaryLabel} { outlineSceneKey: $outlineSceneKey })
+              ON CREATE SET n = $props
+              ON MATCH SET n += $updates
+              MERGE (n)-[:BELONGS_TO]->(p)
+              RETURN n
+            `,
+            {
+              projectId,
+              outlineSceneKey,
+              props: nodeProperties,
+              updates: mutableSceneProperties,
+            }
+          );
+        })
+      : await runQuery(
+          `
+            MATCH (p:Project { id: $projectId })
+            CREATE (n:StoryNode:${secondaryLabel} $props)
+            CREATE (n)-[:BELONGS_TO]->(p)
+            RETURN n
+          `,
+          { projectId, props: nodeProperties }
+        );
 
     const createdNode = records[0].n;
     await syncNodeRelationships(createdNode.id, projectId, createdNode);
@@ -566,6 +656,54 @@ async function updateNode(req, res, next) {
       body.factionsInvolved !== undefined;
     const previousType = checkResult[0].n.type;
     const currentType = body.type?.toLowerCase() || previousType;
+    const projectId = checkResult[0].projectId;
+    const sceneIdentityChanged =
+      body.type !== undefined ||
+      body.chapter !== undefined ||
+      body.outlineSceneId !== undefined;
+    if (sceneIdentityChanged) {
+      const keyConflict = await runQuery(
+        `
+          MATCH (n:StoryNode { id: $id })
+          WITH n,
+               coalesce($updates.chapter, n.chapter, '') AS nextChapter,
+               coalesce($updates.outlineSceneId, n.outlineSceneId, '') AS nextSceneId
+          WITH n,
+               CASE
+                 WHEN $currentType = 'event'
+                   AND $projectId IS NOT NULL
+                   AND nextChapter <> ''
+                   AND nextSceneId <> ''
+                 THEN ${outlineSceneKeyExpression('$projectId', 'nextChapter', 'nextSceneId')}
+                 ELSE null
+               END AS nextKey
+          OPTIONAL MATCH (other:StoryNode { outlineSceneKey: nextKey })
+          WHERE nextKey IS NOT NULL AND other.id <> n.id
+          RETURN collect(other.id)[0] AS conflictId
+        `,
+        { id, updates, projectId, currentType },
+        'READ'
+      );
+      if (keyConflict[0]?.conflictId) {
+        return res.status(409).json({
+          success: false,
+          code: 'OUTLINE_SCENE_KEY_CONFLICT',
+          message: 'Một event khác đã được gắn với cảnh này trong chương.',
+        });
+      }
+    }
+    const sceneKeySetClause = sceneIdentityChanged
+      ? `
+          SET n.outlineSceneKey = CASE
+            WHEN n.type = 'event'
+              AND $projectId IS NOT NULL
+              AND coalesce(n.chapter, '') <> ''
+              AND coalesce(n.outlineSceneId, '') <> ''
+            THEN ${outlineSceneKeyExpression('$projectId', 'n.chapter', 'n.outlineSceneId')}
+            ELSE null
+          END
+        `
+      : '';
     if (updates.dob) {
       updates.dob = formatDateDDMMYYYY(updates.dob);
     }
@@ -603,6 +741,7 @@ async function updateNode(req, res, next) {
           FOREACH (_ IN CASE WHEN isStillStub THEN [1] ELSE [] END |
             REMOVE n:Character:Item:Faction:Event:Location
             SET n:${newSecondaryLabel}, n += $updates
+            ${sceneKeySetClause}
           )
           REMOVE n._stubUpdateLock
           RETURN n, isStillStub
@@ -614,6 +753,7 @@ async function updateNode(req, res, next) {
           WITH n, coalesce(n.autoCreatedStub, false) AS isStillStub
           FOREACH (_ IN CASE WHEN isStillStub THEN [1] ELSE [] END |
             SET n += $updates
+            ${sceneKeySetClause}
           )
           REMOVE n._stubUpdateLock
           RETURN n, isStillStub
@@ -624,17 +764,38 @@ async function updateNode(req, res, next) {
         MATCH (n:StoryNode { id: $id })
         REMOVE n:Character:Item:Faction:Event:Location
         SET n:${newSecondaryLabel}, n += $updates
+        ${sceneKeySetClause}
         RETURN n, true AS isStillStub
       `;
     } else {
       query = `
         MATCH (n:StoryNode { id: $id })
         SET n += $updates
+        ${sceneKeySetClause}
         RETURN n, true AS isStillStub
       `;
     }
 
-    const records = await runQuery(query, { id, updates });
+    let records;
+    try {
+      records = await runQuery(query, { id, updates, projectId });
+    } catch (error) {
+      const errorCode = String(error?.code || '');
+      const errorMessage = String(error?.message || '');
+      if (
+        sceneIdentityChanged &&
+        (errorCode === 'Neo.ClientError.Schema.ConstraintValidationFailed' ||
+          errorCode === 'Neo.ClientError.Schema.ConstraintViolation' ||
+          errorMessage.includes('storynode_outline_scene_key_unique'))
+      ) {
+        return res.status(409).json({
+          success: false,
+          code: 'OUTLINE_SCENE_KEY_CONFLICT',
+          message: 'Một event khác đã được gắn với cảnh này trong chương.',
+        });
+      }
+      throw error;
+    }
     if (!records.length || !records[0].n) {
       return res.status(404).json({ success: false, message: `Không tìm thấy node với ID: ${id}` });
     }
@@ -670,7 +831,7 @@ async function updateNode(req, res, next) {
         }
       }
     }
-    const targetProjectId = checkResult[0].projectId;
+    const targetProjectId = projectId;
     if (targetProjectId) {
       await syncNodeRelationships(id, targetProjectId, updatedNode, {
         hasPreviousState: true,
@@ -1190,7 +1351,6 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         const evId = await findOrCreateProjectEntity(projectId, statusEvent, 'event', {
           role: 'BIẾN CỐ',
           desc: `Sự kiện liên quan đến trạng thái của ${nodeName}`,
-          status: 'Đã diễn ra',
         });
         await runQuery(`
           MATCH (c:StoryNode { id: $nodeId })
@@ -1695,7 +1855,6 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         const evId = await findOrCreateProjectEntity(projectId, facStatusEvent, 'event', {
           role: 'BIẾN CỐ',
           desc: `Sự kiện làm thay đổi trạng thái của ${nodeName}`,
-          status: 'Đã diễn ra',
         });
         await runQuery(`
           MATCH (fac:StoryNode { id: $nodeId })

@@ -195,7 +195,6 @@ function ensureLocalRelatedEntities(project: StoryProject, node: StoryNode): voi
       const ev = findOrAddNode(statusEvent, 'event', {
         role: 'BIẾN CỐ',
         desc: `Sự kiện liên quan đến ${node.name}`,
-        status: 'Đã diễn ra',
       });
       ensureLink(
         node.id,
@@ -337,7 +336,6 @@ function ensureLocalRelatedEntities(project: StoryProject, node: StoryNode): voi
       const ev = findOrAddNode(statusEvent, 'event', {
         role: 'BIẾN CỐ',
         desc: `Sự kiện làm thay đổi trạng thái của ${node.name}`,
-        status: 'Đã diễn ra',
       });
       ensureLink(node.id, ev.id, 'STATUS_EVENT', 'Trạng thái thay đổi do', 'solid');
     }
@@ -957,7 +955,6 @@ export class ProjectStore {
       item: 'Bình thường',
       location: 'Hoạt động',
       faction: 'Hoạt động',
-      event: 'Đã diễn ra',
     };
 
     const newNode: StoryNode = {
@@ -969,7 +966,10 @@ export class ProjectStore {
       subType: nodeData.subType?.trim() || '',
       x: typeof nodeData.x === 'number' ? nodeData.x : 180 + (Math.random() * 80 - 40),
       y: typeof nodeData.y === 'number' ? nodeData.y : 350 + (Math.random() * 80 - 40),
-      status: nodeData.status?.trim() || defaultStatusByType[type] || 'Hoạt động',
+      status:
+        type === 'event'
+          ? ''
+          : nodeData.status?.trim() || defaultStatusByType[type] || 'Hoạt động',
       dob: nodeData.dob?.trim() || '',
       age: nodeData.age?.trim() || '',
       birthplace: nodeData.birthplace?.trim() || '',

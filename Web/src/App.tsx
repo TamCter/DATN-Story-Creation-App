@@ -36,6 +36,10 @@ import { OutlineView } from './components/OutlineView';
 import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
 import { WorldManagerView } from './components/WorldManagerView';
+import {
+  parseSceneCharacterRoles,
+  serializeSceneCharacterRoles,
+} from './utils/sceneEventFields';
 import { ApiError, webApi } from './services/api';
 import {
   EMPTY_CHAPTER_OUTLINE,
@@ -56,6 +60,7 @@ import type {
   PageWidthMode,
   PaperStyle,
   ProjectOutline,
+  OutlineScene,
   StoryChapter,
   StoryLink,
   StoryNode,
@@ -1460,6 +1465,168 @@ export default function App() {
     [activeProject, user]
   );
 
+  const handleSyncChapterEvents = useCallback(
+    async (
+      projectId: string,
+      chapterId: string,
+      chapterNumber: number,
+      chapterTitle: string,
+      scenes: OutlineScene[]
+    ) => {
+      if (!user || !activeProject || activeProject.id !== projectId || activeProject.isLocalOnly) {
+        notify('Hãy đăng nhập và mở dự án đã đồng bộ để lưu sự kiện vào đồ thị thế giới.');
+        return;
+      }
+      if (scenes.length === 0) {
+        notify('Chương này chưa có cảnh nào để lưu thành sự kiện.');
+        return;
+      }
+      const locationNames = new Map(
+        nodes
+          .filter((node) => node.type === 'location' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const itemNames = new Map(
+        nodes
+          .filter((node) => node.type === 'item' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const factionNames = new Map(
+        nodes
+          .filter((node) => node.type === 'faction' && node.name.trim())
+          .map((node) => [node.name.trim().toLocaleLowerCase(), node.name.trim()])
+      );
+      const sceneMissingLocation = scenes.find(
+        (scene) =>
+          !(scene.location || '').trim() ||
+          !locationNames.has((scene.location || '').trim().toLocaleLowerCase())
+      );
+      if (sceneMissingLocation) {
+        notify(
+          `Hãy chọn địa điểm đã có trong Thế giới cho "${sceneMissingLocation.title || 'cảnh'}" trước khi lưu sự kiện.`
+        );
+        return;
+      }
+
+      const currentChapterNodes = nodes.filter(
+        (node) => node.type === 'event' && node.chapter === chapterId && node.outlineSceneId
+      );
+      const nodesBySceneId = new Map(
+        currentChapterNodes.map((node) => [node.outlineSceneId!, node])
+      );
+      let createdCount = 0;
+      let updatedCount = 0;
+      const failedScenes: string[] = [];
+
+      for (const [index, scene] of scenes.entries()) {
+        const sceneTitle =
+          scene.title.trim() || `Sự kiện Chương ${chapterNumber} - Cảnh ${index + 1}`;
+        const characters = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(scene.characters) ? scene.characters : []),
+              scene.povCharacter || '',
+            ]
+              .map((name) => name.trim())
+              .filter(Boolean)
+          )
+        );
+        const characterRoleMap = parseSceneCharacterRoles(scene.characterRoles, characters);
+        if (
+          !Object.values(characterRoleMap).some((role) => role.trim()) &&
+          (scene.povCharacter || '').trim()
+        ) {
+          characterRoleMap[(scene.povCharacter || '').trim()] = 'góc nhìn POV';
+        }
+        const hasCharacterRoles = Object.values(characterRoleMap).some((role) => role.trim());
+        const descParts = [
+          scene.setting?.trim() && `Bối cảnh: ${scene.setting.trim()}`,
+          (scene.eventAndPurpose || scene.summary || '').trim() &&
+            `Diễn biến: ${(scene.eventAndPurpose || scene.summary || '').trim()}`,
+          scene.microResult.trim() && `Kết quả: ${scene.microResult.trim()}`,
+          scene.transition.trim() && `Chuyển cảnh: ${scene.transition.trim()}`,
+        ].filter(Boolean);
+        const payload: Record<string, unknown> = {
+          name: sceneTitle,
+          type: 'event',
+          role: 'BIẾN CỐ',
+          desc: descParts.join('\n'),
+          chapter: chapterId,
+          outlineSceneId: scene.id,
+          status: '',
+          eventType: scene.eventType || 'Khác',
+          importance: scene.importance || '',
+          time: scene.time || '',
+          location: locationNames.get((scene.location || '').trim().toLocaleLowerCase()) || '',
+          arcName: scene.arcName || chapterTitle,
+          sequenceOrder: String(index + 1),
+          charactersInvolved: JSON.stringify(characters),
+          characterRoles: hasCharacterRoles
+            ? serializeSceneCharacterRoles(characterRoleMap, characters)
+            : '',
+          itemsInvolved: JSON.stringify(
+            (scene.itemsInvolved || [])
+              .map((name) => itemNames.get(name.trim().toLocaleLowerCase()) || '')
+              .filter(Boolean)
+          ),
+          factionsInvolved: JSON.stringify(
+            (scene.factionsInvolved || [])
+              .map((name) => factionNames.get(name.trim().toLocaleLowerCase()) || '')
+              .filter(Boolean)
+          ),
+          timelineType: scene.timelineType || '',
+          cause: scene.cause || '',
+          conflict: scene.conflict || '',
+          outcome: scene.outcome || scene.microResult,
+          consequences: scene.consequences || scene.transition,
+          impact: scene.impact || '',
+        };
+        const existing = nodesBySceneId.get(scene.id);
+        try {
+          if (existing) {
+            const result = await webApi.updateNode(existing.id, payload);
+            if (!result.success || !result.data) {
+              throw new Error(result.message || 'Không nhận được xác nhận cập nhật.');
+            }
+            updatedCount += 1;
+          } else {
+            const result = await webApi.createNode(projectId, payload);
+            if (!result.success || !result.data) {
+              throw new Error(result.message || 'Không nhận được xác nhận tạo node.');
+            }
+            createdCount += 1;
+          }
+        } catch (error) {
+          failedScenes.push(
+            `${sceneTitle}${error instanceof Error ? `: ${error.message}` : ''}`
+          );
+        }
+      }
+
+      const refreshed = await handleRefreshGraphOnly(projectId);
+      const resultParts = [];
+      if (createdCount > 0) resultParts.push(`đã tạo ${createdCount} event node`);
+      if (updatedCount > 0) resultParts.push(`đã cập nhật ${updatedCount} event node`);
+      if (failedScenes.length > 0) {
+        const failurePreview = failedScenes.slice(0, 3).join('; ');
+        resultParts.push(
+          `không lưu được ${failedScenes.length} cảnh${
+            failurePreview
+              ? ` (${failurePreview}${failedScenes.length > 3 ? '; ...' : ''})`
+              : ''
+          }`
+        );
+      }
+      if (!refreshed) resultParts.push('không tải lại được đồ thị mới nhất');
+      notify(
+        resultParts.length > 0
+          ? `${resultParts.join('; ')}.`
+          : 'Các sự kiện của chương đã được đồng bộ.'
+      );
+    },
+    [activeProject, handleRefreshGraphOnly, nodes, notify, user]
+  );
+
   // Insert text at cursor position in manuscript editor (guarded by chapter ID & analysis lock)
   const handleInsertText = (
     textToInsert: string,
@@ -1932,56 +2099,62 @@ export default function App() {
           </div>
         </header>
 
-        {workspaceMode === 'outline' ? (
-          <OutlineView
-            user={user}
-            project={activeProject}
-            chapters={chapters}
-            nodes={nodes}
-            activeChapterId={activeChapterId}
-            outline={projectOutline}
-            onUpdateProjectOutline={handleUpdateProjectOutline}
-            onUpdateChapterOutline={handleUpdateChapterOutline}
-            onRenameChapter={handleRenameChapter}
-            onCreateChapter={handleCreateChapter}
-            onReconcileCastSave={handleReconcileCastSave}
-            onRefreshGraph={handleRefreshGraphOnly}
-            graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
-            onOpenChapterDraft={(chapterId) => {
-              setActiveChapterId(chapterId);
-              setWorkspaceMode('draft');
-            }}
-            onOpenChapterManuscript={(chapterId) => {
-              setActiveChapterId(chapterId);
-              setWorkspaceMode('manuscript');
-            }}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onNotify={notify}
-            outlineSaveError={outlineSaveError}
-            onRetrySaveOutline={handleRetrySaveOutline}
-            locked={isAnalyzingChapter}
-            aiBusy={Boolean(activeAiTask)}
-            activeAiTask={activeAiTask}
-            onAiTaskChange={setActiveAiTask}
-          />
-        ) : workspaceMode === 'draft' ? (
-          <DraftingView
-            user={user}
-            project={activeProject}
-            chapter={activeChapter}
-            chapters={chapters}
-            nodes={nodes}
-            outline={projectOutline}
-            prefs={prefs}
-            locked={isAnalyzingChapter}
-            aiBusy={Boolean(activeAiTask)}
-            activeAiTask={activeAiTask}
-            onAiTaskChange={setActiveAiTask}
-            onPublishToManuscript={handlePublishDraftToManuscript}
-            onOpenOutline={() => setWorkspaceMode('outline')}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onNotify={notify}
-          />
+        {workspaceMode === 'outline' || workspaceMode === 'draft' ? (
+          <>
+            <div style={{ display: workspaceMode === 'outline' ? 'contents' : 'none' }}>
+              <OutlineView
+                user={user}
+                project={activeProject}
+                chapters={chapters}
+                nodes={nodes}
+                activeChapterId={activeChapterId}
+                outline={projectOutline}
+                onUpdateProjectOutline={handleUpdateProjectOutline}
+                onUpdateChapterOutline={handleUpdateChapterOutline}
+                onRenameChapter={handleRenameChapter}
+                onCreateChapter={handleCreateChapter}
+                onSyncChapterEvents={handleSyncChapterEvents}
+                onReconcileCastSave={handleReconcileCastSave}
+                onRefreshGraph={handleRefreshGraphOnly}
+                graphRefreshError={Boolean(activeProject && graphRefreshErrorProjectId === activeProject.id)}
+                onOpenChapterDraft={(chapterId) => {
+                  setActiveChapterId(chapterId);
+                  setWorkspaceMode('draft');
+                }}
+                onOpenChapterManuscript={(chapterId) => {
+                  setActiveChapterId(chapterId);
+                  setWorkspaceMode('manuscript');
+                }}
+                onOpenAuth={() => setAuthModalOpen(true)}
+                onNotify={notify}
+                outlineSaveError={outlineSaveError}
+                onRetrySaveOutline={handleRetrySaveOutline}
+                locked={isAnalyzingChapter}
+                aiBusy={Boolean(activeAiTask)}
+                activeAiTask={activeAiTask}
+                onAiTaskChange={setActiveAiTask}
+              />
+            </div>
+            <div style={{ display: workspaceMode === 'draft' ? 'contents' : 'none' }}>
+              <DraftingView
+                user={user}
+                project={activeProject}
+                chapter={activeChapter}
+                chapters={chapters}
+                nodes={nodes}
+                outline={projectOutline}
+                prefs={prefs}
+                locked={isAnalyzingChapter}
+                aiBusy={Boolean(activeAiTask)}
+                activeAiTask={activeAiTask}
+                onAiTaskChange={setActiveAiTask}
+                onPublishToManuscript={handlePublishDraftToManuscript}
+                onOpenOutline={() => setWorkspaceMode('outline')}
+                onOpenAuth={() => setAuthModalOpen(true)}
+                onNotify={notify}
+              />
+            </div>
+          </>
         ) : workspaceMode === 'world' ? (
           <WorldManagerView
             user={user}
@@ -2116,6 +2289,7 @@ export default function App() {
         activeProject={activeProject}
         activeChapter={activeChapter}
         chapters={chapters}
+        outline={projectOutline}
         nodes={nodes}
         links={links}
         hidden={focusMode || !showRight}
