@@ -245,6 +245,8 @@ export function htmlToMarkdown(content: string): string {
       const el = child as HTMLElement;
       if (el.tagName.toUpperCase() !== 'LI') return;
       const parts: Array<{ type: 'content' | 'nested'; text: string }> = [];
+      const marker = ordered ? `${index}. ` : '- ';
+      const contentIndent = indent + marker.length;
       let inlineNodes: Node[] = [];
       const flushInline = () => {
         const text = inlineNodes.map((node) => renderInline(node)).join('').trim();
@@ -263,7 +265,7 @@ export function htmlToMarkdown(content: string): string {
           }
           if (tag === 'UL' || tag === 'OL') {
             flushInline();
-            const text = renderList(grandEl, tag === 'OL', indent + 2);
+            const text = renderList(grandEl, tag === 'OL', contentIndent);
             if (text) parts.push({ type: 'nested', text });
             return;
           }
@@ -273,7 +275,7 @@ export function htmlToMarkdown(content: string): string {
       flushInline();
 
       if (parts.length > 0) {
-        const prefix = ordered ? `${itemIndent}${index}. ` : `${itemIndent}- `;
+        const prefix = `${itemIndent}${marker}`;
         const lines: string[] = [];
         let hasContent = false;
         parts.forEach((part) => {
@@ -286,10 +288,10 @@ export function htmlToMarkdown(content: string): string {
             lines.push(`${prefix}${contentLines[0]}`);
             hasContent = true;
           } else {
-            lines.push(`${' '.repeat(indent + 2)}${contentLines[0]}`);
+            lines.push(`${' '.repeat(contentIndent)}${contentLines[0]}`);
           }
           contentLines.slice(1).forEach((line) => {
-            lines.push(`${' '.repeat(indent + 2)}${line}`);
+            lines.push(`${' '.repeat(contentIndent)}${line}`);
           });
         });
         if (!hasContent) lines.unshift(prefix.trimEnd());

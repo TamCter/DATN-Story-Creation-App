@@ -30,7 +30,7 @@ import {
   Strikethrough,
   Underline as UnderlineIcon,
 } from 'lucide-react';
-import { escapeHtml, findTextRange, isHtmlContent, plainTextToHtml } from '../utils/richText';
+import { findTextRange, isHtmlContent, plainTextToHtml } from '../utils/richText';
 
 export interface EditorMentionTrigger {
   from: number;
@@ -49,7 +49,6 @@ export interface ManuscriptEditorHandle {
 }
 
 interface ManuscriptEditorProps {
-  chapterId: string;
   content: string;
   fontClass: string;
   fontSize: number;
@@ -74,6 +73,10 @@ interface FloatingTooltipPos {
 function toEditorHtml(raw: string): string {
   if (!raw || !raw.trim()) return '';
   return isHtmlContent(raw) ? raw : plainTextToHtml(raw);
+}
+
+function toEditorTextPayload(text: string): string | { type: 'text'; text: string } {
+  return /\r?\n/.test(text) ? plainTextToHtml(text) : { type: 'text', text };
 }
 
 function findTextInProseMirrorDoc(
@@ -133,7 +136,6 @@ function findTextInProseMirrorDoc(
 export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEditorProps>(
   (
     {
-      chapterId,
       content,
       fontClass,
       fontSize,
@@ -155,7 +157,6 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
     const tooltipRef = useRef<HTMLDivElement | null>(null);
 
     const lastEmittedHtmlRef = useRef<string>(content || '');
-    const lastChapterIdRef = useRef<string>(chapterId);
     const readOnlyRef = useRef(readOnly);
     readOnlyRef.current = readOnly;
     const tabIndentRef = useRef(tabIndent);
@@ -354,19 +355,17 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
       }
     }, [editor, readOnly]);
 
-    // Sync external content updates (switching chapters, remote sync, draft publish, AI rewrite)
+    // Sync external content updates; chapter changes remount the editor with a fresh history.
     useEffect(() => {
       if (!editor) return;
-      const chapterChanged = chapterId !== lastChapterIdRef.current;
       const externalChanged = content !== lastEmittedHtmlRef.current;
-      if (!chapterChanged && !externalChanged) return;
+      if (!externalChanged) return;
 
-      lastChapterIdRef.current = chapterId;
       lastEmittedHtmlRef.current = content || '';
       const nextHtml = toEditorHtml(content);
       editor.commands.setContent(nextHtml, { emitUpdate: false });
       setTooltipPos(null);
-    }, [editor, chapterId, content]);
+    }, [editor, content]);
 
     // Reposition tooltip smoothly on scroll or resize
     useEffect(() => {
@@ -422,8 +421,12 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
           if (!editor || readOnlyRef.current) return false;
           const match = findTextInProseMirrorDoc(editor.state.doc, quote);
           if (!match) return false;
-          const hasNewline = /\r?\n/.test(replacement);
-          const payload = hasNewline ? plainTextToHtml(replacement) : escapeHtml(replacement);
+          if (!replacement) {
+            editor.chain().focus().deleteRange(match).run();
+            scrollPosIntoView(match.from);
+            return true;
+          }
+          const payload = toEditorTextPayload(replacement);
           editor.chain().focus().insertContentAt(match, payload).run();
           const endPos = editor.state.selection.to;
           editor.chain().focus().setTextSelection({ from: match.from, to: endPos }).run();
@@ -432,9 +435,9 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
         },
         insertText: (text: string, options?: { selectInserted?: boolean }) => {
           if (!editor || readOnlyRef.current) return false;
+          if (!text) return true;
           if (options?.selectInserted) {
-            const hasNewline = /\r?\n/.test(text);
-            const payload = hasNewline ? plainTextToHtml(text) : escapeHtml(text);
+            const payload = toEditorTextPayload(text);
             const targetPos = editor.isFocused
               ? editor.state.selection.from
               : editor.state.doc.content.size;
@@ -444,13 +447,16 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
             scrollPosIntoView(targetPos);
             return true;
           }
-          const hasNewline = /\r?\n/.test(text);
-          const payload = hasNewline ? plainTextToHtml(text) : escapeHtml(text);
+          const payload = toEditorTextPayload(text);
           editor.chain().focus().insertContent(payload).run();
           return true;
         },
         selectMentionRange: (from: number, to: number, insertedName: string) => {
           if (!editor || readOnlyRef.current) return;
+          if (!insertedName) {
+            onMentionStateChangeRef.current(null);
+            return;
+          }
           const docSize = editor.state.doc.content.size;
           const safeFrom = Math.max(0, Math.min(from, docSize));
           const safeTo = Math.max(safeFrom, Math.min(to, docSize));
@@ -460,7 +466,7 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
           editor
             .chain()
             .focus()
-            .insertContentAt({ from: safeFrom, to: safeTo }, escapeHtml(inserted))
+            .insertContentAt({ from: safeFrom, to: safeTo }, { type: 'text', text: inserted })
             .run();
           onMentionStateChangeRef.current(null);
         },

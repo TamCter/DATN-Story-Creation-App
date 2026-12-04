@@ -2058,8 +2058,8 @@ export default function App() {
 
               <div className="manuscript-wrap">
                 <ManuscriptEditor
+                  key={activeChapter.id}
                   ref={manuscriptEditorRef}
-                  chapterId={activeChapter.id}
                   content={activeChapter.content || ''}
                   fontClass={`font-${prefs.font}`}
                   fontSize={prefs.fontSize}
