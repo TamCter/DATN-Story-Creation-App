@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { AppFonts } from '@/constants/theme';
-import { StoryChapter } from '@/constants/story-data';
+import { htmlToPlainText, StoryChapter } from '@/constants/story-data';
 import * as Clipboard from 'expo-clipboard';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -32,8 +32,8 @@ export default function ChapterStoryReaderModal({
 
   if (!visible || !chapter) return null;
 
-  const content = chapter.content || '';
-  const wordCount = content.split(/\s+/).filter(Boolean).length;
+  const content = htmlToPlainText(chapter.content || '');
+  const wordCount = content.trim() ? content.trim().split(/\s+/).filter(Boolean).length : 0;
 
   const handleCopy = async () => {
     try {

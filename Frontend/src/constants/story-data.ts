@@ -669,6 +669,37 @@ export function calculateAgeFromDob(dob?: string, referenceDate: Date = new Date
   return '';
 }
 
+const MOBILE_HTML_TAG_RE =
+  /<(?:p|h[1-6]|blockquote|ul|ol|li|strong|em|u|s|mark|hr|br|div)\b[^>]*>/i;
+
+export function htmlToPlainText(raw?: string): string {
+  const value = String(raw || '');
+  if (!value) return '';
+  if (!MOBILE_HTML_TAG_RE.test(value)) return value;
+
+  return value
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<hr\b[^>]*>/gi, '\n\n---\n\n')
+    .replace(/<\/(?:p|h[1-6]|blockquote|li|div|ul|ol)>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&amp;/gi, '&')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export interface StoryLink {
   id: string;
   source: string;
