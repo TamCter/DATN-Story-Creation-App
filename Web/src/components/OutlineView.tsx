@@ -3047,7 +3047,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                   </div>
                                 </div>
 
-                                <details className="outline-field outline-field-full" style={{ marginTop: 10 }}>
+                                <details open className="outline-field outline-field-full" style={{ marginTop: 10 }}>
                                   <summary
                                     className="outline-label"
                                     style={{ cursor: 'pointer', color: 'var(--accent)' }}
