@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -151,6 +152,7 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
   ) => {
     const [tooltipPos, setTooltipPos] = useState<FloatingTooltipPos | null>(null);
     const [, setSelectionTick] = useState(0);
+    const tooltipRef = useRef<HTMLDivElement | null>(null);
 
     const lastEmittedHtmlRef = useRef<string>(content || '');
     const lastChapterIdRef = useRef<string>(chapterId);
@@ -252,12 +254,13 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
         }
 
         const centerX = (rect.left + rect.right) / 2;
-        const halfEstWidth = Math.min(240, window.innerWidth * 0.46);
+        const measuredWidth = tooltipRef.current?.offsetWidth || 500;
+        const halfEstWidth = Math.min(measuredWidth / 2, window.innerWidth * 0.48);
         const clampedLeft = Math.max(
           halfEstWidth + 8,
           Math.min(window.innerWidth - halfEstWidth - 8, centerX)
         );
-        const placedBelow = rect.top < 74;
+        const placedBelow = rect.top < 86;
         const top = placedBelow ? rect.bottom + 10 : rect.top - 10;
 
         setTooltipPos({
@@ -328,6 +331,9 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
         setSelectionTick((t) => t + 1);
         updateMentionTrigger(ed);
         updateTooltipPosition(ed);
+      },
+      onTransaction: () => {
+        setSelectionTick((t) => t + 1);
       },
       onFocus: ({ editor: ed }) => {
         updateTooltipPosition(ed);
@@ -469,151 +475,174 @@ export const ManuscriptEditor = forwardRef<ManuscriptEditorHandle, ManuscriptEdi
       [editor, scrollPosIntoView]
     );
 
+    const tooltipNode =
+      tooltipPos && editor && !readOnly ? (
+        <div
+          ref={tooltipRef}
+          className={`tiptap-bubble-tooltip${tooltipPos.placedBelow ? ' placed-below' : ''}`}
+          style={{
+            top: tooltipPos.top,
+            left: tooltipPos.left,
+            transform: tooltipPos.placedBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          role="toolbar"
+          aria-label="Thanh định dạng văn bản"
+        >
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('bold') ? ' active' : ''}`}
+            data-tip="In đậm (Ctrl+B)"
+            aria-label="In đậm"
+            onClick={() => editor.chain().focus().toggleBold().run()}
+          >
+            <Bold size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('italic') ? ' active' : ''}`}
+            data-tip="In nghiêng (Ctrl+I)"
+            aria-label="In nghiêng"
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+          >
+            <Italic size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('underline') ? ' active' : ''}`}
+            data-tip="Gạch chân (Ctrl+U)"
+            aria-label="Gạch chân"
+            onClick={() => editor.chain().focus().toggleUnderline().run()}
+          >
+            <UnderlineIcon size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('strike') ? ' active' : ''}`}
+            data-tip="Gạch ngang"
+            aria-label="Gạch ngang"
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+          >
+            <Strikethrough size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('highlight') ? ' active' : ''}`}
+            data-tip="Bôi sáng"
+            aria-label="Bôi sáng"
+            onClick={() => editor.chain().focus().toggleHighlight().run()}
+          >
+            <Highlighter size={15} strokeWidth={2.2} />
+          </button>
+
+          <span className="bubble-sep" />
+
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`}
+            data-tip="Tiêu đề lớn (H2)"
+            aria-label="Tiêu đề lớn"
+            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+          >
+            <Heading2 size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('heading', { level: 3 }) ? ' active' : ''}`}
+            data-tip="Tiêu đề nhỏ (H3)"
+            aria-label="Tiêu đề nhỏ"
+            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+          >
+            <Heading3 size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('blockquote') ? ' active' : ''}`}
+            data-tip="Trích dẫn"
+            aria-label="Trích dẫn"
+            onClick={() => editor.chain().focus().toggleBlockquote().run()}
+          >
+            <Quote size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('bulletList') ? ' active' : ''}`}
+            data-tip="Danh sách chấm"
+            aria-label="Danh sách chấm"
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+          >
+            <List size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive('orderedList') ? ' active' : ''}`}
+            data-tip="Danh sách số"
+            aria-label="Danh sách số"
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          >
+            <ListOrdered size={15} strokeWidth={2.2} />
+          </button>
+
+          <span className="bubble-sep" />
+
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive({ textAlign: 'left' }) ? ' active' : ''}`}
+            data-tip="Căn trái"
+            aria-label="Căn trái"
+            onClick={() => editor.chain().focus().toggleTextAlign('left').run()}
+          >
+            <AlignLeft size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive({ textAlign: 'center' }) ? ' active' : ''}`}
+            data-tip="Căn giữa"
+            aria-label="Căn giữa"
+            onClick={() => editor.chain().focus().toggleTextAlign('center').run()}
+          >
+            <AlignCenter size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive({ textAlign: 'right' }) ? ' active' : ''}`}
+            data-tip="Căn phải"
+            aria-label="Căn phải"
+            onClick={() => editor.chain().focus().toggleTextAlign('right').run()}
+          >
+            <AlignRight size={15} strokeWidth={2.2} />
+          </button>
+          <button
+            type="button"
+            className={`bubble-btn${editor.isActive({ textAlign: 'justify' }) ? ' active' : ''}`}
+            data-tip="Căn đều"
+            aria-label="Căn đều"
+            onClick={() => editor.chain().focus().toggleTextAlign('justify').run()}
+          >
+            <AlignJustify size={15} strokeWidth={2.2} />
+          </button>
+
+          <span className="bubble-sep" />
+
+          <button
+            type="button"
+            className="bubble-btn"
+            data-tip="Xóa định dạng"
+            aria-label="Xóa định dạng"
+            onClick={() =>
+              editor.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign().run()
+            }
+          >
+            <RemoveFormatting size={15} strokeWidth={2.2} />
+          </button>
+        </div>
+      ) : null;
+
     return (
       <div className="tiptap-editor-wrap" style={{ opacity: readOnly ? 0.72 : 1 }}>
-        {tooltipPos && editor && !readOnly && (
-          <div
-            className={`tiptap-bubble-tooltip${tooltipPos.placedBelow ? ' placed-below' : ''}`}
-            style={{
-              top: tooltipPos.top,
-              left: tooltipPos.left,
-              transform: tooltipPos.placedBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
-            }}
-            onMouseDown={(e) => e.preventDefault()}
-            role="toolbar"
-            aria-label="Thanh định dạng văn bản"
-          >
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('bold') ? ' active' : ''}`}
-              title="In đậm (Ctrl+B)"
-              onClick={() => editor.chain().focus().toggleBold().run()}
-            >
-              <Bold size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('italic') ? ' active' : ''}`}
-              title="In nghiêng (Ctrl+I)"
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-            >
-              <Italic size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('underline') ? ' active' : ''}`}
-              title="Gạch chân (Ctrl+U)"
-              onClick={() => editor.chain().focus().toggleUnderline().run()}
-            >
-              <UnderlineIcon size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('strike') ? ' active' : ''}`}
-              title="Gạch ngang"
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-            >
-              <Strikethrough size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('highlight') ? ' active' : ''}`}
-              title="Đánh dấu nổi bật"
-              onClick={() => editor.chain().focus().toggleHighlight().run()}
-            >
-              <Highlighter size={14} />
-            </button>
-
-            <span className="bubble-sep" />
-
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`}
-              title="Tiêu đề lớn (H2)"
-              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            >
-              <Heading2 size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('heading', { level: 3 }) ? ' active' : ''}`}
-              title="Tiêu đề nhỏ (H3)"
-              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            >
-              <Heading3 size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('blockquote') ? ' active' : ''}`}
-              title="Trích dẫn"
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            >
-              <Quote size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('bulletList') ? ' active' : ''}`}
-              title="Danh sách dấu chấm"
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-            >
-              <List size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive('orderedList') ? ' active' : ''}`}
-              title="Danh sách đánh số"
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            >
-              <ListOrdered size={14} />
-            </button>
-
-            <span className="bubble-sep" />
-
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive({ textAlign: 'left' }) ? ' active' : ''}`}
-              title="Căn trái"
-              onClick={() => editor.chain().focus().setTextAlign('left').run()}
-            >
-              <AlignLeft size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive({ textAlign: 'center' }) ? ' active' : ''}`}
-              title="Căn giữa"
-              onClick={() => editor.chain().focus().setTextAlign('center').run()}
-            >
-              <AlignCenter size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive({ textAlign: 'right' }) ? ' active' : ''}`}
-              title="Căn phải"
-              onClick={() => editor.chain().focus().setTextAlign('right').run()}
-            >
-              <AlignRight size={14} />
-            </button>
-            <button
-              type="button"
-              className={`bubble-btn${editor.isActive({ textAlign: 'justify' }) ? ' active' : ''}`}
-              title="Căn đều hai bên"
-              onClick={() => editor.chain().focus().setTextAlign('justify').run()}
-            >
-              <AlignJustify size={14} />
-            </button>
-
-            <span className="bubble-sep" />
-
-            <button
-              type="button"
-              className="bubble-btn"
-              title="Xóa định dạng"
-              onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
-            >
-              <RemoveFormatting size={14} />
-            </button>
-          </div>
-        )}
+        {tooltipNode && typeof document !== 'undefined'
+          ? createPortal(tooltipNode, document.body)
+          : tooltipNode}
 
         <EditorContent
           editor={editor}
