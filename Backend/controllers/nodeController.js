@@ -658,11 +658,9 @@ async function updateNode(req, res, next) {
     const currentType = body.type?.toLowerCase() || previousType;
     const projectId = checkResult[0].projectId;
     const sceneIdentityChanged =
-      (currentType === 'event' &&
-        (previousType !== 'event' ||
-          body.chapter !== undefined ||
-          body.outlineSceneId !== undefined)) ||
-      (previousType === 'event' && currentType !== 'event');
+      body.type !== undefined ||
+      body.chapter !== undefined ||
+      body.outlineSceneId !== undefined;
     if (sceneIdentityChanged) {
       const keyConflict = await runQuery(
         `
