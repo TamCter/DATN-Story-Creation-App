@@ -1445,10 +1445,4 @@ export const EVENT_TIMELINE_OPTIONS = [
   { label: 'Lời kể gián tiếp', value: 'Lời kể gián tiếp', icon: '📜' },
 ];
 
-export const EVENT_STATUS_OPTIONS = [
-  { label: 'Đã diễn ra', value: 'Đã diễn ra', icon: '✅' },
-  { label: 'Đang diễn ra', value: 'Đang diễn ra', icon: '⏳' },
-  { label: 'Chưa diễn ra', value: 'Chưa diễn ra', icon: '📅' },
-];
-
 

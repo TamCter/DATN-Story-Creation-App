@@ -324,7 +324,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
   };
 
   pushRow('Phân loại phụ', node.subType);
-  pushRow('Trạng thái', node.status, '#e5a93c');
+  if (node.type !== 'event') pushRow('Trạng thái', node.status, '#e5a93c');
   pushRow('Sự kiện trạng thái', node.statusEvent);
 
   if (node.type === 'character') {
@@ -438,7 +438,7 @@ export const NodeDetailModal: React.FC<NodeDetailModalProps> = ({
                   {node.role}
                 </span>
               )}
-              {node.status && (
+              {node.type !== 'event' && node.status && (
                 <span className="brand-badge" style={{ fontSize: 11 }}>
                   {node.status}
                 </span>

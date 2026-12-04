@@ -5,7 +5,6 @@ import {
   CHARACTER_PROFESSIONS,
   CHARACTER_STATUS_OPTIONS,
   EVENT_IMPORTANCE_OPTIONS,
-  EVENT_STATUS_OPTIONS,
   EVENT_TYPE_OPTIONS,
   FACTION_CLASSIFICATIONS,
   FACTION_STATUS_OPTIONS,
@@ -188,10 +187,13 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
     type: form.type,
     role: form.role.trim(),
     subType: form.subType.trim(),
-    status: form.status.trim() || NODE_TYPE_META[form.type].defaultStatus,
     desc: form.desc.trim(),
     goals: form.goals.trim(),
   };
+
+  if (form.type !== 'event') {
+    payload.status = form.status.trim() || NODE_TYPE_META[form.type].defaultStatus;
+  }
 
   if (form.type === 'character') {
     payload.gender = form.gender.trim();
@@ -231,6 +233,7 @@ export function formValuesToNodePayload(form: NodeFormValues): Record<string, un
       payload.statusEvent = '';
     }
   } else if (form.type === 'event') {
+    payload.status = '';
     payload.role = form.role.trim() || 'BIẾN CỐ';
     payload.chapter = form.chapter.trim();
     payload.time = form.time.trim();
@@ -1206,19 +1209,6 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                 value={form.time}
                 onChange={(e) => onChange({ time: e.target.value })}
                 placeholder="DD/MM/YYYY"
-              />
-            </div>
-            <div className="outline-field">
-              <label className="outline-label" htmlFor={`${fieldId}-event-status`}>
-                Trạng thái sự kiện
-              </label>
-              <SelectOrCustomField
-                id={`${fieldId}-event-status`}
-                value={form.status}
-                onChange={(v) => onChange({ status: v })}
-                options={EVENT_STATUS_OPTIONS}
-                placeholder="-- Chọn trạng thái --"
-                disabled={disabled}
               />
             </div>
             <div className="outline-field">

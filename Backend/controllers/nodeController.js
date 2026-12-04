@@ -382,7 +382,6 @@ async function createNode(req, res, next) {
       item: 'Bình thường',
       location: 'Hoạt động',
       faction: 'Hoạt động',
-      event: 'Đã diễn ra',
     };
 
     const nodeProperties = {
@@ -396,7 +395,7 @@ async function createNode(req, res, next) {
       y: parsedY,
       status: status !== undefined && status !== null && String(status).trim() !== ''
         ? String(status).trim()
-        : (defaultStatusByType[normalizedType] || 'Hoạt động'),
+        : (defaultStatusByType[normalizedType] || (normalizedType === 'event' ? '' : 'Hoạt động')),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -1191,7 +1190,6 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         const evId = await findOrCreateProjectEntity(projectId, statusEvent, 'event', {
           role: 'BIẾN CỐ',
           desc: `Sự kiện liên quan đến trạng thái của ${nodeName}`,
-          status: 'Đã diễn ra',
         });
         await runQuery(`
           MATCH (c:StoryNode { id: $nodeId })
@@ -1696,7 +1694,6 @@ async function syncNodeRelationships(nodeId, projectId, nodeData, options = {}) 
         const evId = await findOrCreateProjectEntity(projectId, facStatusEvent, 'event', {
           role: 'BIẾN CỐ',
           desc: `Sự kiện làm thay đổi trạng thái của ${nodeName}`,
-          status: 'Đã diễn ra',
         });
         await runQuery(`
           MATCH (fac:StoryNode { id: $nodeId })

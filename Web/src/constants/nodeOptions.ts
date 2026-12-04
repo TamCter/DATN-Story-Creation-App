@@ -48,7 +48,7 @@ export const NODE_TYPE_META: Record<
     badgeText: 'SỰ KIỆN',
     color: '#5b8ec2',
     symbol: '■',
-    defaultStatus: 'Đã diễn ra',
+    defaultStatus: '',
     defaultRole: 'BIẾN CỐ',
   },
 };
@@ -147,12 +147,6 @@ export const EVENT_IMPORTANCE_OPTIONS: SelectOptionItem[] = [
   { label: 'Bước ngoặt (Turning Point)', value: 'Bước ngoặt', icon: '⚡' },
   { label: 'Gieo mầm (Foreshadowing)', value: 'Gieo mầm', icon: '🌱' },
   { label: 'Sự kiện phụ (Minor)', value: 'Sự kiện phụ', icon: '🔹' },
-];
-
-export const EVENT_STATUS_OPTIONS: SelectOptionItem[] = [
-  { label: 'Đã diễn ra', value: 'Đã diễn ra', icon: '✅' },
-  { label: 'Đang diễn ra', value: 'Đang diễn ra', icon: '⏳' },
-  { label: 'Chưa diễn ra', value: 'Chưa diễn ra', icon: '📅' },
 ];
 
 export function parseStringList(value?: string | string[]): string[] {

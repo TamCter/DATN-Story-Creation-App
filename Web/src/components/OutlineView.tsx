@@ -41,7 +41,6 @@ import {
 } from '../utils/outlineAiGuard';
 import {
   EVENT_IMPORTANCE_OPTIONS,
-  EVENT_STATUS_OPTIONS,
   EVENT_TYPE_OPTIONS,
   calculateAgeFromDob,
   formatDateDDMMYYYY,
@@ -685,7 +684,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       transition: '',
       eventType: '',
       importance: '',
-      eventStatus: 'Chưa diễn ra',
       time: '',
       location: '',
       arcName: '',
@@ -721,7 +719,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         | 'transition'
         | 'eventType'
         | 'importance'
-        | 'eventStatus'
         | 'time'
         | 'location'
         | 'arcName'
@@ -1862,10 +1859,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             transition: typeof s.transition === 'string' ? s.transition.trim() : '',
             eventType: typeof s.eventType === 'string' ? s.eventType.trim() : '',
             importance: typeof s.importance === 'string' ? s.importance.trim() : '',
-            eventStatus:
-              typeof s.eventStatus === 'string' && s.eventStatus.trim()
-                ? s.eventStatus.trim()
-                : 'Chưa diễn ra',
             time: typeof s.time === 'string' ? s.time.trim() : '',
             location: typeof s.location === 'string' ? s.location.trim() : '',
             arcName: typeof s.arcName === 'string' ? s.arcName.trim() : '',
@@ -3090,26 +3083,6 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                       >
                                         <option value="">-- Chọn mức độ --</option>
                                         {EVENT_IMPORTANCE_OPTIONS.map((option) => (
-                                          <option key={option.value} value={option.value}>
-                                            {option.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-
-                                    <div className="outline-field">
-                                      <label className="outline-label">Trạng thái sự kiện</label>
-                                      <select
-                                        className="select-input"
-                                        disabled={chapterLocked}
-                                        value={scene.eventStatus || 'Chưa diễn ra'}
-                                        onChange={(e) =>
-                                          handleUpdateScene(ch.id, chOutline, scene.id, {
-                                            eventStatus: e.target.value,
-                                          })
-                                        }
-                                      >
-                                        {EVENT_STATUS_OPTIONS.map((option) => (
                                           <option key={option.value} value={option.value}>
                                             {option.label}
                                           </option>

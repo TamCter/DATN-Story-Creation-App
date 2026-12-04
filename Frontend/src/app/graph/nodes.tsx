@@ -190,7 +190,7 @@ export default function NodesDetailScreen() {
         : defaultType === 'faction'
           ? 'Đang hoạt động'
           : defaultType === 'event'
-            ? 'Đã diễn ra'
+            ? ''
             : 'Hoạt động'
     );
     setFormStatusEvent('');
@@ -338,7 +338,7 @@ export default function NodesDetailScreen() {
     } else if (formType === 'event') {
       payload.role = formRole.trim() || 'BIẾN CỐ';
       payload.subType = formSubType.trim();
-      payload.status = formStatus.trim() || 'Đã diễn ra';
+      payload.status = '';
       const chVal = formChapter.trim() || formTime.trim();
       payload.chapter = chVal;
       payload.time = chVal;
@@ -542,7 +542,7 @@ export default function NodesDetailScreen() {
                         </Text>
                       </View>
                     ) : null}
-                    {node.status ? (
+                    {node.type !== 'event' && node.status ? (
                       <View style={styles.statusBadge}>
                         <Text style={styles.statusBadgeText}>{node.status}</Text>
                       </View>
@@ -764,7 +764,7 @@ export default function NodesDetailScreen() {
                                   ? 'Hoạt động'
                                   : t === 'faction'
                                     ? 'Đang hoạt động'
-                                    : 'Đã diễn ra'
+                                    : ''
                           );
                         }
                       }}>

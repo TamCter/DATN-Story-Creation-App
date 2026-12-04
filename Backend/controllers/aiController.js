@@ -317,7 +317,7 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
-   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), eventStatus (mặc định "Chưa diễn ra"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles, itemsInvolved (mảng), factionsInvolved (mảng), timelineType và duration.
+   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles, itemsInvolved (mảng), factionsInvolved (mảng), timelineType và duration.
    - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; để chuỗi rỗng / mảng rỗng nếu chưa có căn cứ. characters là danh sách nhân vật tham gia.
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
@@ -340,7 +340,6 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "transition": "Cách chuyển sang cảnh sau",
       "eventType": "Một giá trị chính xác trong danh sách eventType ở trên",
       "importance": "Nút thắt chính | Bước ngoặt | Gieo mầm | Sự kiện phụ",
-      "eventStatus": "Chưa diễn ra",
       "time": "",
       "location": "",
       "arcName": "",
@@ -409,7 +408,7 @@ Có 5 loại node:
 2. item (Vật phẩm): name, type="item", desc, rarity (Phổ thông/Hiếm/Quý hiếm/Rất hiếm/Độc bản/Đặc biệt), origin, element, holderOrLocation
 3. location (Địa điểm): name, type="location", desc, region, climate, terrain, dangerLevel (An toàn/Bình thường/Nguy hiểm/Khu vực hạn chế), ruler
 4. faction (Tổ chức / Nhóm): name, type="faction", desc, subType (Đồng minh/Đối lập/Trung lập), alignment (ĐỒNG MINH/ĐỐI LẬP/TRUNG LẬP), status (Đang hoạt động/Tạm ngừng), leader, seniorMembers (danh sách tên thành viên cấp cao phân tách bằng dấu phẩy), members (danh sách tên thành viên phân tách bằng dấu phẩy), subFactions (danh sách tên các tổ chức trực thuộc / dưới trướng phân tách bằng dấu phẩy), headquarters, motto, statusEvent
-5. event (Sự kiện): name, type="event", desc, chapter, time (Ngày/Tháng/Năm định dạng DD/MM/YYYY, VD: 15/08/2024), location, status (Đã diễn ra/Đang diễn ra/Chưa diễn ra), eventType (Chiến đấu/Đối thoại / Đàm phán/Tiết lộ bí mật/Du hành/Biến cố / Hy sinh/Giao dịch / Vật phẩm/Hồi tưởng/Khác), importance (Nút thắt chính/Bước ngoặt/Gieo mầm/Sự kiện phụ), arcName, sequenceOrder, cause, conflict, outcome, consequences, impact, charactersInvolved, characterRoles, itemsInvolved, factionsInvolved
+5. event (Sự kiện): name, type="event", desc, chapter, time (Ngày/Tháng/Năm định dạng DD/MM/YYYY, VD: 15/08/2024), location, eventType (Chiến đấu/Đối thoại / Đàm phán/Tiết lộ bí mật/Du hành/Biến cố / Hy sinh/Giao dịch / Vật phẩm/Hồi tưởng/Khác), importance (Nút thắt chính/Bước ngoặt/Gieo mầm/Sự kiện phụ), arcName, sequenceOrder, cause, conflict, outcome, consequences, impact, charactersInvolved, characterRoles, itemsInvolved, factionsInvolved
 
 QUY TẮC THỜI GIAN, TUỔI & NĂM SINH (BẮT BUỘC):
 - TẤT CẢ ngày tháng năm (dob của nhân vật, time của sự kiện) BẮT BUỘC dùng định dạng DD/MM/YYYY (VD: 25/11/2026).
@@ -567,7 +566,6 @@ function extractCreateNodeResponse(responseText) {
                 item: 'Nguyên vẹn',
                 location: 'Hoạt động',
                 faction: 'Đang hoạt động',
-                event: 'Đã diễn ra',
               };
               const sanitizeNode = (node) => {
                 if (!node || typeof node !== 'object' || Array.isArray(node)) return null;
@@ -601,6 +599,9 @@ function extractCreateNodeResponse(responseText) {
                 }
 
                 copy.type = String(copy.type || '').trim().toLowerCase();
+                if (copy.type === 'event') {
+                  delete copy.status;
+                }
                 for (const relField of RELATIONAL_NODE_FIELDS) {
                   if (relField in copy) {
                     const trimmed = String(copy[relField] || '').trim();
@@ -612,7 +613,7 @@ function extractCreateNodeResponse(responseText) {
                 if (copy.type === 'character' && !copy.age && copy.dob) {
                   copy.age = calculateAgeFromDob(copy.dob);
                 }
-                if (NODE_TYPES.includes(copy.type) && !copy.status) {
+                if (NODE_TYPES.includes(copy.type) && copy.type !== 'event' && !copy.status) {
                   copy.status = DEFAULT_STATUS_BY_TYPE[copy.type] || 'Hoạt động';
                 }
                 if (copy.type === 'character' && !copy.role) {
@@ -1412,7 +1413,7 @@ async function chatWithAI(req, res, next) {
             if (role) parts.push(`vai trò: ${role}`);
             if (subType) parts.push(`phân loại: ${subType}`);
             if (alignment) parts.push(`phe: ${alignment}`);
-            if (status) parts.push(`trạng thái: ${status}`);
+            if (status && n.type !== 'event') parts.push(`trạng thái: ${status}`);
             if (personality) parts.push(`tính cách: ${personality}`);
             if (speechStyle) parts.push(`cách ăn nói: ${speechStyle}`);
             if (goals) parts.push(`mục tiêu: ${goals}`);
@@ -2093,7 +2094,7 @@ async function generateChapterStory(req, res, next) {
     const nodesDetail = relatedNodes
       .map((n) => {
         let detail = `- [${(n.type || 'thực thể').toUpperCase()}] ${n.name}: ${n.desc || ''}`;
-        if (n.status) detail += ` | Trạng thái: ${n.status}`;
+        if (n.status && n.type !== 'event') detail += ` | Trạng thái: ${n.status}`;
         if (n.role) detail += ` | Vai trò: ${n.role}`;
         if (n.sect) detail += ` | Tổ chức/nhóm: ${n.sect}`;
         if (n.weapon) detail += ` | Vật dụng: ${n.weapon}`;
@@ -2652,7 +2653,6 @@ async function analyzeChapterText(req, res, next) {
           transition: cleanSceneField(scene.transition, 500),
           eventType: cleanSceneField(scene.eventType, 100),
           importance: cleanSceneField(scene.importance, 100),
-          eventStatus: cleanSceneField(scene.eventStatus, 100),
           time: cleanSceneField(scene.time, 40),
           location: cleanSceneField(scene.location, 200),
           arcName: cleanSceneField(scene.arcName, 200),
@@ -2988,7 +2988,6 @@ async function analyzeChapterText(req, res, next) {
         n.sequenceOrder && `thứ tự=#${n.sequenceOrder}`,
         n.eventType && `loại=${n.eventType}`,
         n.importance && `mức độ=${n.importance}`,
-        n.status && `trạng thái=${n.status}`,
         n.time && `thời gian=${n.time}`,
         n.arcName && `arc=${n.arcName}`,
         n.timelineType && `dòng thời gian=${n.timelineType}`,
@@ -3016,7 +3015,6 @@ async function analyzeChapterText(req, res, next) {
         scene.transition && `chuyển cảnh=${scene.transition}`,
         scene.eventType && `loại=${scene.eventType}`,
         scene.importance && `mức độ=${scene.importance}`,
-        scene.eventStatus && `trạng thái=${scene.eventStatus}`,
         scene.time && `thời gian=${scene.time}`,
         scene.location && `địa điểm=${scene.location}`,
         scene.arcName && `arc=${scene.arcName}`,
@@ -3376,14 +3374,16 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
           role: cleanField(n.role),
           desc: cleanField(n.desc),
           status:
-            cleanField(n.status) ||
-            (type === 'character'
-              ? 'Còn sống'
-              : type === 'item'
-                ? 'Nguyên vẹn'
-                : type === 'faction'
-                  ? 'Đang hoạt động'
-                  : 'Hoạt động'),
+            type === 'event'
+              ? ''
+              : cleanField(n.status) ||
+                (type === 'character'
+                  ? 'Còn sống'
+                  : type === 'item'
+                    ? 'Nguyên vẹn'
+                    : type === 'faction'
+                      ? 'Đang hoạt động'
+                      : 'Hoạt động'),
           gender: cleanField(n.gender),
           dob: formatDateDDMMYYYY(cleanField(n.dob)),
           age: cleanField(n.age) || calculateAgeFromDob(formatDateDDMMYYYY(cleanField(n.dob))),

@@ -1557,7 +1557,9 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
 
           const detailRows: Array<{ label: string; value: string }> = [
             { label: 'Vai trò', value: selectedNode.role || '' },
-            { label: 'Trạng thái', value: selectedNode.status || '' },
+            ...(selectedNode.type !== 'event'
+              ? [{ label: 'Trạng thái', value: selectedNode.status || '' }]
+              : []),
             { label: 'Giới tính', value: selectedNode.gender || '' },
             { label: 'Ngày sinh', value: selectedNode.dob || '' },
             { label: 'Tuổi', value: selectedNode.age || '' },
@@ -1770,11 +1772,11 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                       {NODE_TYPE_LABELS[node.type]}
                     </span>
                   </div>
-                  {(node.role || node.status) && (
+                  {(node.role || (node.type !== 'event' && node.status)) && (
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                       {node.role}
-                      {node.role && node.status ? ' · ' : ''}
-                      {node.status}
+                      {node.role && node.type !== 'event' && node.status ? ' · ' : ''}
+                      {node.type !== 'event' ? node.status : ''}
                     </div>
                   )}
                   {node.desc && (

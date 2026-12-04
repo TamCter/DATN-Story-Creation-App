@@ -378,7 +378,6 @@ function buildOutlineContextBlock(
         if (sc.transition?.trim()) sub.push(`Chuyển cảnh: ${sc.transition.trim()}`);
         if (sc.eventType?.trim()) sub.push(`Loại sự kiện: ${sc.eventType.trim()}`);
         if (sc.importance?.trim()) sub.push(`Mức độ: ${sc.importance.trim()}`);
-        if (sc.eventStatus?.trim()) sub.push(`Trạng thái: ${sc.eventStatus.trim()}`);
         if (sc.time?.trim()) sub.push(`Thời gian: ${sc.time.trim()}`);
         if (sc.location?.trim()) sub.push(`Địa điểm sự kiện: ${sc.location.trim()}`);
         if (sc.arcName?.trim()) sub.push(`Cung truyện: ${sc.arcName.trim()}`);
@@ -410,7 +409,6 @@ function buildOutlineContextBlock(
         event.sequenceOrder && `thứ tự: ${event.sequenceOrder}`,
         event.eventType && `loại: ${event.eventType}`,
         event.importance && `mức độ: ${event.importance}`,
-        event.status && `trạng thái: ${event.status}`,
         event.time && `thời gian: ${event.time}`,
         event.arcName && `arc: ${event.arcName}`,
         event.timelineType && `dòng thời gian: ${event.timelineType}`,

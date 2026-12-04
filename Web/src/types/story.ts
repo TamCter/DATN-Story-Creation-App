@@ -249,7 +249,6 @@ export interface OutlineScene {
   transition: string;
   eventType?: string;
   importance?: string;
-  eventStatus?: string;
   time?: string;
   location?: string;
   arcName?: string;

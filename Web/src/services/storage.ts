@@ -236,10 +236,6 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
           transition: typeof s.transition === 'string' ? s.transition : '',
           eventType: typeof s.eventType === 'string' ? s.eventType : '',
           importance: typeof s.importance === 'string' ? s.importance : '',
-          eventStatus:
-            typeof s.eventStatus === 'string' && s.eventStatus
-              ? s.eventStatus
-              : 'Chưa diễn ra',
           time: typeof s.time === 'string' ? s.time : '',
           location: typeof s.location === 'string' ? s.location : '',
           arcName: typeof s.arcName === 'string' ? s.arcName : '',

@@ -911,11 +911,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                       {NODE_TYPE_LABELS[node.type]}
                     </span>
                   </div>
-                  {(node.role || node.status) && (
+                  {(node.role || (node.type !== 'event' && node.status)) && (
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                       {node.role}
-                      {node.role && node.status ? ' · ' : ''}
-                      {node.status}
+                      {node.role && node.type !== 'event' && node.status ? ' · ' : ''}
+                      {node.type !== 'event' ? node.status : ''}
                     </div>
                   )}
                   {node.desc && (
