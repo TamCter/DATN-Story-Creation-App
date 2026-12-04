@@ -10,6 +10,21 @@ const TYPE_LABELS = {
   location: 'Location',
 };
 
+function buildOutlineSceneKey(projectId, chapter, outlineSceneId) {
+  return [projectId, chapter, outlineSceneId]
+    .map((part) => {
+      const value = String(part);
+      return `${Array.from(value).length}:${value}`;
+    })
+    .join(':');
+}
+
+function outlineSceneKeyExpression(projectExpr, chapterExpr, sceneIdExpr) {
+  return [projectExpr, chapterExpr, sceneIdExpr]
+    .map((expr) => `toString(size(${expr})) + ':' + ${expr}`)
+    .join(" + ':' + ");
+}
+
 function isLostOrDestroyedItemStatus(raw) {
   const s = String(raw || '').trim().toLowerCase();
   return (
@@ -409,7 +424,7 @@ async function createNode(req, res, next) {
     }
     const outlineSceneKey =
       normalizedType === 'event' && nodeProperties.chapter && nodeProperties.outlineSceneId
-        ? JSON.stringify([projectId, nodeProperties.chapter, nodeProperties.outlineSceneId])
+        ? buildOutlineSceneKey(projectId, nodeProperties.chapter, nodeProperties.outlineSceneId)
         : '';
     if (outlineSceneKey) {
       nodeProperties.outlineSceneKey = outlineSceneKey;
@@ -426,9 +441,21 @@ async function createNode(req, res, next) {
     if (body.autoCreatedStub !== undefined) {
       nodeProperties.autoCreatedStub = body.autoCreatedStub;
     }
+    const sceneParticipantFieldsChanged =
+      body.charactersInvolved !== undefined ||
+      body.characters !== undefined ||
+      body.character !== undefined ||
+      body.itemsInvolved !== undefined ||
+      body.factionsInvolved !== undefined;
+    if (normalizedType === 'event' && sceneParticipantFieldsChanged) {
+      nodeProperties._participantSyncRevision = crypto.randomUUID();
+    }
     const mutableSceneProperties = { ...nodeProperties };
     delete mutableSceneProperties.id;
     delete mutableSceneProperties.createdAt;
+    if (body.charactersInvolved !== undefined && body.characters === undefined) {
+      mutableSceneProperties.characters = '';
+    }
     for (const field of ['role', 'desc', 'subType', 'status', 'x', 'y']) {
       if (body[field] === undefined) {
         delete mutableSceneProperties[field];
@@ -631,35 +658,35 @@ async function updateNode(req, res, next) {
     const currentType = body.type?.toLowerCase() || previousType;
     const projectId = checkResult[0].projectId;
     const sceneIdentityChanged =
-      currentType === 'event' &&
-      (previousType !== 'event' ||
-        body.chapter !== undefined ||
-        body.outlineSceneId !== undefined);
+      (currentType === 'event' &&
+        (previousType !== 'event' ||
+          body.chapter !== undefined ||
+          body.outlineSceneId !== undefined)) ||
+      (previousType === 'event' && currentType !== 'event');
     if (sceneIdentityChanged) {
-      const chapter = updates.chapter !== undefined ? updates.chapter : checkResult[0].n.chapter;
-      const outlineSceneId =
-        updates.outlineSceneId !== undefined
-          ? updates.outlineSceneId
-          : checkResult[0].n.outlineSceneId;
-      updates.outlineSceneKey =
-        projectId && chapter && outlineSceneId
-          ? JSON.stringify([projectId, chapter, outlineSceneId])
-          : null;
-    } else if (previousType === 'event' && currentType !== 'event') {
-      updates.outlineSceneKey = null;
-    }
-    if (updates.outlineSceneKey) {
       const keyConflict = await runQuery(
         `
-          MATCH (other:StoryNode { outlineSceneKey: $outlineSceneKey })
-          WHERE other.id <> $id
-          RETURN other.id AS id
-          LIMIT 1
+          MATCH (n:StoryNode { id: $id })
+          WITH n,
+               coalesce($updates.chapter, n.chapter, '') AS nextChapter,
+               coalesce($updates.outlineSceneId, n.outlineSceneId, '') AS nextSceneId
+          WITH n,
+               CASE
+                 WHEN $currentType = 'event'
+                   AND $projectId IS NOT NULL
+                   AND nextChapter <> ''
+                   AND nextSceneId <> ''
+                 THEN ${outlineSceneKeyExpression('$projectId', 'nextChapter', 'nextSceneId')}
+                 ELSE null
+               END AS nextKey
+          OPTIONAL MATCH (other:StoryNode { outlineSceneKey: nextKey })
+          WHERE nextKey IS NOT NULL AND other.id <> n.id
+          RETURN collect(other.id)[0] AS conflictId
         `,
-        { id, outlineSceneKey: updates.outlineSceneKey },
+        { id, updates, projectId, currentType },
         'READ'
       );
-      if (keyConflict.length > 0) {
+      if (keyConflict[0]?.conflictId) {
         return res.status(409).json({
           success: false,
           code: 'OUTLINE_SCENE_KEY_CONFLICT',
@@ -667,6 +694,18 @@ async function updateNode(req, res, next) {
         });
       }
     }
+    const sceneKeySetClause = sceneIdentityChanged
+      ? `
+          SET n.outlineSceneKey = CASE
+            WHEN n.type = 'event'
+              AND $projectId IS NOT NULL
+              AND coalesce(n.chapter, '') <> ''
+              AND coalesce(n.outlineSceneId, '') <> ''
+            THEN ${outlineSceneKeyExpression('$projectId', 'n.chapter', 'n.outlineSceneId')}
+            ELSE null
+          END
+        `
+      : '';
     if (updates.dob) {
       updates.dob = formatDateDDMMYYYY(updates.dob);
     }
@@ -704,6 +743,7 @@ async function updateNode(req, res, next) {
           FOREACH (_ IN CASE WHEN isStillStub THEN [1] ELSE [] END |
             REMOVE n:Character:Item:Faction:Event:Location
             SET n:${newSecondaryLabel}, n += $updates
+            ${sceneKeySetClause}
           )
           REMOVE n._stubUpdateLock
           RETURN n, isStillStub
@@ -715,6 +755,7 @@ async function updateNode(req, res, next) {
           WITH n, coalesce(n.autoCreatedStub, false) AS isStillStub
           FOREACH (_ IN CASE WHEN isStillStub THEN [1] ELSE [] END |
             SET n += $updates
+            ${sceneKeySetClause}
           )
           REMOVE n._stubUpdateLock
           RETURN n, isStillStub
@@ -725,24 +766,26 @@ async function updateNode(req, res, next) {
         MATCH (n:StoryNode { id: $id })
         REMOVE n:Character:Item:Faction:Event:Location
         SET n:${newSecondaryLabel}, n += $updates
+        ${sceneKeySetClause}
         RETURN n, true AS isStillStub
       `;
     } else {
       query = `
         MATCH (n:StoryNode { id: $id })
         SET n += $updates
+        ${sceneKeySetClause}
         RETURN n, true AS isStillStub
       `;
     }
 
     let records;
     try {
-      records = await runQuery(query, { id, updates });
+      records = await runQuery(query, { id, updates, projectId });
     } catch (error) {
       const errorCode = String(error?.code || '');
       const errorMessage = String(error?.message || '');
       if (
-        updates.outlineSceneKey &&
+        sceneIdentityChanged &&
         (errorCode === 'Neo.ClientError.Schema.ConstraintValidationFailed' ||
           errorCode === 'Neo.ClientError.Schema.ConstraintViolation' ||
           errorMessage.includes('storynode_outline_scene_key_unique'))
