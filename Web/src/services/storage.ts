@@ -4,6 +4,7 @@ import type {
   ChapterOutline,
   DailyGoalState,
   EditorPreferences,
+  OutlineReferenceItem,
   PersistedChapterAnalysis,
   ProjectOutline,
   StoryChapter,
@@ -119,6 +120,7 @@ export const EMPTY_PROJECT_OUTLINE: ProjectOutline = {
   characterProfiles: '',
   characterGoals: '',
   relationshipsAndFactions: '',
+  referenceItems: [],
   realWorldRefs: '',
   inspirationRefs: '',
   storyFramework: '',
@@ -317,6 +319,18 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
       tone: typeof l.tone === 'string' && l.tone.trim() ? l.tone : 'loyalty',
       type: (l.type === 'dashed' ? 'dashed' : 'solid') as 'solid' | 'dashed',
     }));
+  const rawReferenceItems: unknown[] = Array.isArray(stored.referenceItems)
+    ? stored.referenceItems
+    : [];
+  const referenceItems: OutlineReferenceItem[] = rawReferenceItems
+    .filter((item): item is Partial<OutlineReferenceItem> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id : `ref-${idx}-${Date.now()}`,
+      category: (item.category === 'inspiration' ? 'inspiration' : 'real_world') as OutlineReferenceItem['category'],
+      source: typeof item.source === 'string' ? item.source : '',
+      url: typeof item.url === 'string' ? item.url : '',
+      note: typeof item.note === 'string' ? item.note : '',
+    }));
   return {
     premise: typeof stored.premise === 'string' ? stored.premise : legacyFramework,
     worldSetting: typeof stored.worldSetting === 'string' ? stored.worldSetting : '',
@@ -329,6 +343,7 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
     characterGoals: typeof stored.characterGoals === 'string' ? stored.characterGoals : '',
     relationshipsAndFactions:
       typeof stored.relationshipsAndFactions === 'string' ? stored.relationshipsAndFactions : '',
+    referenceItems,
     realWorldRefs: typeof stored.realWorldRefs === 'string' ? stored.realWorldRefs : '',
     inspirationRefs: typeof stored.inspirationRefs === 'string' ? stored.inspirationRefs : '',
     storyFramework: legacyFramework,
@@ -365,6 +380,7 @@ export function hasMeaningfulOutlineContent(o: ProjectOutline): boolean {
     o.relationshipsAndFactions.trim() ||
     o.realWorldRefs.trim() ||
     o.inspirationRefs.trim() ||
+    o.referenceItems.some((r) => Boolean(r.source.trim() || r.url.trim() || r.note.trim())) ||
     o.draftNodes.length > 0 ||
     o.draftLinks.length > 0
   ) {

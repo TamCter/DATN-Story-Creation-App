@@ -1,4 +1,12 @@
-import type { ChapterOutline, OutlineScene, ProjectOutline, StoryChapter, StoryNode } from '../types/story';
+import type {
+  ChapterOutline,
+  OutlineReferenceCategory,
+  OutlineReferenceItem,
+  OutlineScene,
+  ProjectOutline,
+  StoryChapter,
+  StoryNode,
+} from '../types/story';
 
 export type PromptQuality = 'empty' | 'gibberish' | 'question' | 'valid';
 
@@ -366,4 +374,182 @@ export function buildFallbackChapterOutlineTemplate(
     roughEvents: scenes.map((s) => `- ${s.title}: ${s.eventAndPurpose}`).join('\n'),
     chapterSummary: '[Tóm tắt những thay đổi quan trọng nhất cần mang sang chương tiếp theo]',
   };
+}
+
+const CONTROL_OR_WHITESPACE_RE = /[\u0000-\u001f\u007f\s]/;
+const BARE_HTTP_DOMAIN_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#].*)?$/i;
+
+/**
+ * Validates and normalizes an external reference URL.
+ * Allows only http:// and https:// URLs (optionally auto-prefixing https:// for bare domains)
+ * and rejects unsafe schemes such as javascript:, data:, file:, or vbscript:.
+ */
+export function normalizeSafeHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || CONTROL_OR_WHITESPACE_RE.test(trimmed)) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)) {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const slashIdx = trimmed.indexOf('/');
+  const beforeSlash = slashIdx >= 0 ? trimmed.slice(0, slashIdx) : trimmed;
+  if (!beforeSlash.includes(':') && BARE_HTTP_DOMAIN_RE.test(trimmed)) {
+    try {
+      const parsed = new URL(`https://${trimmed}`);
+      if (parsed.protocol === 'https:' && Boolean(parsed.hostname)) {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Formats both structured referenceItems and legacy realWorldRefs/inspirationRefs into compact prompt lines.
+ */
+export function formatOutlineReferencesForPrompt(outline: ProjectOutline): string[] {
+  const lines: string[] = [];
+  const items = Array.isArray(outline.referenceItems) ? outline.referenceItems : [];
+
+  for (const item of items) {
+    const source = item.source.trim();
+    const rawUrl = item.url.trim();
+    const safeUrl = rawUrl ? normalizeSafeHttpUrl(rawUrl) : null;
+    const urlText = safeUrl || rawUrl;
+    const note = item.note.trim();
+    if (!source && !urlText && !note) continue;
+
+    const prefix =
+      item.category === 'real_world' ? 'Tham khảo ngoài đời' : 'Ref từ tác phẩm khác';
+    const metaParts: string[] = [];
+    if (source) metaParts.push(`[Nguồn: ${source}]`);
+    if (urlText) metaParts.push(`[Link: ${urlText}]`);
+    const meta = metaParts.length > 0 ? ` ${metaParts.join(' ')}` : '';
+    const detail = note ? `: ${note}` : '';
+    lines.push(`- ${prefix}${meta}${detail}`);
+  }
+
+  if (outline.realWorldRefs.trim()) {
+    lines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
+  }
+  if (outline.inspirationRefs.trim()) {
+    lines.push(`- Ref phong cách/tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+  }
+
+  return lines;
+}
+
+const REF_PLACEHOLDER_RE =
+  /^(?:không rõ|chưa rõ|không có|chưa có|n\/a|none|null|undefined|-+|\[\.\.\.\])$/i;
+
+/**
+ * Parses and sanitizes AI-generated reference items, stripping placeholder strings and invalid URLs.
+ */
+export function parseAiReferenceItems(
+  raw: unknown,
+  maxItems = 8
+): Array<Omit<OutlineReferenceItem, 'id'>> {
+  if (!Array.isArray(raw)) return [];
+  const cleanStr = (val: unknown): string => {
+    if (typeof val !== 'string') return '';
+    const trimmed = val.trim();
+    return REF_PLACEHOLDER_RE.test(trimmed) ? '' : trimmed;
+  };
+
+  const results: Array<Omit<OutlineReferenceItem, 'id'>> = [];
+  const seenKeys = new Set<string>();
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const category: OutlineReferenceCategory =
+      obj.category === 'inspiration' ? 'inspiration' : 'real_world';
+    const source = cleanStr(obj.source);
+    const rawUrl = cleanStr(obj.url);
+    const url = rawUrl ? normalizeSafeHttpUrl(rawUrl) || '' : '';
+    const note = cleanStr(obj.note) || cleanStr(obj.desc);
+
+    if (!source && !url && !note) continue;
+
+    const urlKey = url ? `url::${url}` : '';
+    const textKey = !url ? `txt::${category}::${source.toLowerCase()}::${note.toLowerCase()}` : '';
+    if ((urlKey && seenKeys.has(urlKey)) || (textKey && seenKeys.has(textKey))) continue;
+
+    if (urlKey) seenKeys.add(urlKey);
+    else if (textKey) seenKeys.add(textKey);
+    results.push({ category, source, url, note });
+    if (results.length >= maxItems) break;
+  }
+
+  return results;
+}
+
+/**
+ * Merges incoming AI reference items into an existing reference list without duplicates.
+ */
+export function mergeOutlineReferenceItems(
+  existing: OutlineReferenceItem[],
+  incoming: Array<Omit<OutlineReferenceItem, 'id'>>
+): { merged: OutlineReferenceItem[]; addedCount: number } {
+  const safeExisting = Array.isArray(existing) ? existing : [];
+  const seenUrlKeys = new Set<string>();
+  const seenTextKeys = new Set<string>();
+
+  for (const item of safeExisting) {
+    const safeUrl = normalizeSafeHttpUrl(item.url || '');
+    if (safeUrl) {
+      seenUrlKeys.add(safeUrl);
+    } else {
+      const source = item.source.trim();
+      const note = item.note.trim();
+      if (source || note) {
+        seenTextKeys.add(
+          `${item.category}::${source.toLowerCase()}::${note.toLowerCase()}`
+        );
+      }
+    }
+  }
+
+  const merged = [...safeExisting];
+  let addedCount = 0;
+  const now = Date.now();
+
+  incoming.forEach((inc, idx) => {
+    const safeUrl = normalizeSafeHttpUrl(inc.url || '');
+    const urlKey = safeUrl || '';
+    const source = inc.source.trim();
+    const note = inc.note.trim();
+    const textKey =
+      !safeUrl && (source || note)
+        ? `${inc.category}::${source.toLowerCase()}::${note.toLowerCase()}`
+        : '';
+
+    if ((urlKey && seenUrlKeys.has(urlKey)) || (textKey && seenTextKeys.has(textKey))) {
+      return;
+    }
+    if (urlKey) seenUrlKeys.add(urlKey);
+    else if (textKey) seenTextKeys.add(textKey);
+    merged.push({
+      id: `ref-ai-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      category: inc.category,
+      source,
+      url: safeUrl || '',
+      note,
+    });
+    addedCount += 1;
+  });
+
+  return { merged, addedCount };
 }

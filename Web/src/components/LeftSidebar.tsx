@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, DailyGoalState, StoryChapter, StoryProject } from '../types/story';
 import { getTodayKey } from '../services/storage';
-import { countWords, exportFullProject, exportSingleChapter } from '../utils/text';
+import { countWords } from '../utils/text';
 
 interface LeftSidebarProps {
   user: AuthUser | null;
@@ -36,6 +36,7 @@ interface LeftSidebarProps {
   onOpenAuth: () => void;
   onOpenProfile: () => void;
   onLogout: () => void;
+  onOpenExport: () => void;
   onClose?: () => void;
   locked?: boolean;
 }
@@ -58,6 +59,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenAuth,
   onOpenProfile,
   onLogout,
+  onOpenExport,
   onClose,
   locked = false,
 }) => {
@@ -78,7 +80,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }, [activeProject?.id]);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(dailyGoal.targetWords));
-  const [showExportMenu, setShowExportMenu] = useState(false);
 
   const todayWords = dailyGoal.history[getTodayKey()] || 0;
   const goalPct = Math.min(100, Math.round((todayWords / Math.max(1, dailyGoal.targetWords)) * 100));
@@ -426,78 +427,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
       {/* Footer: Export & Account */}
       <div className="sidebar-footer">
-        <div style={{ position: 'relative' }}>
-          <button
-            className="icon-btn bordered"
-            style={{ width: '100%', justifyContent: 'center' }}
-            onClick={() => setShowExportMenu((v) => !v)}
-          >
-            <Download size={14} />
-            <span>Xuất bản thảo (.md / .txt)</span>
-          </button>
-
-          {showExportMenu && activeProject && (
-            <div
-              className="card"
-              style={{
-                position: 'absolute',
-                bottom: 38,
-                left: 0,
-                right: 0,
-                zIndex: 20,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                boxShadow: 'var(--shadow-modal)',
-              }}
-            >
-              {activeChapter && (
-                <>
-                  <button
-                    className="icon-btn"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      exportSingleChapter(activeProject.title, activeChapter, 'md');
-                      setShowExportMenu(false);
-                    }}
-                  >
-                    <BookOpen size={13} /> Chương hiện tại (.md)
-                  </button>
-                  <button
-                    className="icon-btn"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      exportSingleChapter(activeProject.title, activeChapter, 'txt');
-                      setShowExportMenu(false);
-                    }}
-                  >
-                    <BookOpen size={13} /> Chương hiện tại (.txt)
-                  </button>
-                </>
-              )}
-              <button
-                className="icon-btn"
-                style={{ justifyContent: 'flex-start' }}
-                onClick={() => {
-                  exportFullProject(activeProject, chapters, 'md');
-                  setShowExportMenu(false);
-                }}
-              >
-                <Download size={13} /> Toàn bộ truyện (.md)
-              </button>
-              <button
-                className="icon-btn"
-                style={{ justifyContent: 'flex-start' }}
-                onClick={() => {
-                  exportFullProject(activeProject, chapters, 'txt');
-                  setShowExportMenu(false);
-                }}
-              >
-                <Download size={13} /> Toàn bộ truyện (.txt)
-              </button>
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          className="icon-btn bordered"
+          style={{ width: '100%', justifyContent: 'center' }}
+          disabled={!activeProject}
+          onClick={onOpenExport}
+        >
+          <Download size={14} />
+          <span>Xuất bản thảo (PDF, Word, MD...)</span>
+        </button>
 
         {user ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>

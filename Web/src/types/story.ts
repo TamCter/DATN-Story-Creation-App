@@ -186,6 +186,7 @@ export interface ChapterAnalysisResult {
     statusEvent?: string;
     reason?: string;
   }>;
+  suggestedReferences?: Array<Omit<OutlineReferenceItem, 'id'>>;
   model?: string;
 }
 
@@ -317,6 +318,19 @@ export interface OutlineDraftLink {
   type: 'solid' | 'dashed';
 }
 
+export type OutlineReferenceCategory = 'real_world' | 'inspiration';
+
+export interface OutlineReferenceItem {
+  id: string;
+  category: OutlineReferenceCategory;
+  /** Nguồn lấy ref (VD: Wikipedia, Sách, Phim, Tác giả, Kênh...) */
+  source: string;
+  /** Đường dẫn / Link tham khảo (http:// hoặc https://) */
+  url: string;
+  /** Nội dung / Ghi chú chi tiết phần tham khảo */
+  note: string;
+}
+
 export interface ProjectOutline {
   /** 1. Khung cốt lõi & Thiết lập thế giới */
   premise: string;
@@ -331,6 +345,7 @@ export interface ProjectOutline {
   characterGoals: string;
   relationshipsAndFactions: string;
   /** 4. Tài liệu tham khảo */
+  referenceItems: OutlineReferenceItem[];
   realWorldRefs: string;
   inspirationRefs: string;
   /** Legacy fields kept for backward compatibility */

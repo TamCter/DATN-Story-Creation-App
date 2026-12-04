@@ -183,8 +183,41 @@ export function parseStringList(value?: string | string[]): string[] {
   return result;
 }
 
+/**
+ * Formats date strings like "YYYY-MM-DD", "YYYY/MM/DD", "D/M/YYYY", or "DD-MM-YYYY"
+ * into zero-padded "DD/MM/YYYY" when valid calendar parts exist; otherwise returns trimmed input.
+ */
+export function formatDateDDMMYYYY(raw?: string | number | null): string {
+  const trimmed =
+    typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : String(raw || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d{1,4})[-/](\d{1,2})[-/](\d{1,4})$/);
+  if (!match) return trimmed;
+  const p1 = Number(match[1]);
+  const p2 = Number(match[2]);
+  const p3 = Number(match[3]);
+  let day: number;
+  let month: number;
+  let year: number;
+  if (match[1].length === 4 || p1 > 31) {
+    year = p1;
+    month = p2;
+    day = p3;
+  } else {
+    day = p1;
+    month = p2;
+    year = p3;
+  }
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return trimmed;
+  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return trimmed;
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  if (day > daysInMonth) return trimmed;
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${String(year).padStart(4, '0')}`;
+}
+
 export function calculateAgeFromDob(dob?: string): string {
-  const raw = String(dob || '').trim();
+  const raw = formatDateDDMMYYYY(dob);
   if (!raw) return '';
   const match = raw.match(/^(?:(\d{1,2})[\/\-](\d{1,2})[\/\-])?(\d{3,4})$/);
   if (!match) return '';
