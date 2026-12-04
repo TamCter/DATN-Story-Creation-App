@@ -426,6 +426,14 @@ async function createNode(req, res, next) {
     if (body.autoCreatedStub !== undefined) {
       nodeProperties.autoCreatedStub = body.autoCreatedStub;
     }
+    const mutableSceneProperties = { ...nodeProperties };
+    delete mutableSceneProperties.id;
+    delete mutableSceneProperties.createdAt;
+    for (const field of ['role', 'desc', 'subType', 'status', 'x', 'y']) {
+      if (body[field] === undefined) {
+        delete mutableSceneProperties[field];
+      }
+    }
 
     const records = outlineSceneKey
       ? await runWriteTransaction(async (runTxQuery) => {
@@ -445,14 +453,19 @@ async function createNode(req, res, next) {
           );
           if (existingRecords.length > 0) {
             const existingNode = existingRecords[0].n;
-            if (!existingNode.outlineSceneKey) {
-              const adoptedRecords = await runTxQuery(
-                'MATCH (n:StoryNode { id: $id }) SET n.outlineSceneKey = $outlineSceneKey RETURN n',
-                { id: existingNode.id, outlineSceneKey }
-              );
-              return adoptedRecords;
-            }
-            return existingRecords;
+            return runTxQuery(
+              `
+                MATCH (n:StoryNode { id: $id })
+                SET n.outlineSceneKey = $outlineSceneKey
+                SET n += $updates
+                RETURN n
+              `,
+              {
+                id: existingNode.id,
+                outlineSceneKey,
+                updates: mutableSceneProperties,
+              }
+            );
           }
 
           return runTxQuery(
@@ -460,10 +473,16 @@ async function createNode(req, res, next) {
               MATCH (p:Project { id: $projectId })
               MERGE (n:StoryNode:${secondaryLabel} { outlineSceneKey: $outlineSceneKey })
               ON CREATE SET n = $props
+              ON MATCH SET n += $updates
               MERGE (n)-[:BELONGS_TO]->(p)
               RETURN n
             `,
-            { projectId, outlineSceneKey, props: nodeProperties }
+            {
+              projectId,
+              outlineSceneKey,
+              props: nodeProperties,
+              updates: mutableSceneProperties,
+            }
           );
         })
       : await runQuery(
@@ -610,6 +629,44 @@ async function updateNode(req, res, next) {
       body.factionsInvolved !== undefined;
     const previousType = checkResult[0].n.type;
     const currentType = body.type?.toLowerCase() || previousType;
+    const projectId = checkResult[0].projectId;
+    const sceneIdentityChanged =
+      currentType === 'event' &&
+      (previousType !== 'event' ||
+        body.chapter !== undefined ||
+        body.outlineSceneId !== undefined);
+    if (sceneIdentityChanged) {
+      const chapter = updates.chapter !== undefined ? updates.chapter : checkResult[0].n.chapter;
+      const outlineSceneId =
+        updates.outlineSceneId !== undefined
+          ? updates.outlineSceneId
+          : checkResult[0].n.outlineSceneId;
+      updates.outlineSceneKey =
+        projectId && chapter && outlineSceneId
+          ? JSON.stringify([projectId, chapter, outlineSceneId])
+          : null;
+    } else if (previousType === 'event' && currentType !== 'event') {
+      updates.outlineSceneKey = null;
+    }
+    if (updates.outlineSceneKey) {
+      const keyConflict = await runQuery(
+        `
+          MATCH (other:StoryNode { outlineSceneKey: $outlineSceneKey })
+          WHERE other.id <> $id
+          RETURN other.id AS id
+          LIMIT 1
+        `,
+        { id, outlineSceneKey: updates.outlineSceneKey },
+        'READ'
+      );
+      if (keyConflict.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: 'OUTLINE_SCENE_KEY_CONFLICT',
+          message: 'Một event khác đã được gắn với cảnh này trong chương.',
+        });
+      }
+    }
     if (updates.dob) {
       updates.dob = formatDateDDMMYYYY(updates.dob);
     }
@@ -678,7 +735,26 @@ async function updateNode(req, res, next) {
       `;
     }
 
-    const records = await runQuery(query, { id, updates });
+    let records;
+    try {
+      records = await runQuery(query, { id, updates });
+    } catch (error) {
+      const errorCode = String(error?.code || '');
+      const errorMessage = String(error?.message || '');
+      if (
+        updates.outlineSceneKey &&
+        (errorCode === 'Neo.ClientError.Schema.ConstraintValidationFailed' ||
+          errorCode === 'Neo.ClientError.Schema.ConstraintViolation' ||
+          errorMessage.includes('storynode_outline_scene_key_unique'))
+      ) {
+        return res.status(409).json({
+          success: false,
+          code: 'OUTLINE_SCENE_KEY_CONFLICT',
+          message: 'Một event khác đã được gắn với cảnh này trong chương.',
+        });
+      }
+      throw error;
+    }
     if (!records.length || !records[0].n) {
       return res.status(404).json({ success: false, message: `Không tìm thấy node với ID: ${id}` });
     }
@@ -714,7 +790,7 @@ async function updateNode(req, res, next) {
         }
       }
     }
-    const targetProjectId = checkResult[0].projectId;
+    const targetProjectId = projectId;
     if (targetProjectId) {
       await syncNodeRelationships(id, targetProjectId, updatedNode, {
         hasPreviousState: true,
