@@ -7,6 +7,7 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  Download,
   FileEdit,
   FileText,
   Maximize2,
@@ -24,7 +25,13 @@ import {
 } from 'lucide-react';
 import { AuthModal } from './components/AuthModal';
 import { DraftingView } from './components/DraftingView';
+import { ExportModal } from './components/ExportModal';
 import { LeftSidebar } from './components/LeftSidebar';
+import {
+  ManuscriptEditor,
+  type EditorMentionTrigger,
+  type ManuscriptEditorHandle,
+} from './components/ManuscriptEditor';
 import { OutlineView } from './components/OutlineView';
 import { ProfileModal } from './components/ProfileModal';
 import { RightAssistantPanel } from './components/RightAssistantPanel';
@@ -57,17 +64,10 @@ import type {
   WorkspaceMode,
 } from './types/story';
 import { mergeOutlineReferenceItems } from './utils/outlineAiGuard';
+import { findTextRange, htmlToPlainText } from './utils/richText';
 import { countParagraphs, countWords, estimateReadingMinutes } from './utils/text';
 
 type SaveStatus = 'saved' | 'saving' | 'local' | 'error';
-
-interface MentionPopupState {
-  start: number;
-  end: number;
-  query: string;
-  top: number;
-  left: number;
-}
 
 const MENTION_TYPE_LABELS: Record<StoryNodeType, string> = {
   character: 'Nhân vật',
@@ -94,73 +94,6 @@ function stripDiacritics(input: string): string {
     .toLowerCase();
 }
 
-function findTextRange(content: string, query: string): { start: number; end: number } | null {
-  if (!content || !query) return null;
-  const directIdx = content.indexOf(query);
-  if (directIdx >= 0) return { start: directIdx, end: directIdx + query.length };
-  const trimmed = query.trim();
-  if (!trimmed) return null;
-  const trimmedIdx = content.indexOf(trimmed);
-  if (trimmedIdx >= 0) return { start: trimmedIdx, end: trimmedIdx + trimmed.length };
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  try {
-    const match = new RegExp(escaped).exec(content);
-    if (match && typeof match.index === 'number') {
-      return { start: match.index, end: match.index + match[0].length };
-    }
-  } catch {
-    // ignore regex edge cases
-  }
-  return null;
-}
-
-function getCaretViewportCoords(
-  textarea: HTMLTextAreaElement,
-  position: number
-): { top: number; left: number } {
-  const rect = textarea.getBoundingClientRect();
-  const style = window.getComputedStyle(textarea);
-  const mirror = document.createElement('div');
-  mirror.style.position = 'fixed';
-  mirror.style.visibility = 'hidden';
-  mirror.style.whiteSpace = 'pre-wrap';
-  mirror.style.wordWrap = 'break-word';
-  mirror.style.top = '0';
-  mirror.style.left = '-9999px';
-  mirror.style.width = `${textarea.clientWidth}px`;
-  mirror.style.fontFamily = style.fontFamily;
-  mirror.style.fontSize = style.fontSize;
-  mirror.style.fontWeight = style.fontWeight;
-  mirror.style.lineHeight = style.lineHeight;
-  mirror.style.letterSpacing = style.letterSpacing;
-  mirror.style.padding = style.padding;
-  mirror.style.boxSizing = style.boxSizing;
-
-  mirror.textContent = textarea.value.slice(0, position);
-  const marker = document.createElement('span');
-  marker.textContent = '\u200b';
-  mirror.appendChild(marker);
-  document.body.appendChild(mirror);
-
-  const markerTop = marker.offsetTop;
-  const markerLeft = marker.offsetLeft;
-  const lineHeightPx = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6 || 28;
-  document.body.removeChild(mirror);
-
-  const rawTop = rect.top + markerTop - textarea.scrollTop + lineHeightPx + 6;
-  const rawLeft = rect.left + markerLeft - textarea.scrollLeft;
-  const popoverWidth = Math.min(320, window.innerWidth - 32);
-  const popoverHeight = 260;
-
-  const left = Math.max(16, Math.min(rawLeft, window.innerWidth - popoverWidth - 16));
-  const top =
-    rawTop + popoverHeight > window.innerHeight - 16
-      ? Math.max(16, rect.top + markerTop - textarea.scrollTop - popoverHeight - 8)
-      : Math.max(16, rawTop);
-
-  return { top, left };
-}
-
 const isNarrowViewport = () =>
   typeof window !== 'undefined' && window.innerWidth <= 820;
 
@@ -170,6 +103,7 @@ export default function App() {
   const [guestDismissedAuth, setGuestDismissedAuth] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [syncingFromApp, setSyncingFromApp] = useState(false);
   const [activeAiTask, setActiveAiTask] = useState<string | null>(null);
 
@@ -198,12 +132,18 @@ export default function App() {
   }));
   const [outlineSaveError, setOutlineSaveError] = useState(false);
   const [graphRefreshErrorProjectId, setGraphRefreshErrorProjectId] = useState<string | null>(null);
-  const [mentionState, setMentionState] = useState<MentionPopupState | null>(null);
+  const [mentionState, setMentionState] = useState<EditorMentionTrigger | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
 
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const manuscriptEditorRef = useRef<ManuscriptEditorHandle | null>(null);
   const manuscriptScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingSelectionRef = useRef<{ chapterId: string; start: number; end: number } | null>(null);
+  const pendingEditorActionRef = useRef<{
+    chapterId: string;
+    kind: 'locate' | 'replace' | 'insert';
+    quote?: string;
+    text: string;
+    selectInserted?: boolean;
+  } | null>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const outlineSaveTimersRef = useRef<Map<string, number>>(new Map());
   const inFlightSavesRef = useRef<
@@ -276,120 +216,25 @@ export default function App() {
     lastWordCountRef.current = countWords(activeChapter?.content || '');
   }, [activeChapterId, baselineSyncVersion]);
 
-  // Auto-grow manuscript textarea so long chapters expand the paper sheet cleanly
   useEffect(() => {
-    if (workspaceMode !== 'manuscript') return;
-    const el = textareaRef.current;
-    if (!el) return;
-    const resize = () => {
-      el.style.height = 'auto';
-      el.style.height = `${Math.max(460, el.scrollHeight)}px`;
-    };
-    resize();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(resize);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, [
-    activeChapter?.id,
-    activeChapter?.content,
-    prefs.font,
-    prefs.fontSize,
-    prefs.lineHeight,
-    prefs.pageWidth,
-    workspaceMode,
-  ]);
-
-  const applySelectionAndScroll = useCallback((start: number, end: number) => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(460, el.scrollHeight)}px`;
-
-    const safeStart = Math.max(0, Math.min(start, el.value.length));
-    const safeEnd = Math.max(safeStart, Math.min(end, el.value.length));
-
-    let markerTop = 0;
-    const computed = window.getComputedStyle(el);
-    const mirror = document.createElement('div');
-    const styleProps = [
-      'font-family',
-      'font-size',
-      'font-weight',
-      'font-style',
-      'letter-spacing',
-      'line-height',
-      'padding-top',
-      'padding-right',
-      'padding-bottom',
-      'padding-left',
-      'border-top-width',
-      'border-right-width',
-      'border-bottom-width',
-      'border-left-width',
-      'tab-size',
-    ];
-    for (const prop of styleProps) {
-      mirror.style.setProperty(prop, computed.getPropertyValue(prop));
-    }
-    mirror.style.boxSizing = 'border-box';
-    mirror.style.whiteSpace = 'pre-wrap';
-    mirror.style.wordWrap = 'break-word';
-    mirror.style.overflowWrap = 'break-word';
-    mirror.style.width = `${el.clientWidth}px`;
-    mirror.style.position = 'absolute';
-    mirror.style.visibility = 'hidden';
-    mirror.style.left = '-9999px';
-    mirror.style.top = '0';
-    mirror.style.pointerEvents = 'none';
-    mirror.textContent = el.value.slice(0, safeStart);
-    const marker = document.createElement('span');
-    marker.textContent = '\u200b';
-    mirror.appendChild(marker);
-    document.body.appendChild(mirror);
-    markerTop = marker.offsetTop;
-    mirror.remove();
-
-    try {
-      el.focus({ preventScroll: true });
-    } catch {
-      el.focus();
-    }
-    el.setSelectionRange(safeStart, safeEnd);
-
-    const scrollContainer = manuscriptScrollRef.current;
-    if (scrollContainer) {
-      const textareaRect = el.getBoundingClientRect();
-      const containerRect = scrollContainer.getBoundingClientRect();
-      const textareaTopInContainer =
-        textareaRect.top - containerRect.top + scrollContainer.scrollTop;
-      const targetTop = Math.max(
-        0,
-        textareaTopInContainer + markerTop - scrollContainer.clientHeight * 0.32
-      );
-      scrollContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
-    }
-  }, []);
-
-  useEffect(() => {
-    const pending = pendingSelectionRef.current;
-    if (
-      !pending ||
-      workspaceMode !== 'manuscript' ||
-      !activeChapter ||
-      activeChapter.id !== pending.chapterId
-    ) {
+    const pending = pendingEditorActionRef.current;
+    if (!pending || workspaceMode !== 'manuscript' || !activeChapter || activeChapter.id !== pending.chapterId) {
       return;
     }
-    pendingSelectionRef.current = null;
     const rafId = window.requestAnimationFrame(() => {
-      applySelectionAndScroll(pending.start, pending.end);
+      const handle = manuscriptEditorRef.current;
+      if (!handle) return;
+      pendingEditorActionRef.current = null;
+      if (pending.kind === 'locate' && pending.quote) {
+        handle.locateQuote(pending.quote);
+      } else if (pending.kind === 'replace' && pending.quote) {
+        handle.replaceQuote(pending.quote, pending.text);
+      } else if (pending.kind === 'insert') {
+        handle.insertText(pending.text, { selectInserted: pending.selectInserted });
+      }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [workspaceMode, activeChapter?.id, activeChapter?.content, applySelectionAndScroll]);
+  }, [workspaceMode, activeChapter?.id]);
 
   const loadLocalWorkspace = useCallback(() => {
     projectLoadGenRef.current += 1;
@@ -1613,7 +1458,7 @@ export default function App() {
     [activeProject, user]
   );
 
-  // Insert text at cursor position in manuscript textarea (guarded by chapter ID & analysis lock)
+  // Insert text at cursor position in manuscript editor (guarded by chapter ID & analysis lock)
   const handleInsertText = (
     textToInsert: string,
     expectedChapterId?: string,
@@ -1621,59 +1466,34 @@ export default function App() {
   ): boolean => {
     if (!activeChapter || isAnalyzingChapter) return false;
     if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
-    const el = textareaRef.current;
-    const current = activeChapter.content || '';
-    const start = el ? (el.selectionStart ?? current.length) : current.length;
-    const end = el ? (el.selectionEnd ?? current.length) : current.length;
-    const next = current.slice(0, start) + textToInsert + current.slice(end);
-    if (options?.selectInserted) {
-      const leadLen = (textToInsert.match(/^\s*/) || [''])[0].length;
-      const trailLen = (textToInsert.match(/\s*$/) || [''])[0].length;
-      let selStart = start + leadLen;
-      let selEnd = start + textToInsert.length - trailLen;
-      if (selEnd <= selStart) {
-        selStart = start;
-        selEnd = start + textToInsert.length;
-      }
-      pendingSelectionRef.current = {
-        chapterId: activeChapter.id,
-        start: selStart,
-        end: selEnd,
-      };
-      if (workspaceMode !== 'manuscript') {
-        setWorkspaceMode('manuscript');
-      }
-      updateActiveChapter({ content: next });
-      return true;
+    if (workspaceMode === 'manuscript' && manuscriptEditorRef.current) {
+      return manuscriptEditorRef.current.insertText(textToInsert, options);
     }
-    updateActiveChapter({ content: next });
-    if (el) {
-      window.requestAnimationFrame(() => {
-        el.focus();
-        const pos = start + textToInsert.length;
-        el.setSelectionRange(pos, pos);
-      });
-    }
+    pendingEditorActionRef.current = {
+      chapterId: activeChapter.id,
+      kind: 'insert',
+      text: textToInsert,
+      selectInserted: options?.selectInserted,
+    };
+    setWorkspaceMode('manuscript');
     return true;
   };
 
   const handleLocateQuote = (quote: string, expectedChapterId?: string): boolean => {
     if (!activeChapter) return false;
     if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
-    const range = findTextRange(activeChapter.content || '', quote);
-    if (!range) return false;
-    if (workspaceMode !== 'manuscript') {
-      pendingSelectionRef.current = {
-        chapterId: activeChapter.id,
-        start: range.start,
-        end: range.end,
-      };
-      setWorkspaceMode('manuscript');
-    } else {
-      window.requestAnimationFrame(() => {
-        applySelectionAndScroll(range.start, range.end);
-      });
+    if (workspaceMode === 'manuscript' && manuscriptEditorRef.current) {
+      return manuscriptEditorRef.current.locateQuote(quote);
     }
+    const plain = htmlToPlainText(activeChapter.content || '');
+    if (!findTextRange(plain, quote)) return false;
+    pendingEditorActionRef.current = {
+      chapterId: activeChapter.id,
+      kind: 'locate',
+      quote,
+      text: '',
+    };
+    setWorkspaceMode('manuscript');
     return true;
   };
 
@@ -1684,19 +1504,18 @@ export default function App() {
   ): boolean => {
     if (!activeChapter || isAnalyzingChapter) return false;
     if (expectedChapterId && activeChapter.id !== expectedChapterId) return false;
-    const current = activeChapter.content || '';
-    const range = findTextRange(current, quote);
-    if (!range) return false;
-    const next = current.slice(0, range.start) + replacement + current.slice(range.end);
-    pendingSelectionRef.current = {
-      chapterId: activeChapter.id,
-      start: range.start,
-      end: range.start + replacement.length,
-    };
-    if (workspaceMode !== 'manuscript') {
-      setWorkspaceMode('manuscript');
+    if (workspaceMode === 'manuscript' && manuscriptEditorRef.current) {
+      return manuscriptEditorRef.current.replaceQuote(quote, replacement);
     }
-    updateActiveChapter({ content: next });
+    const plain = htmlToPlainText(activeChapter.content || '');
+    if (!findTextRange(plain, quote)) return false;
+    pendingEditorActionRef.current = {
+      chapterId: activeChapter.id,
+      kind: 'replace',
+      quote,
+      text: replacement,
+    };
+    setWorkspaceMode('manuscript');
     return true;
   };
 
@@ -1716,102 +1535,50 @@ export default function App() {
 
   useEffect(() => {
     setMentionIndex(0);
-  }, [mentionState?.query, mentionState?.start]);
+  }, [mentionState?.query, mentionState?.from]);
 
   useEffect(() => {
     setMentionState(null);
   }, [activeChapterId, activeProjectId]);
 
-  const updateMentionFromCaret = useCallback(
-    (el: HTMLTextAreaElement, value: string) => {
-      if (nodes.length === 0) {
-        setMentionState(null);
-        return;
-      }
-      const caret = el.selectionStart ?? value.length;
-      const before = value.slice(0, caret);
-      const atIdx = before.lastIndexOf('@');
-      if (atIdx < 0) {
-        setMentionState(null);
-        return;
-      }
-      if (atIdx > 0 && !/[\s([{“"'\-–—]/.test(before[atIdx - 1])) {
-        setMentionState(null);
-        return;
-      }
-      const query = before.slice(atIdx + 1);
-      if (query.includes('\n') || query.includes('@') || query.length > 40) {
-        setMentionState(null);
-        return;
-      }
-      const coords = getCaretViewportCoords(el, caret);
-      setMentionState({
-        start: atIdx,
-        end: caret,
-        query,
-        top: coords.top,
-        left: coords.left,
-      });
-    },
-    [nodes.length]
-  );
-
   const selectMentionNode = useCallback(
     (node: StoryNode) => {
       if (!activeChapter || !mentionState) return;
-      const current = activeChapter.content || '';
-      const before = current.slice(0, mentionState.start);
-      const after = current.slice(mentionState.end);
-      const needsTrailingSpace = after.length === 0 || !/^[\s.,!?;:)\]”"']/.test(after);
-      const inserted = needsTrailingSpace ? `${node.name} ` : node.name;
-      const nextContent = `${before}${inserted}${after}`;
-      const nextCaret = mentionState.start + inserted.length;
+      manuscriptEditorRef.current?.selectMentionRange(
+        mentionState.from,
+        mentionState.to,
+        node.name
+      );
       setMentionState(null);
-      updateActiveChapter({ content: nextContent });
-      window.requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-        }
-      });
     },
-    [activeChapter, mentionState, updateActiveChapter]
+    [activeChapter, mentionState]
   );
 
-  // Preserve native Tab / Shift+Tab focus navigation; handle @mention navigation and Ctrl+] indent
-  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (mentionState) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
+  const handleMentionKeyDown = useCallback(
+    (key: 'ArrowDown' | 'ArrowUp' | 'Enter' | 'Tab' | 'Escape'): boolean => {
+      if (!mentionState) return false;
+      if (key === 'Escape') {
         setMentionState(null);
-        return;
+        return true;
       }
-      if (mentionMatches.length > 0) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          setMentionIndex((i) => (i + 1) % mentionMatches.length);
-          return;
-        }
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          setMentionIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
-          return;
-        }
-        if (e.key === 'Enter' || e.key === 'Tab') {
-          e.preventDefault();
-          const chosen = mentionMatches[Math.min(mentionIndex, mentionMatches.length - 1)];
-          if (chosen) selectMentionNode(chosen);
-          return;
-        }
+      if (mentionMatches.length === 0) return false;
+      if (key === 'ArrowDown') {
+        setMentionIndex((i) => (i + 1) % mentionMatches.length);
+        return true;
       }
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === ']' && prefs.tabIndent) {
-      e.preventDefault();
-      handleInsertText('    ', activeChapter?.id);
-    }
-  };
+      if (key === 'ArrowUp') {
+        setMentionIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+        return true;
+      }
+      if (key === 'Enter' || key === 'Tab') {
+        const chosen = mentionMatches[Math.min(mentionIndex, mentionMatches.length - 1)];
+        if (chosen) selectMentionNode(chosen);
+        return true;
+      }
+      return false;
+    },
+    [mentionIndex, mentionMatches, mentionState, selectMentionNode]
+  );
 
   const toggleLeftSidebar = () => {
     setShowLeft((prev) => {
@@ -1830,7 +1597,7 @@ export default function App() {
   };
 
   const words = countWords(activeChapter?.content || '');
-  const chars = (activeChapter?.content || '').length;
+  const chars = htmlToPlainText(activeChapter?.content || '').length;
   const paragraphs = countParagraphs(activeChapter?.content || '');
   const readMins = estimateReadingMinutes(words);
 
@@ -1920,6 +1687,7 @@ export default function App() {
           onOpenAuth={() => setAuthModalOpen(true)}
           onOpenProfile={() => setProfileModalOpen(true)}
           onLogout={handleLogout}
+          onOpenExport={() => setExportModalOpen(true)}
           onClose={() => setShowLeft(false)}
           locked={isAnalyzingChapter}
         />
@@ -2117,6 +1885,17 @@ export default function App() {
               </button>
             )}
 
+            {activeProject && (
+              <button
+                type="button"
+                className="icon-btn bordered"
+                title="Xuất bản thảo (PDF, Word, Markdown, HTML, TXT)"
+                onClick={() => setExportModalOpen(true)}
+              >
+                <Download size={14} />
+              </button>
+            )}
+
             {activeChapter && (
               <button
                 type="button"
@@ -2276,38 +2055,27 @@ export default function App() {
               )}
 
               <div className="manuscript-wrap">
-                <textarea
-                  ref={textareaRef}
-                  className={`manuscript-textarea font-${prefs.font}`}
-                  style={{
-                    fontSize: `${prefs.fontSize}px`,
-                    lineHeight: prefs.lineHeight,
-                    opacity: isAnalyzingChapter ? 0.72 : 1,
-                  }}
+                <ManuscriptEditor
+                  ref={manuscriptEditorRef}
+                  chapterId={activeChapter.id}
+                  content={activeChapter.content || ''}
+                  fontClass={`font-${prefs.font}`}
+                  fontSize={prefs.fontSize}
+                  lineHeight={prefs.lineHeight}
                   readOnly={isAnalyzingChapter}
-                  value={activeChapter.content || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    updateActiveChapter({ content: val });
-                    updateMentionFromCaret(e.currentTarget, val);
-                  }}
-                  onClick={(e) => updateMentionFromCaret(e.currentTarget, e.currentTarget.value)}
-                  onKeyUp={(e) => {
-                    if (
-                      e.key === 'ArrowLeft' ||
-                      e.key === 'ArrowRight' ||
-                      e.key === 'Home' ||
-                      e.key === 'End'
-                    ) {
-                      updateMentionFromCaret(e.currentTarget, e.currentTarget.value);
+                  tabIndent={prefs.tabIndent}
+                  scrollContainerRef={manuscriptScrollRef}
+                  mentionActive={Boolean(mentionState)}
+                  hasMentionCandidates={mentionMatches.length > 0}
+                  onChangeContent={(nextHtml) => updateActiveChapter({ content: nextHtml })}
+                  onMentionStateChange={(nextMention) => {
+                    if (nodes.length === 0) {
+                      setMentionState(null);
+                      return;
                     }
+                    setMentionState(nextMention);
                   }}
-                  onBlur={() => {
-                    window.setTimeout(() => setMentionState(null), 120);
-                  }}
-                  onKeyDown={handleTextareaKeyDown}
-                  placeholder="Bắt đầu viết câu chuyện của bạn tại đây... (Gõ @ để ping nhân vật/địa điểm, Ctrl+] thụt đầu dòng, Ctrl+S lưu)"
-                  spellCheck
+                  onMentionKeyDown={handleMentionKeyDown}
                 />
               </div>
             </article>
@@ -2336,7 +2104,7 @@ export default function App() {
             <span>~{readMins} phút đọc</span>
           </div>
           <div>
-            <span>@tên ping thực thể · Ctrl+] thụt dòng · Ctrl+S lưu · Ctrl+Shift+F tập trung</span>
+            <span>Bôi đen để định dạng · @tên ping thực thể · Ctrl+S lưu · Ctrl+Shift+F tập trung</span>
           </div>
         </footer>
       </main>
@@ -2439,6 +2207,15 @@ export default function App() {
         onUserUpdated={handleUserUpdated}
         onLogout={handleLogout}
         onNotify={notify}
+      />
+
+      <ExportModal
+        open={exportModalOpen}
+        project={activeProject}
+        chapters={chapters}
+        activeChapter={activeChapter}
+        onNotify={notify}
+        onClose={() => setExportModalOpen(false)}
       />
 
       {toast && <div className="toast">{toast}</div>}

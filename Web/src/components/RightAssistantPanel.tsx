@@ -22,6 +22,7 @@ import {
 import { webApi } from '../services/api';
 import { webStorage } from '../services/storage';
 import { normalizeSafeHttpUrl } from '../utils/outlineAiGuard';
+import { htmlToPlainText } from '../utils/richText';
 import type {
   AIChatMessage,
   AuthUser,
@@ -255,7 +256,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   }, [nodes, worldQuery, worldType]);
 
   const handleAnalyze = async (forceRefresh = false) => {
-    if (!activeChapter || !activeChapter.content.trim()) {
+    const plainActiveText = htmlToPlainText(activeChapter?.content || '');
+    if (!activeChapter || !plainActiveText.trim()) {
       setAnalysisError('Hãy viết ít nhất vài câu trước khi kiểm tra chương.');
       return;
     }
@@ -273,12 +275,15 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         projectTitle: activeProject?.title || 'Truyện chưa đặt tên',
         chapterNumber: activeChapter.chapterNumber,
         chapterTitle: activeChapter.title,
-        chapterText: activeChapter.content,
+        chapterText: plainActiveText,
         nodes,
         links,
         chapters: chapters.map((c) => ({
           ...c,
-          content: c.id === activeChapter.id ? activeChapter.content : (c.content || '').slice(0, 1200),
+          content:
+            c.id === activeChapter.id
+              ? plainActiveText
+              : htmlToPlainText(c.content || '').slice(0, 1200),
         })),
         forceRefresh,
       });
@@ -346,7 +351,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     onAiTaskChange?.('Trợ lý AI');
 
     try {
-      const chapterExcerpt = (activeChapter?.content || '').slice(-3500);
+      const chapterExcerpt = htmlToPlainText(activeChapter?.content || '').slice(-3500);
       const contextualPrompt = activeChapter
         ? `[Ngữ cảnh đang viết — ${activeChapter.title || `Chương ${activeChapter.chapterNumber}`}]\n${
             chapterExcerpt ? `Nội dung gần nhất:\n"""\n${chapterExcerpt}\n"""\n\n` : ''

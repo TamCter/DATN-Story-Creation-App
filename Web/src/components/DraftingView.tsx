@@ -36,6 +36,7 @@ import {
   formatOutlineReferencesForPrompt,
   selectRelevantNodesForChapter,
 } from '../utils/outlineAiGuard';
+import { htmlToPlainText } from '../utils/richText';
 import { countWords } from '../utils/text';
 
 interface DraftingViewProps {
@@ -797,7 +798,9 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         ? `Version ${nextNum} — Lấy từ bản chính`
         : `Version ${nextNum} — Tự viết`,
       source: 'user',
-      content: seedFromManuscript ? chapter.content || '' : activeVersion?.content || '',
+      content: seedFromManuscript
+        ? htmlToPlainText(chapter.content || '')
+        : activeVersion?.content || '',
       createdAt: now,
       updatedAt: now,
     };
@@ -898,7 +901,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         .sort((a, b) => a.chapterNumber - b.chapterNumber)
         .pop();
       if (prevChapter) {
-        let prevText = (prevChapter.content || '').trim();
+        let prevText = htmlToPlainText(prevChapter.content || '').trim();
         if (!prevText) {
           const prevStore = webStorage.getChapterDraftVersions(prevChapter.id);
           const latestPrevDraft = prevStore.versions[prevStore.versions.length - 1];
@@ -1071,7 +1074,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       return;
     }
     if (
-      chapter.content.trim().length > 0 &&
+      htmlToPlainText(chapter.content || '').trim().length > 0 &&
       !window.confirm(
         `Ghi đè nội dung Bản chính của "${chapter.title || `Chương ${chapter.chapterNumber}`}" bằng Version ${activeVersion.versionNumber}?`
       )
@@ -1373,7 +1376,7 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
                 >
                   <PenLine size={13} /> Tự viết Version 1
                 </button>
-                {chapter.content.trim().length > 0 && (
+                {htmlToPlainText(chapter.content || '').trim().length > 0 && (
                   <button
                     type="button"
                     className="icon-btn bordered"
