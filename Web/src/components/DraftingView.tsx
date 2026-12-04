@@ -376,6 +376,22 @@ function buildOutlineContextBlock(
         if (ev) sub.push(`Sự kiện & Mục đích: ${ev}`);
         if (sc.microResult?.trim()) sub.push(`Kết quả nhỏ: ${sc.microResult.trim()}`);
         if (sc.transition?.trim()) sub.push(`Chuyển cảnh: ${sc.transition.trim()}`);
+        if (sc.eventType?.trim()) sub.push(`Loại sự kiện: ${sc.eventType.trim()}`);
+        if (sc.importance?.trim()) sub.push(`Mức độ: ${sc.importance.trim()}`);
+        if (sc.eventStatus?.trim()) sub.push(`Trạng thái: ${sc.eventStatus.trim()}`);
+        if (sc.time?.trim()) sub.push(`Thời gian: ${sc.time.trim()}`);
+        if (sc.location?.trim()) sub.push(`Địa điểm sự kiện: ${sc.location.trim()}`);
+        if (sc.arcName?.trim()) sub.push(`Cung truyện: ${sc.arcName.trim()}`);
+        if (sc.cause?.trim()) sub.push(`Nguyên nhân: ${sc.cause.trim()}`);
+        if (sc.conflict?.trim()) sub.push(`Xung đột: ${sc.conflict.trim()}`);
+        if (sc.outcome?.trim()) sub.push(`Kết quả trực tiếp: ${sc.outcome.trim()}`);
+        if (sc.consequences?.trim()) sub.push(`Hệ quả: ${sc.consequences.trim()}`);
+        if (sc.impact?.trim()) sub.push(`Tác động: ${sc.impact.trim()}`);
+        if (sc.characterRoles?.trim()) sub.push(`Vai trò nhân vật: ${sc.characterRoles.trim()}`);
+        if (sc.itemsInvolved?.length) sub.push(`Vật phẩm: ${sc.itemsInvolved.join(', ')}`);
+        if (sc.factionsInvolved?.length) sub.push(`Tổ chức: ${sc.factionsInvolved.join(', ')}`);
+        if (sc.timelineType?.trim()) sub.push(`Dòng thời gian: ${sc.timelineType.trim()}`);
+        if (sc.duration?.trim()) sub.push(`Thời lượng: ${sc.duration.trim()}`);
         return `  ${idx + 1}. ${sc.title || `Cảnh ${idx + 1}`}${sub.length ? `\n     - ${sub.join('\n     - ')}` : ''}`;
       })
       .join('\n');
@@ -393,11 +409,23 @@ function buildOutlineContextBlock(
         `  ${idx + 1}. ${event.name}`,
         event.sequenceOrder && `thứ tự: ${event.sequenceOrder}`,
         event.eventType && `loại: ${event.eventType}`,
+        event.importance && `mức độ: ${event.importance}`,
+        event.status && `trạng thái: ${event.status}`,
+        event.time && `thời gian: ${event.time}`,
+        event.arcName && `arc: ${event.arcName}`,
+        event.timelineType && `dòng thời gian: ${event.timelineType}`,
+        event.duration && `thời lượng: ${event.duration}`,
         event.desc && `diễn biến: ${event.desc}`,
         event.charactersInvolved && `nhân vật: ${event.charactersInvolved}`,
+        event.characterRoles && `vai trò: ${event.characterRoles}`,
+        event.itemsInvolved && `vật phẩm: ${event.itemsInvolved}`,
+        event.factionsInvolved && `tổ chức: ${event.factionsInvolved}`,
         event.location && `địa điểm: ${event.location}`,
+        event.cause && `nguyên nhân: ${event.cause}`,
+        event.conflict && `xung đột: ${event.conflict}`,
         event.outcome && `kết quả: ${event.outcome}`,
         event.consequences && `hệ quả: ${event.consequences}`,
+        event.impact && `tác động: ${event.impact}`,
       ]
         .filter(Boolean)
         .join(' | ')

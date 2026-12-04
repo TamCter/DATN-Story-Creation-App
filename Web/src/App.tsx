@@ -1515,15 +1515,26 @@ export default function App() {
           desc: descParts.join('\n'),
           chapter: chapterId,
           outlineSceneId: scene.id,
-          eventType: 'Khác',
-          arcName: chapterTitle,
+          eventType: scene.eventType || 'Khác',
+          importance: scene.importance || '',
+          status: scene.eventStatus || 'Chưa diễn ra',
+          time: scene.time || '',
+          location: scene.location || '',
+          arcName: scene.arcName || chapterTitle,
           sequenceOrder: String(index + 1),
           charactersInvolved: JSON.stringify(characters),
-          characterRoles: (scene.povCharacter || '').trim()
+          characterRoles: scene.characterRoles?.trim() || ((scene.povCharacter || '').trim()
             ? `${(scene.povCharacter || '').trim()}: góc nhìn POV`
-            : '',
-          outcome: scene.microResult.trim(),
-          consequences: scene.transition.trim(),
+            : ''),
+          itemsInvolved: JSON.stringify(scene.itemsInvolved || []),
+          factionsInvolved: JSON.stringify(scene.factionsInvolved || []),
+          timelineType: scene.timelineType || '',
+          duration: scene.duration || '',
+          cause: scene.cause || '',
+          conflict: scene.conflict || '',
+          outcome: scene.outcome || scene.microResult,
+          consequences: scene.consequences || scene.transition,
+          impact: scene.impact || '',
         };
         const existing = nodesBySceneId.get(scene.id);
         try {

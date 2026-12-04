@@ -94,6 +94,8 @@ export interface StoryNode {
   characterRoles?: string;
   itemsInvolved?: string;
   factionsInvolved?: string;
+  timelineType?: string;
+  duration?: string;
   x?: number;
   y?: number;
 }
@@ -245,6 +247,22 @@ export interface OutlineScene {
   eventAndPurpose: string;
   microResult: string;
   transition: string;
+  eventType?: string;
+  importance?: string;
+  eventStatus?: string;
+  time?: string;
+  location?: string;
+  arcName?: string;
+  cause?: string;
+  conflict?: string;
+  outcome?: string;
+  consequences?: string;
+  impact?: string;
+  characterRoles?: string;
+  itemsInvolved?: string[];
+  factionsInvolved?: string[];
+  timelineType?: string;
+  duration?: string;
   /** Legacy field kept for backward compatibility */
   summary?: string;
 }

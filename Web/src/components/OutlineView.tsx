@@ -40,6 +40,9 @@ import {
   truncateCompact,
 } from '../utils/outlineAiGuard';
 import {
+  EVENT_IMPORTANCE_OPTIONS,
+  EVENT_STATUS_OPTIONS,
+  EVENT_TYPE_OPTIONS,
   calculateAgeFromDob,
   formatDateDDMMYYYY,
   parseStringList,
@@ -521,6 +524,13 @@ function scenesToRoughEventsText(scenes: OutlineScene[]): string {
     .join('\n');
 }
 
+function parseSceneFieldList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return parseStringList(value.filter((item): item is string => typeof item === 'string'));
+  }
+  return typeof value === 'string' ? parseStringList(value) : [];
+}
+
 function isDefaultChapterTitle(title: string, chapterNumber: number): boolean {
   const trimmed = title.trim();
   if (!trimmed) return true;
@@ -673,6 +683,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       eventAndPurpose: '',
       microResult: '',
       transition: '',
+      eventType: '',
+      importance: '',
+      eventStatus: 'Chưa diễn ra',
+      time: '',
+      location: '',
+      arcName: '',
+      cause: '',
+      conflict: '',
+      outcome: '',
+      consequences: '',
+      impact: '',
+      characterRoles: '',
+      itemsInvolved: [],
+      factionsInvolved: [],
+      timelineType: '',
+      duration: '',
       summary: '',
     };
     updateChapterScenes(chapterId, [...current, newScene]);
@@ -693,6 +719,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         | 'eventAndPurpose'
         | 'microResult'
         | 'transition'
+        | 'eventType'
+        | 'importance'
+        | 'eventStatus'
+        | 'time'
+        | 'location'
+        | 'arcName'
+        | 'cause'
+        | 'conflict'
+        | 'outcome'
+        | 'consequences'
+        | 'impact'
+        | 'characterRoles'
+        | 'itemsInvolved'
+        | 'factionsInvolved'
+        | 'timelineType'
+        | 'duration'
       >
     >
   ) => {
@@ -1818,10 +1860,42 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             eventAndPurpose,
             microResult: typeof s.microResult === 'string' ? s.microResult.trim() : '',
             transition: typeof s.transition === 'string' ? s.transition.trim() : '',
+            eventType: typeof s.eventType === 'string' ? s.eventType.trim() : '',
+            importance: typeof s.importance === 'string' ? s.importance.trim() : '',
+            eventStatus:
+              typeof s.eventStatus === 'string' && s.eventStatus.trim()
+                ? s.eventStatus.trim()
+                : 'Chưa diễn ra',
+            time: typeof s.time === 'string' ? s.time.trim() : '',
+            location: typeof s.location === 'string' ? s.location.trim() : '',
+            arcName: typeof s.arcName === 'string' ? s.arcName.trim() : '',
+            cause: typeof s.cause === 'string' ? s.cause.trim() : '',
+            conflict: typeof s.conflict === 'string' ? s.conflict.trim() : '',
+            outcome: typeof s.outcome === 'string' ? s.outcome.trim() : '',
+            consequences: typeof s.consequences === 'string' ? s.consequences.trim() : '',
+            impact: typeof s.impact === 'string' ? s.impact.trim() : '',
+            characterRoles:
+              typeof s.characterRoles === 'string' ? s.characterRoles.trim() : '',
+            itemsInvolved: parseSceneFieldList(s.itemsInvolved),
+            factionsInvolved: parseSceneFieldList(s.factionsInvolved),
+            timelineType: typeof s.timelineType === 'string' ? s.timelineType.trim() : '',
+            duration: typeof s.duration === 'string' ? s.duration.trim() : '',
             summary: eventAndPurpose,
           };
         })
-        .filter((s) => Boolean(s.eventAndPurpose || s.setting || s.settingAndCast || s.microResult));
+        .filter((s) =>
+          Boolean(
+            s.eventAndPurpose ||
+              s.setting ||
+              s.settingAndCast ||
+              s.microResult ||
+              s.cause ||
+              s.conflict ||
+              s.outcome ||
+              s.consequences ||
+              s.impact
+          )
+        );
 
       const validAxis: ChapterAxisType | undefined =
         parsed.axisType === 'time_space' ||
@@ -2972,6 +3046,231 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                     />
                                   </div>
                                 </div>
+
+                                <details className="outline-field outline-field-full" style={{ marginTop: 10 }}>
+                                  <summary
+                                    className="outline-label"
+                                    style={{ cursor: 'pointer', color: 'var(--accent)' }}
+                                  >
+                                    Thông tin sự kiện (được lưu cùng cảnh)
+                                  </summary>
+                                  <div className="outline-grid" style={{ marginTop: 8 }}>
+                                    <div className="outline-field">
+                                      <label className="outline-label">Phân loại sự kiện</label>
+                                      <select
+                                        className="select-input"
+                                        disabled={chapterLocked}
+                                        value={scene.eventType || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            eventType: e.target.value,
+                                          })
+                                        }
+                                      >
+                                        <option value="">-- Chọn phân loại --</option>
+                                        {EVENT_TYPE_OPTIONS.map((option) => (
+                                          <option key={option.value} value={option.value}>
+                                            {option.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Mức độ quan trọng</label>
+                                      <select
+                                        className="select-input"
+                                        disabled={chapterLocked}
+                                        value={scene.importance || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            importance: e.target.value,
+                                          })
+                                        }
+                                      >
+                                        <option value="">-- Chọn mức độ --</option>
+                                        {EVENT_IMPORTANCE_OPTIONS.map((option) => (
+                                          <option key={option.value} value={option.value}>
+                                            {option.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Trạng thái sự kiện</label>
+                                      <select
+                                        className="select-input"
+                                        disabled={chapterLocked}
+                                        value={scene.eventStatus || 'Chưa diễn ra'}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            eventStatus: e.target.value,
+                                          })
+                                        }
+                                      >
+                                        {EVENT_STATUS_OPTIONS.map((option) => (
+                                          <option key={option.value} value={option.value}>
+                                            {option.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Ngày diễn ra (DD/MM/YYYY)</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={scene.time || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            time: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Để trống nếu chưa xác định"
+                                      />
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Địa điểm sự kiện</label>
+                                      <input
+                                        className="text-input"
+                                        list={`scene-locations-${scene.id}`}
+                                        disabled={chapterLocked}
+                                        value={scene.location || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            location: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Tên địa điểm trong thế giới"
+                                      />
+                                      <datalist id={`scene-locations-${scene.id}`}>
+                                        {nodes
+                                          .filter((node) => node.type === 'location')
+                                          .map((node) => (
+                                            <option key={node.id} value={node.name} />
+                                          ))}
+                                      </datalist>
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Cung truyện (Arc)</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={scene.arcName || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            arcName: e.target.value,
+                                          })
+                                        }
+                                        placeholder={ch.title}
+                                      />
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Loại dòng thời gian</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={scene.timelineType || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            timelineType: e.target.value,
+                                          })
+                                        }
+                                        placeholder="VD: Hiện tại, hồi tưởng"
+                                      />
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Thời lượng</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={scene.duration || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            duration: e.target.value,
+                                          })
+                                        }
+                                        placeholder="VD: 2 giờ, ba ngày"
+                                      />
+                                    </div>
+
+                                    {([
+                                      ['cause', 'Nguyên nhân / Ngòi nổ', 'Điều gì dẫn đến sự kiện này?'],
+                                      ['conflict', 'Xung đột chính', 'Mục tiêu hoặc lực lượng đối đầu trong sự kiện'],
+                                      ['outcome', 'Kết quả trực tiếp', 'Kết quả cụ thể của sự kiện'],
+                                      ['consequences', 'Hệ quả / Thay đổi trạng thái', 'Điều gì thay đổi sau sự kiện?'],
+                                      ['impact', 'Tác động lâu dài', 'Ảnh hưởng đến mạch truyện về sau'],
+                                    ] as const).map(([field, label, placeholder]) => (
+                                      <div className="outline-field" key={field}>
+                                        <label className="outline-label">{label}</label>
+                                        <AutoGrowTextarea
+                                          className="outline-textarea"
+                                          rows={2}
+                                          readOnly={chapterLocked}
+                                          disabled={chapterLocked}
+                                          value={scene[field] || ''}
+                                          onChange={(e) =>
+                                            handleUpdateScene(ch.id, chOutline, scene.id, {
+                                              [field]: e.target.value,
+                                            })
+                                          }
+                                          placeholder={placeholder}
+                                        />
+                                      </div>
+                                    ))}
+
+                                    <div className="outline-field outline-field-full">
+                                      <label className="outline-label">Vai trò nhân vật trong sự kiện</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={scene.characterRoles || ''}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            characterRoles: e.target.value,
+                                          })
+                                        }
+                                        placeholder="VD: An: chủ động; Bình: chứng kiến"
+                                      />
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Vật phẩm liên quan</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={(scene.itemsInvolved || []).join(', ')}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            itemsInvolved: parseStringList(e.target.value),
+                                          })
+                                        }
+                                        placeholder="Tên vật phẩm, phân cách bằng dấu phẩy"
+                                      />
+                                    </div>
+
+                                    <div className="outline-field">
+                                      <label className="outline-label">Tổ chức / Phe phái liên quan</label>
+                                      <input
+                                        className="text-input"
+                                        disabled={chapterLocked}
+                                        value={(scene.factionsInvolved || []).join(', ')}
+                                        onChange={(e) =>
+                                          handleUpdateScene(ch.id, chOutline, scene.id, {
+                                            factionsInvolved: parseStringList(e.target.value),
+                                          })
+                                        }
+                                        placeholder="Tên tổ chức, phân cách bằng dấu phẩy"
+                                      />
+                                    </div>
+                                  </div>
+                                </details>
                               </div>
                             ))}
                           </div>

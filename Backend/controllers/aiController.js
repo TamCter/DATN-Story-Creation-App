@@ -317,6 +317,8 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
+   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), eventStatus (mặc định "Chưa diễn ra"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles, itemsInvolved (mảng), factionsInvolved (mảng), timelineType và duration.
+   - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; để chuỗi rỗng / mảng rỗng nếu chưa có căn cứ. characters là danh sách nhân vật tham gia.
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
 
@@ -335,7 +337,23 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "povCharacter": "Tên nhân vật giữ góc nhìn POV (hoặc rỗng nếu toàn tri)",
       "eventAndPurpose": "Sự kiện chính diễn ra và mục đích kể chuyện của cảnh",
       "microResult": "Kết quả nhỏ: thông tin thu được hoặc chuyển biến tâm lý/quan hệ",
-      "transition": "Cách chuyển sang cảnh sau"
+      "transition": "Cách chuyển sang cảnh sau",
+      "eventType": "Một giá trị chính xác trong danh sách eventType ở trên",
+      "importance": "Nút thắt chính | Bước ngoặt | Gieo mầm | Sự kiện phụ",
+      "eventStatus": "Chưa diễn ra",
+      "time": "",
+      "location": "",
+      "arcName": "",
+      "cause": "",
+      "conflict": "",
+      "outcome": "",
+      "consequences": "",
+      "impact": "",
+      "characterRoles": "",
+      "itemsInvolved": [],
+      "factionsInvolved": [],
+      "timelineType": "",
+      "duration": ""
     }
   ],
   "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp",
@@ -2608,18 +2626,46 @@ async function analyzeChapterText(req, res, next) {
     const safeChapters = Array.isArray(chapters)
       ? chapters.filter((c) => c && typeof c === 'object')
       : [];
+    const cleanSceneField = (value, maxLen) =>
+      typeof value === 'string' ? value.trim().slice(0, maxLen) : '';
+    const cleanSceneList = (value) => {
+      const items = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+          ? value.split(/[,;\n]+/)
+          : [];
+      return items
+        .filter((item) => typeof item === 'string')
+        .slice(0, 30)
+        .map((item) => item.trim().slice(0, 120))
+        .filter(Boolean);
+    };
     const safeChapterScenes = Array.isArray(chapterScenes)
       ? chapterScenes.slice(0, 100).filter((scene) => scene && typeof scene === 'object').map((scene, idx) => ({
           id: String(scene.id || `scene-${idx + 1}`).slice(0, 120),
-          title: String(scene.title || '').slice(0, 300),
-          setting: String(scene.setting || scene.settingAndCast || '').slice(0, 800),
-          characters: Array.isArray(scene.characters)
-            ? scene.characters.filter((name) => typeof name === 'string').slice(0, 30).map((name) => name.slice(0, 120))
-            : [],
-          povCharacter: String(scene.povCharacter || '').slice(0, 120),
-          eventAndPurpose: String(scene.eventAndPurpose || scene.summary || '').slice(0, 1200),
-          microResult: String(scene.microResult || '').slice(0, 800),
-          transition: String(scene.transition || '').slice(0, 500),
+          title: cleanSceneField(scene.title, 300),
+          setting: cleanSceneField(scene.setting || scene.settingAndCast, 800),
+          characters: cleanSceneList(scene.characters),
+          povCharacter: cleanSceneField(scene.povCharacter, 120),
+          eventAndPurpose: cleanSceneField(scene.eventAndPurpose || scene.summary, 1200),
+          microResult: cleanSceneField(scene.microResult, 800),
+          transition: cleanSceneField(scene.transition, 500),
+          eventType: cleanSceneField(scene.eventType, 100),
+          importance: cleanSceneField(scene.importance, 100),
+          eventStatus: cleanSceneField(scene.eventStatus, 100),
+          time: cleanSceneField(scene.time, 40),
+          location: cleanSceneField(scene.location, 200),
+          arcName: cleanSceneField(scene.arcName, 200),
+          cause: cleanSceneField(scene.cause, 800),
+          conflict: cleanSceneField(scene.conflict, 800),
+          outcome: cleanSceneField(scene.outcome, 800),
+          consequences: cleanSceneField(scene.consequences, 800),
+          impact: cleanSceneField(scene.impact, 800),
+          characterRoles: cleanSceneField(scene.characterRoles, 500),
+          itemsInvolved: cleanSceneList(scene.itemsInvolved),
+          factionsInvolved: cleanSceneList(scene.factionsInvolved),
+          timelineType: cleanSceneField(scene.timelineType, 100),
+          duration: cleanSceneField(scene.duration, 100),
         }))
       : [];
 
@@ -2707,6 +2753,8 @@ async function analyzeChapterText(req, res, next) {
         ...scene.characters,
         scene.povCharacter,
         scene.setting,
+        ...scene.itemsInvolved,
+        ...scene.factionsInvolved,
       ]
         .map((value) => String(value || '').trim())
         .filter(Boolean)
@@ -2939,12 +2987,22 @@ async function analyzeChapterText(req, res, next) {
         n.name,
         n.sequenceOrder && `thứ tự=#${n.sequenceOrder}`,
         n.eventType && `loại=${n.eventType}`,
+        n.importance && `mức độ=${n.importance}`,
+        n.status && `trạng thái=${n.status}`,
+        n.time && `thời gian=${n.time}`,
+        n.arcName && `arc=${n.arcName}`,
+        n.timelineType && `dòng thời gian=${n.timelineType}`,
+        n.duration && `thời lượng=${n.duration}`,
         n.location && `địa điểm=${n.location}`,
         n.cause && `nguyên nhân=${String(n.cause).slice(0, 180)}`,
         n.conflict && `xung đột=${String(n.conflict).slice(0, 180)}`,
         n.charactersInvolved && `nhân vật=${String(n.charactersInvolved).slice(0, 180)}`,
+        n.characterRoles && `vai trò=${String(n.characterRoles).slice(0, 180)}`,
+        n.itemsInvolved && `vật phẩm=${String(n.itemsInvolved).slice(0, 180)}`,
+        n.factionsInvolved && `tổ chức=${String(n.factionsInvolved).slice(0, 180)}`,
         n.outcome && `kết quả=${String(n.outcome).slice(0, 180)}`,
         n.consequences && `hệ quả=${String(n.consequences).slice(0, 180)}`,
+        n.impact && `tác động=${String(n.impact).slice(0, 180)}`,
         n.desc && `mô tả=${String(n.desc).slice(0, 240)}`,
       ].filter(Boolean).join(' | ')
     );
@@ -2956,6 +3014,22 @@ async function analyzeChapterText(req, res, next) {
         scene.eventAndPurpose && `sự kiện=${scene.eventAndPurpose}`,
         scene.microResult && `kết quả=${scene.microResult}`,
         scene.transition && `chuyển cảnh=${scene.transition}`,
+        scene.eventType && `loại=${scene.eventType}`,
+        scene.importance && `mức độ=${scene.importance}`,
+        scene.eventStatus && `trạng thái=${scene.eventStatus}`,
+        scene.time && `thời gian=${scene.time}`,
+        scene.location && `địa điểm=${scene.location}`,
+        scene.arcName && `arc=${scene.arcName}`,
+        scene.cause && `nguyên nhân=${scene.cause}`,
+        scene.conflict && `xung đột=${scene.conflict}`,
+        scene.outcome && `kết quả=${scene.outcome}`,
+        scene.consequences && `hệ quả=${scene.consequences}`,
+        scene.impact && `tác động=${scene.impact}`,
+        scene.characterRoles && `vai trò=${scene.characterRoles}`,
+        scene.itemsInvolved.length > 0 && `vật phẩm=${scene.itemsInvolved.join(', ')}`,
+        scene.factionsInvolved.length > 0 && `tổ chức=${scene.factionsInvolved.join(', ')}`,
+        scene.timelineType && `dòng thời gian=${scene.timelineType}`,
+        scene.duration && `thời lượng=${scene.duration}`,
       ].filter(Boolean);
       return `- ${idx + 1}. ${scene.title || `Cảnh ${idx + 1}`}${details.length ? ` | ${details.join(' | ')}` : ''}`;
     });
