@@ -33,6 +33,7 @@ import {
   buildCompressedChapterHistory,
   buildStoryCorePayload,
   extractTrailingWords,
+  formatOutlineReferencesForPrompt,
   selectRelevantNodesForChapter,
 } from '../utils/outlineAiGuard';
 import { countWords } from '../utils/text';
@@ -113,7 +114,7 @@ function rebaseAnnotationsForEdit(
     while (
       suffix < minLen - prefix &&
       prevContent.charCodeAt(prevContent.length - 1 - suffix) ===
-        nextContent.charCodeAt(nextContent.length - 1 - suffix)
+      nextContent.charCodeAt(nextContent.length - 1 - suffix)
     ) {
       suffix += 1;
     }
@@ -131,7 +132,7 @@ function rebaseAnnotationsForEdit(
     while (
       ambigDelStart > 0 &&
       prevContent.charCodeAt(ambigDelStart - 1) ===
-        prevContent.charCodeAt(ambigDelStart - 1 + delLen)
+      prevContent.charCodeAt(ambigDelStart - 1 + delLen)
     ) {
       ambigDelStart -= 1;
     }
@@ -325,13 +326,7 @@ function buildOutlineContextBlock(
   const maxRefChars = options?.maxRefChars;
   const includeRefs = maxRefChars === undefined || maxRefChars > 0;
   if (includeRefs) {
-    const refEntries: string[] = [];
-    if (projectOutline.realWorldRefs.trim()) {
-      refEntries.push(`- Tham khảo ngoài đời: ${projectOutline.realWorldRefs.trim()}`);
-    }
-    if (projectOutline.inspirationRefs.trim()) {
-      refEntries.push(`- Ref phong cách/tác phẩm khác: ${projectOutline.inspirationRefs.trim()}`);
-    }
+    const refEntries = formatOutlineReferencesForPrompt(projectOutline);
     if (refEntries.length > 0) {
       let remaining = maxRefChars ?? Number.POSITIVE_INFINITY;
       for (const entry of refEntries) {
@@ -524,10 +519,10 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       versions: baseVersions.map((v) =>
         v.id === targetVersionId
           ? {
-              ...v,
-              annotations: updater(Array.isArray(v.annotations) ? v.annotations : []),
-              updatedAt: now,
-            }
+            ...v,
+            annotations: updater(Array.isArray(v.annotations) ? v.annotations : []),
+            updatedAt: now,
+          }
           : v
       ),
     };
@@ -772,13 +767,13 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
 
   const hasChapterPreview = Boolean(
     axisDisplay ||
-      (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) ||
-      chapterOutline.roughEvents.trim() ||
-      chapterOutline.setting.trim() ||
-      chapterOutline.style.trim() ||
-      chapterOutline.characters.trim() ||
-      chapterOutline.logicNotes.trim() ||
-      chapterOutline.chapterSummary.trim()
+    (Array.isArray(chapterOutline.scenes) && chapterOutline.scenes.length > 0) ||
+    chapterOutline.roughEvents.trim() ||
+    chapterOutline.setting.trim() ||
+    chapterOutline.style.trim() ||
+    chapterOutline.characters.trim() ||
+    chapterOutline.logicNotes.trim() ||
+    chapterOutline.chapterSummary.trim()
   );
 
   const fallbackPremisePreview =
@@ -841,13 +836,13 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
       versions: baseVersions.map((v) =>
         v.id === activeVersion.id
           ? {
-              ...v,
-              content: nextContent,
-              annotations: Array.isArray(v.annotations)
-                ? rebaseAnnotationsForEdit(v.content, nextContent, v.annotations, editHint)
-                : v.annotations,
-              updatedAt: now,
-            }
+            ...v,
+            content: nextContent,
+            annotations: Array.isArray(v.annotations)
+              ? rebaseAnnotationsForEdit(v.content, nextContent, v.annotations, editHint)
+              : v.annotations,
+            updatedAt: now,
+          }
           : v
       ),
     };
@@ -968,8 +963,8 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
     const fullOutlineBlock =
       remainingRefBudget > 0
         ? buildOutlineContextBlock(project, chapter, outline, chapterOutline, {
-            maxRefChars: remainingRefBudget,
-          })
+          maxRefChars: remainingRefBudget,
+        })
         : coreOutlineBlock;
     const promptText = buildPromptWithOutline(fullOutlineBlock);
 
@@ -1528,9 +1523,8 @@ export const DraftingView: React.FC<DraftingViewProps> = ({
         {/* DRAFT PAPER EDITOR */}
         {activeVersion && (
           <article
-            className={`paper-sheet width-${prefs.pageWidth}${
-              prefs.paperStyle !== 'auto' ? ` paper-${prefs.paperStyle}` : ''
-            }`}
+            className={`paper-sheet width-${prefs.pageWidth}${prefs.paperStyle !== 'auto' ? ` paper-${prefs.paperStyle}` : ''
+              }`}
             style={{ maxWidth: '100%', minHeight: 460 }}
           >
             <div className="chapter-eyebrow" style={{ flexWrap: 'wrap', gap: 8 }}>

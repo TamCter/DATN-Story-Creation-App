@@ -45,6 +45,7 @@ import type {
   EditorFont,
   EditorPreferences,
   EditorTheme,
+  OutlineReferenceItem,
   PageWidthMode,
   PaperStyle,
   ProjectOutline,
@@ -55,6 +56,7 @@ import type {
   StoryProject,
   WorkspaceMode,
 } from './types/story';
+import { mergeOutlineReferenceItems } from './utils/outlineAiGuard';
 import { countParagraphs, countWords, estimateReadingMinutes } from './utils/text';
 
 type SaveStatus = 'saved' | 'saving' | 'local' | 'error';
@@ -711,6 +713,39 @@ export default function App() {
         webStorage.saveProjectOutline(originProjectId, next);
         scheduleOutlineServerSync(originProjectId, next, true);
       }
+    },
+    [scheduleOutlineServerSync]
+  );
+
+  const handleAddOutlineReferences = useCallback(
+    (targetProjectId: string, incomingRefs: Array<Omit<OutlineReferenceItem, 'id'>>): number => {
+      if (!targetProjectId || !Array.isArray(incomingRefs) || incomingRefs.length === 0) return 0;
+      const isActiveOwner =
+        activeProjectIdRef.current === targetProjectId &&
+        projectOutlineOwnerRef.current === targetProjectId;
+      const base = isActiveOwner
+        ? projectOutlineRef.current
+        : webStorage.getProjectOutline(targetProjectId);
+      const { merged, addedCount } = mergeOutlineReferenceItems(
+        Array.isArray(base.referenceItems) ? base.referenceItems : [],
+        incomingRefs
+      );
+      if (addedCount === 0) return 0;
+
+      const next: ProjectOutline = {
+        ...base,
+        referenceItems: merged,
+        updatedAt: Date.now(),
+        localRev: (base.localRev ?? base.syncedRev ?? 0) + 1,
+      };
+      const ok = webStorage.saveProjectOutline(targetProjectId, next);
+      if (isActiveOwner) {
+        projectOutlineRef.current = next;
+        setProjectOutline(next);
+        setOutlineSaveError(!ok);
+      }
+      scheduleOutlineServerSync(targetProjectId, next, true);
+      return addedCount;
     },
     [scheduleOutlineServerSync]
   );
@@ -2157,6 +2192,7 @@ export default function App() {
         onRefreshGraph={async () => {
           await handleRefreshGraphOnly();
         }}
+        onAddOutlineReferences={handleAddOutlineReferences}
         onSaveLocalNodes={(newNodes) => {
           setNodes((prev) => {
             const seen = new Set(

@@ -222,17 +222,22 @@ PHẠM VI TÁC VỤ (TÁCH BIỆT):
 - KHÔNG chia chương hay viết cảnh chi tiết (tác vụ đó do bộ phận Dàn ý Chương xử lý riêng).
 
 NHIỆM VỤ:
-Dựa trên ý tưởng của tác giả, tên dự án và bối cảnh hiện có (nếu có), hãy xây dựng hoặc hoàn thiện đúng 6 trường sau:
+Dựa trên ý tưởng của tác giả, tên dự án và bối cảnh hiện có (nếu có), hãy xây dựng hoặc hoàn thiện đúng 6 trường chuỗi và mảng referenceItems (tùy chọn) sau:
 1. premise: Ý tưởng & Tiền đề (Premise) — mâu thuẫn chính, câu hỏi trung tâm và "cú móc" (hook) hấp dẫn nhất của câu chuyện.
 2. worldSetting: Bối cảnh & Phương hướng (Setting & Tone) — không gian, thời gian và bầu không khí chủ đạo (đen tối, trong sáng, bình thường, thăng trầm, hài hước châm biếm...).
 3. writingStyle: Giọng văn & Ngôi kể (Voice & POV) — ngôi thứ nhất / ngôi thứ ba giới hạn hay toàn tri; nhịp điệu văn phong (gấp gáp, chậm rãi, thiên về nội tâm hay hành động).
 4. storyLogic: Luật lệ thế giới & Thuật ngữ — các quy tắc bất di bất dịch (hệ thống sức mạnh, luật pháp, công nghệ, địa lý) và giới hạn rõ ràng để không bịa thêm hay phá vỡ logic.
-5. realWorldRefs: Tham khảo sự kiện / kiến thức ngoài đời (nếu phù hợp) — nguồn lịch sử, khoa học, văn hóa gợi ý và mức độ áp dụng.
-6. inspirationRefs: Tham khảo phong cách / vibe từ các tác phẩm tương đồng (cấu trúc, không khí, mô-típ) để định hình chất liệu mà không trùng lặp ý tưởng.
+5. realWorldRefs: Tham khảo sự kiện / kiến thức ngoài đời (nếu có; có thể để ngắn gọn hoặc "" nếu đã tách chi tiết vào referenceItems).
+6. inspirationRefs: Tham khảo phong cách / vibe từ các tác phẩm tương đồng (có thể để ngắn gọn hoặc "" nếu đã tách chi tiết vào referenceItems).
+7. referenceItems: Mảng tối đa 6 thẻ Tài liệu tham khảo có cấu trúc (CHỈ tạo các mục thực sự cần thiết dựa trên ý tưởng/thể loại hoặc tài liệu tác giả nhắc tới; nếu KHÔNG có tài liệu tham khảo nào thì trả về mảng rỗng []):
+   - category: "real_world" (lịch sử, khoa học, văn hóa, kiến thức thực tế) hoặc "inspiration" (tác phẩm, phim, sách, phong cách tham chiếu)
+   - source: Tên nguồn lấy ref (VD: "Đại Việt sử ký toàn thư", "Wikipedia", "Tiểu thuyết Dune", "Nghiên cứu tâm lý học...")
+   - url: Đường dẫn http:// hoặc https:// CHỈ điền khi tác giả đã cung cấp link hoặc là URL gốc chắc chắn tồn tại (VD trang chính Wikipedia); TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác hãy để chuỗi rỗng ""
+   - note: Nội dung cụ thể, bối cảnh hoặc yếu tố được tham khảo từ nguồn đó.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
 - CHỈ trả về duy nhất một đối tượng JSON hợp lệ, KHÔNG bọc trong \`\`\`json, KHÔNG thêm lời giải thích ngoài JSON.
-- Đúng 6 khóa chuỗi: "premise", "worldSetting", "writingStyle", "storyLogic", "realWorldRefs", "inspirationRefs".
+- Đúng các khóa: "premise", "worldSetting", "writingStyle", "storyLogic", "realWorldRefs", "inspirationRefs", "referenceItems".
 - Viết bằng tiếng Việt tự nhiên, súc tích, rõ ý, giàu tính gợi mở cho tác giả phát triển thành nhiều chương.`;
 
 const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
@@ -259,7 +264,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "role": "NHÂN VẬT CHÍNH | NHÂN VẬT PHỤ | PHẢN DIỆN | ĐỐI THỦ | BẠN THÂN",
       "subType": "Phân loại phụ / Nghề nghiệp (VD: Kiếm sĩ, Pháp sư, Thám tử, Bác sĩ...)",
       "gender": "Nam | Nữ | Khác",
-      "dob": "dd/mm/yyyy (hoặc để trống nếu không rõ)",
+      "dob": "DD/MM/YYYY (VD: 15/08/2001 — hoặc để trống \"\" nếu không rõ)",
       "age": "Tuổi (VD: 22)",
       "birthplace": "Nơi sinh / xuất thân (nếu có)",
       "weapon": "Vũ khí / trang bị tiêu biểu (nếu có, phân cách bằng dấu phẩy)",
@@ -313,6 +318,7 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
+4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
 - CHỈ trả về duy nhất một đối tượng JSON hợp lệ, KHÔNG bọc trong \`\`\`json, KHÔNG thêm lời dẫn hay bình luận ngoài JSON.
@@ -332,7 +338,15 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "transition": "Cách chuyển sang cảnh sau"
     }
   ],
-  "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp"
+  "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp",
+  "suggestedReferences": [
+    {
+      "category": "real_world | inspiration",
+      "source": "Tên nguồn lấy ref (bỏ trống nếu không rõ)",
+      "url": "Đường dẫn https://... nếu có trong yêu cầu hoặc chắc chắn tồn tại, ngược lại để chuỗi rỗng \"\"",
+      "note": "Nội dung / chi tiết cần tham khảo cho chương"
+    }
+  ]
 }`;
 
 const WEB_DRAFT_WRITE_PROMPT = `Bạn là tiểu thuyết gia tiếng Việt chuyên chuyển thể dàn ý và danh sách từng cảnh thành bản nháp văn xuôi hoàn chỉnh (Version 1).
@@ -2908,6 +2922,7 @@ Phân loại mức độ severity:
   + Thực thể liên quan: "charactersInvolved" (mảng tên nhân vật tham gia để nối PARTICIPATED_IN), "characterRoles" (vai trò ngắn từng nhân vật), "itemsInvolved" (chỉ liệt kê tên các vật phẩm nhân vật tham gia thực sự mang theo/sử dụng trong sự kiện để hiển thị chuỗi Vật phẩm <--Sở hữu-- Nhân vật --Tham gia--> Sự kiện), "factionsInvolved" (chỉ liệt kê tên các tổ chức liên quan qua nhân vật tham gia để hiển thị chuỗi Tổ chức <--Tổ chức-- Nhân vật --Tham gia--> Sự kiện).
 - "characterStatusChanges": CHỈ ghi nhận khi diễn biến hiện tại trong chương thực sự làm nhân vật chuyển sang "Đã chết" hoặc "Hồi sinh" (không ghi vì hồi tưởng hay tin đồn).
 - "itemStatusChanges": CHỈ ghi nhận khi diễn biến hiện tại trong chương thực sự làm vật phẩm bị đánh rơi / đánh mất ("Thất lạc"), bị phá hủy ("Đã phá hủy"), bị hư hại ("Hư hại"), hoặc được chuyển giao / thu hồi về chủ mới ("Nguyên vẹn"). Ghi rõ previousOwner (chủ cũ nếu có), newHolderOrLocation (địa điểm đánh rơi hoặc chủ sở hữu mới, hoặc "" nếu không rõ), statusEvent và reason.
+- "suggestedReferences": CHỈ trích xuất khi văn bản chương thực sự nhắc tới hoặc dựa trên kiến thức/sự kiện thực tế (lịch sử, văn hóa, khoa học, nghề nghiệp chuyên môn), trích dẫn tác phẩm/phong cách tham chiếu, hoặc chứa đường dẫn URL. Nếu chương không có yếu tố tham khảo rõ ràng thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — chỉ điền "url" nếu xuất hiện trong văn bản chương hoặc chắc chắn tồn tại, ngược lại để chuỗi rỗng "".
 
 DỮ LIỆU ĐỒ THỊ HIỆN TẠI CỦA DỰ ÁN:
 [Các chương trước]
@@ -3017,6 +3032,14 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       "newHolderOrLocation": "<Tên địa điểm đánh rơi hoặc chủ sở hữu mới, hoặc chuỗi rỗng>",
       "statusEvent": "<Tên sự kiện gây ra thay đổi>",
       "reason": "<Lý do ngắn gọn theo văn bản chương>"
+    }
+  ],
+  "suggestedReferences": [
+    {
+      "category": "real_world | inspiration",
+      "source": "<Tên nguồn lấy ref: sách, sự kiện lịch sử, tài liệu, tác phẩm, website...>",
+      "url": "<Đường dẫn http(s)://... nếu có trong văn bản chương hoặc chắc chắn tồn tại; nếu không chắc để chuỗi rỗng \"\">",
+      "note": "<Chi tiết kiến thức, hình ảnh hoặc yếu tố được trích dẫn / tham khảo trong chương>"
     }
   ]
 }
@@ -3289,6 +3312,40 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         reason: cleanField(ic.reason),
       }));
 
+    const seenRefKeys = new Set();
+    const suggestedReferences = (
+      Array.isArray(parsed.suggestedReferences) ? parsed.suggestedReferences : []
+    )
+      .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+      .map((r) => {
+        const category = r.category === 'inspiration' ? 'inspiration' : 'real_world';
+        const source = cleanField(r.source);
+        const rawUrl = cleanField(r.url);
+        let url = '';
+        if (rawUrl && /^https?:\/\//i.test(rawUrl) && !/\s/.test(rawUrl)) {
+          try {
+            const parsedUrl = new URL(rawUrl);
+            if ((parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') && parsedUrl.hostname) {
+              url = parsedUrl.href;
+            }
+          } catch {
+            url = '';
+          }
+        }
+        const note = cleanField(r.note) || cleanField(r.desc);
+        return { category, source, url, note };
+      })
+      .filter((r) => {
+        if (!r.source && !r.url && !r.note) return false;
+        const urlKey = r.url ? `url::${r.url.toLowerCase().replace(/\/+$/, '')}` : '';
+        const txtKey = `txt::${r.category}::${r.source.toLowerCase()}::${r.note.toLowerCase()}`;
+        if ((urlKey && seenRefKeys.has(urlKey)) || seenRefKeys.has(txtKey)) return false;
+        if (urlKey) seenRefKeys.add(urlKey);
+        seenRefKeys.add(txtKey);
+        return true;
+      })
+      .slice(0, 8);
+
     const responseData = {
       chapterNumber: resolvedChapterNumber,
       summary: String(parsed.summary || '').trim(),
@@ -3297,6 +3354,7 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       suggestedEvents: normalizedEvents,
       characterStatusChanges,
       itemStatusChanges,
+      suggestedReferences,
       contextOmissions,
       model: aiRes.model,
     };

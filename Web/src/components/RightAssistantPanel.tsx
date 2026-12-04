@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   CornerDownLeft,
+  ExternalLink,
   Info,
   Link2,
   Loader2,
@@ -19,11 +20,13 @@ import {
 } from 'lucide-react';
 import { webApi } from '../services/api';
 import { webStorage } from '../services/storage';
+import { normalizeSafeHttpUrl } from '../utils/outlineAiGuard';
 import type {
   AIChatMessage,
   AuthUser,
   ChapterAnalysisIssue,
   ChapterAnalysisResult,
+  OutlineReferenceItem,
   PersistedChapterAnalysis,
   StoryChapter,
   StoryLink,
@@ -43,6 +46,10 @@ interface RightAssistantPanelProps {
   onInsertText: (text: string, expectedChapterId?: string) => boolean;
   onReplaceQuote: (quote: string, replacement: string, expectedChapterId?: string) => boolean;
   onRefreshGraph: () => Promise<void>;
+  onAddOutlineReferences?: (
+    projectId: string,
+    refs: Array<Omit<OutlineReferenceItem, 'id'>>
+  ) => number;
   onSaveLocalNodes?: (newNodes: StoryNode[]) => void;
   onAnalyzingChange?: (analyzing: boolean) => void;
   aiBusy?: boolean;
@@ -81,6 +88,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   onInsertText,
   onReplaceQuote,
   onRefreshGraph,
+  onAddOutlineReferences,
   onSaveLocalNodes,
   onAnalyzingChange,
   aiBusy = false,
@@ -111,6 +119,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
   const [selectedEventIdxs, setSelectedEventIdxs] = useState<Set<number>>(() => new Set());
   const [selectedStatusIdxs, setSelectedStatusIdxs] = useState<Set<number>>(() => new Set());
   const [selectedItemStatusIdxs, setSelectedItemStatusIdxs] = useState<Set<number>>(() => new Set());
+  const [selectedRefIdxs, setSelectedRefIdxs] = useState<Set<number>>(() => new Set());
   const [savingExtracted, setSavingExtracted] = useState(false);
   const [savedExtractedDone, setSavedExtractedDone] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
@@ -168,6 +177,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       setSelectedEventIdxs(new Set());
       setSelectedStatusIdxs(new Set());
       setSelectedItemStatusIdxs(new Set());
+      setSelectedRefIdxs(new Set());
       setSavedExtractedDone(false);
       return;
     }
@@ -193,6 +203,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       setSelectedEventIdxs(new Set((chosen.result.suggestedEvents || []).map((_, i) => i)));
       setSelectedStatusIdxs(new Set((chosen.result.characterStatusChanges || []).map((_, i) => i)));
       setSelectedItemStatusIdxs(new Set((chosen.result.itemStatusChanges || []).map((_, i) => i)));
+      setSelectedRefIdxs(new Set((chosen.result.suggestedReferences || []).map((_, i) => i)));
       setSavedExtractedDone(Boolean(chosen.savedExtractedDone));
     } else {
       setAnalysisState(null);
@@ -201,6 +212,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       setSelectedEventIdxs(new Set());
       setSelectedStatusIdxs(new Set());
       setSelectedItemStatusIdxs(new Set());
+      setSelectedRefIdxs(new Set());
       setSavedExtractedDone(false);
     }
   }, [activeChapterId, activeChapter?.lastAnalysis]);
@@ -276,6 +288,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         setSelectedEventIdxs(new Set((res.data.suggestedEvents || []).map((_, i) => i)));
         setSelectedStatusIdxs(new Set((res.data.characterStatusChanges || []).map((_, i) => i)));
         setSelectedItemStatusIdxs(new Set((res.data.itemStatusChanges || []).map((_, i) => i)));
+        setSelectedRefIdxs(new Set((res.data.suggestedReferences || []).map((_, i) => i)));
         setSavedExtractedDone(false);
         persistAnalysisSnapshot(targetChapterId, res.data, emptyApplied, false);
         if (res.cached) {
@@ -401,7 +414,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       selectedNodeIdxs.size +
       selectedEventIdxs.size +
       selectedStatusIdxs.size +
-      selectedItemStatusIdxs.size;
+      selectedItemStatusIdxs.size +
+      selectedRefIdxs.size;
     if (totalSelected === 0 || savingExtracted) return;
 
     // Chế độ ngoại tuyến (chưa đăng nhập / dự án cục bộ): lưu trực tiếp vào danh sách node cục bộ
@@ -478,22 +492,34 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           factionsInvolved: Array.isArray(ev.factionsInvolved) ? ev.factionsInvolved.join(', ') : '',
         });
       }
-      if (localCreated.length === 0) {
-        onNotify('Các node đã chọn đều đã tồn tại trong dự án cục bộ.');
+      const chosenRefs = Array.from(selectedRefIdxs)
+        .map((idx) => analysis.suggestedReferences?.[idx])
+        .filter((r): r is Omit<OutlineReferenceItem, 'id'> => Boolean(r));
+      const addedRefCount =
+        activeProject && chosenRefs.length > 0 && onAddOutlineReferences
+          ? onAddOutlineReferences(activeProject.id, chosenRefs)
+          : 0;
+      if (localCreated.length === 0 && addedRefCount === 0) {
+        onNotify('Các mục đã chọn đều đã tồn tại trong dự án cục bộ.');
         return;
       }
-      onSaveLocalNodes?.(localCreated);
+      if (localCreated.length > 0) {
+        onSaveLocalNodes?.(localCreated);
+      }
       setSavedExtractedDone(true);
       // Local nodes live in memory only, so keep savedExtractedDone=false in persisted snapshot across reloads
       persistAnalysisSnapshot(analysisState.chapterId, analysis, appliedIssueIds, false);
       onNotify(
-        `Đã tạo ${localCreated.length} node cục bộ (chế độ ngoại tuyến). Đăng nhập để đồng bộ lên App.`
+        localCreated.length > 0
+          ? `Đã tạo ${localCreated.length} node cục bộ${addedRefCount > 0 ? ` và lưu ${addedRefCount} tài liệu tham khảo` : ''} (chế độ ngoại tuyến). Đăng nhập để đồng bộ lên App.`
+          : `Đã lưu ${addedRefCount} tài liệu tham khảo vào Dàn ý dự án.`
       );
       return;
     }
 
     const originAnalysisId = analysisState.analysisId;
     const originChapterId = analysisState.chapterId;
+    const originProjectId = activeProject.id;
 
     setSavingExtracted(true);
     let createdCount = 0;
@@ -705,6 +731,14 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
         }
       }
 
+      const chosenRefs = Array.from(selectedRefIdxs)
+        .map((idx) => analysis.suggestedReferences?.[idx])
+        .filter((r): r is Omit<OutlineReferenceItem, 'id'> => Boolean(r));
+      const addedRefCount =
+        chosenRefs.length > 0 && onAddOutlineReferences
+          ? onAddOutlineReferences(originProjectId, chosenRefs)
+          : 0;
+
       await onRefreshGraph();
 
       const isSameAnalysis =
@@ -716,12 +750,18 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           setSavedExtractedDone(true);
           persistAnalysisSnapshot(originChapterId, analysis, appliedIssueIds, true);
         }
+        const summaryParts: string[] = [];
+        if (createdCount > 0) summaryParts.push(`${createdCount} node mới`);
+        if (updatedCount > 0) summaryParts.push(`cập nhật ${updatedCount} trạng thái`);
+        if (addedRefCount > 0) summaryParts.push(`${addedRefCount} tài liệu tham khảo`);
         onNotify(
-          `Đã lưu ${createdCount} node mới${updatedCount > 0 ? ` và cập nhật ${updatedCount} trạng thái` : ''} vào dự án.`
+          summaryParts.length > 0
+            ? `Đã lưu ${summaryParts.join(', ')} vào dự án.`
+            : 'Các mục đã chọn đều đã tồn tại trong dự án.'
         );
       } else {
         onNotify(
-          `Đã lưu ${createdCount + updatedCount} mục, ${failedCount} mục bị lỗi. Bạn có thể thử lại.`
+          `Đã lưu ${createdCount + updatedCount} mục${addedRefCount > 0 ? ` và ${addedRefCount} tài liệu tham khảo` : ''}, ${failedCount} mục bị lỗi. Bạn có thể thử lại.`
         );
       }
     } finally {
@@ -919,7 +959,8 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               {((analysis.suggestedNodes && analysis.suggestedNodes.length > 0) ||
                 (analysis.suggestedEvents && analysis.suggestedEvents.length > 0) ||
                 (analysis.characterStatusChanges && analysis.characterStatusChanges.length > 0) ||
-                (analysis.itemStatusChanges && analysis.itemStatusChanges.length > 0)) && (
+                (analysis.itemStatusChanges && analysis.itemStatusChanges.length > 0) ||
+                (analysis.suggestedReferences && analysis.suggestedReferences.length > 0)) && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
                     Trích xuất Node từ chương
@@ -954,6 +995,53 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                                 {NODE_TYPE_LABELS[n.type]}
                               </span>
                             </div>
+                            {(() => {
+                              const metaBadges =
+                                n.type === 'character'
+                                  ? [
+                                      n.role,
+                                      n.gender,
+                                      n.dob ? `🎂 ${n.dob}` : '',
+                                      n.age ? `${n.age} tuổi` : '',
+                                      n.birthplace ? `📍 ${n.birthplace}` : '',
+                                      n.status,
+                                      n.weapon ? `🗡️ ${n.weapon}` : '',
+                                    ].filter(Boolean)
+                                  : [
+                                      n.role,
+                                      n.status,
+                                      n.holderOrLocation,
+                                      n.region,
+                                      n.leader ? `Thủ lĩnh: ${n.leader}` : '',
+                                    ].filter(Boolean);
+                              if (metaBadges.length === 0) return null;
+                              return (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    gap: 4,
+                                    marginTop: 4,
+                                    fontSize: 11.5,
+                                    color: 'var(--text-muted)',
+                                  }}
+                                >
+                                  {metaBadges.map((m, mIdx) => (
+                                    <span
+                                      key={mIdx}
+                                      style={{
+                                        padding: '1px 6px',
+                                        borderRadius: 999,
+                                        background: 'var(--bg-elevated)',
+                                        border: '1px solid var(--border-subtle)',
+                                      }}
+                                    >
+                                      {m}
+                                    </span>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                             {n.desc && (
                               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
                                 {n.desc}
@@ -994,6 +1082,21 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                                 Sự kiện
                               </span>
                             </div>
+                            {(ev.time || ev.location) && (
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  gap: 6,
+                                  marginTop: 3,
+                                  fontSize: 11.5,
+                                  color: 'var(--text-muted)',
+                                }}
+                              >
+                                {ev.time && <span>📅 {ev.time}</span>}
+                                {ev.location && <span>📍 {ev.location}</span>}
+                              </div>
+                            )}
                             {ev.desc && (
                               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
                                 {ev.desc}
@@ -1083,11 +1186,80 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
                     </div>
                   )}
 
+                  {analysis.suggestedReferences && analysis.suggestedReferences.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+                        TÀI LIỆU THAM KHẢO ({analysis.suggestedReferences.length})
+                      </div>
+                      {analysis.suggestedReferences.map((ref, idx) => {
+                        const safeUrl = normalizeSafeHttpUrl(ref.url || '');
+                        return (
+                          <label
+                            key={`${ref.category}-${ref.source}-${idx}`}
+                            className="extract-check-row"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={savedExtractedDone || savingExtracted}
+                              checked={selectedRefIdxs.has(idx)}
+                              onChange={() =>
+                                setSelectedRefIdxs((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(idx)) next.delete(idx);
+                                  else next.add(idx);
+                                  return next;
+                                })
+                              }
+                            />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 6,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <strong style={{ fontSize: 12.5, minWidth: 0, wordBreak: 'break-word' }}>
+                                  {ref.source || 'Tài liệu tham khảo'}
+                                </strong>
+                                <span className="node-pill" style={{ color: 'var(--accent)' }}>
+                                  {ref.category === 'inspiration' ? 'Tác phẩm khác' : 'Ngoài đời'}
+                                </span>
+                              </div>
+                              {ref.note && (
+                                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                                  {ref.note}
+                                </div>
+                              )}
+                              {safeUrl && (
+                                <div style={{ marginTop: 4 }}>
+                                  <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="outline-ref-open-link"
+                                    title={safeUrl}
+                                  >
+                                    <ExternalLink size={12} /> Mở link
+                                  </a>
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {(() => {
                     const isSyncedProject = Boolean(user && activeProject && !activeProject.isLocalOnly);
                     const selectableTotal =
                       selectedNodeIdxs.size +
                       selectedEventIdxs.size +
+                      selectedRefIdxs.size +
                       (isSyncedProject ? selectedStatusIdxs.size + selectedItemStatusIdxs.size : 0);
                     return (
                       <button

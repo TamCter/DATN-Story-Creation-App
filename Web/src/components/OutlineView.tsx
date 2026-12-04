@@ -9,6 +9,7 @@ import {
   Clapperboard,
   Compass,
   Database,
+  ExternalLink,
   Eye,
   FileEdit,
   Layers,
@@ -30,11 +31,19 @@ import {
   buildFallbackStoryOutlineTemplate,
   buildStoryCorePayload,
   classifyUserPromptInput,
+  formatOutlineReferencesForPrompt,
   MAX_CHAPTER_OUTLINE_PROMPT_CHARS,
+  mergeOutlineReferenceItems,
+  normalizeSafeHttpUrl,
+  parseAiReferenceItems,
   selectRelevantNodesForChapter,
   truncateCompact,
 } from '../utils/outlineAiGuard';
-import { parseStringList } from '../constants/nodeOptions';
+import {
+  calculateAgeFromDob,
+  formatDateDDMMYYYY,
+  parseStringList,
+} from '../constants/nodeOptions';
 import {
   createEmptyNodeForm,
   formValuesToNodePayload,
@@ -47,6 +56,8 @@ import type {
   ChapterOutline,
   OutlineDraftLink,
   OutlineDraftNode,
+  OutlineReferenceCategory,
+  OutlineReferenceItem,
   OutlineScene,
   ProjectOutline,
   StoryChapter,
@@ -887,6 +898,59 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     onUpdateProjectOutline({ draftLinks: draftLinks.filter((l) => l.id !== id) });
   };
 
+  const referenceItems = Array.isArray(outline.referenceItems) ? outline.referenceItems : [];
+  const referenceItemsRef = useRef<OutlineReferenceItem[]>(referenceItems);
+  referenceItemsRef.current = referenceItems;
+
+  const handleAddReferenceItem = (category: OutlineReferenceCategory) => {
+    if (locked) return;
+    const nextItem: OutlineReferenceItem = {
+      id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      category,
+      source: '',
+      url: '',
+      note: '',
+    };
+    onUpdateProjectOutline({ referenceItems: [...referenceItems, nextItem] });
+    setShowSection4(true);
+  };
+
+  const handleUpdateReferenceItem = (
+    id: string,
+    patch: Partial<Omit<OutlineReferenceItem, 'id'>>
+  ) => {
+    if (locked) return;
+    onUpdateProjectOutline({
+      referenceItems: referenceItems.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    });
+  };
+
+  const handleRemoveReferenceItem = (id: string) => {
+    if (locked) return;
+    onUpdateProjectOutline({
+      referenceItems: referenceItems.filter((item) => item.id !== id),
+    });
+  };
+
+  const handleConvertLegacyRefToItem = (category: OutlineReferenceCategory) => {
+    if (locked) return;
+    const legacyText =
+      category === 'real_world' ? outline.realWorldRefs.trim() : outline.inspirationRefs.trim();
+    if (!legacyText) return;
+    const nextItem: OutlineReferenceItem = {
+      id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      category,
+      source: '',
+      url: '',
+      note: legacyText,
+    };
+    onUpdateProjectOutline({
+      referenceItems: [...referenceItems, nextItem],
+      ...(category === 'real_world' ? { realWorldRefs: '' } : { inspirationRefs: '' }),
+    });
+    setShowSection4(true);
+  };
+
   const buildMasterOutlineText = () => {
     const lines: string[] = [];
     if (outline.premise.trim()) lines.push(`- Ý tưởng & Tiền đề (Premise): ${outline.premise.trim()}`);
@@ -926,10 +990,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       lines.push(`- Mục tiêu động nhân vật: ${outline.characterGoals.trim()}`);
     if (outline.relationshipsAndFactions.trim())
       lines.push(`- Sơ đồ mối quan hệ & Phe phái: ${outline.relationshipsAndFactions.trim()}`);
-    if (outline.realWorldRefs.trim())
-      lines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
-    if (outline.inspirationRefs.trim())
-      lines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+    lines.push(...formatOutlineReferencesForPrompt(outline));
     return lines.join('\n');
   };
 
@@ -950,8 +1011,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (outline.worldSetting.trim()) coreLines.push(`- Bối cảnh & Phương hướng: ${outline.worldSetting.trim()}`);
     if (outline.writingStyle.trim()) coreLines.push(`- Giọng văn & Ngôi kể: ${outline.writingStyle.trim()}`);
     if (outline.storyLogic.trim()) coreLines.push(`- Luật lệ thế giới & Thuật ngữ: ${outline.storyLogic.trim()}`);
-    if (outline.realWorldRefs.trim()) coreLines.push(`- Tham khảo ngoài đời: ${outline.realWorldRefs.trim()}`);
-    if (outline.inspirationRefs.trim()) coreLines.push(`- Ref tác phẩm khác: ${outline.inspirationRefs.trim()}`);
+    coreLines.push(...formatOutlineReferencesForPrompt(outline));
     const existingText = coreLines.join('\n');
 
     // Local guard (0 AI tokens): block Q&A questions and redirect to RightAssistantPanel AI Chat
@@ -1000,7 +1060,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
       `${storyAiPrompt.trim() ? `Ý tưởng / yêu cầu của tác giả: ${storyAiPrompt.trim()}\n` : ''}` +
       `${existingText ? `\n[KHUNG CỐT LÕI HIỆN CÓ — hãy giữ ý tốt và phát triển hoàn thiện hơn]\n${existingText}\n` : ''}` +
-      `\nHãy xây dựng đúng 6 mục của Phần 1 (Khung cốt lõi & Luật lệ thế giới) và Phần 4 (Tài liệu tham khảo) theo đúng cấu trúc JSON quy định. Không tạo nhân vật hay dàn ý chương.`;
+      `\nHãy xây dựng đúng Phần 1 (Khung cốt lõi & Luật lệ thế giới) và Phần 4 (Tài liệu tham khảo gồm referenceItems có nguồn/link nếu thực sự có ref, hoặc [] nếu không có) theo đúng cấu trúc JSON quy định. Không tạo nhân vật hay dàn ý chương.`;
 
     if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
       onNotify(
@@ -1047,20 +1107,38 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       if (nextWritingStyle) patch.writingStyle = nextWritingStyle;
       const nextStoryLogic = pickStr('storyLogic');
       if (nextStoryLogic) patch.storyLogic = nextStoryLogic;
-      const nextRealWorldRefs = pickStr('realWorldRefs');
-      if (nextRealWorldRefs) patch.realWorldRefs = nextRealWorldRefs;
-      const nextInspirationRefs = pickStr('inspirationRefs');
-      if (nextInspirationRefs) patch.inspirationRefs = nextInspirationRefs;
 
-      if (Object.keys(patch).length === 0) {
+      const aiRefs = parseAiReferenceItems(parsed.referenceItems, 6);
+      let addedRefCount = 0;
+      if (aiRefs.length > 0) {
+        const { merged, addedCount } = mergeOutlineReferenceItems(referenceItemsRef.current, aiRefs);
+        if (addedCount > 0) {
+          patch.referenceItems = merged;
+          addedRefCount = addedCount;
+          setShowSection4(true);
+        }
+      } else {
+        const nextRealWorldRefs = pickStr('realWorldRefs');
+        if (nextRealWorldRefs) patch.realWorldRefs = nextRealWorldRefs;
+        const nextInspirationRefs = pickStr('inspirationRefs');
+        if (nextInspirationRefs) patch.inspirationRefs = nextInspirationRefs;
+      }
+
+      if (Object.keys(patch).length === 0 && aiRefs.length === 0) {
         onNotify('AI chưa trả về trường nội dung hợp lệ nào cho khung truyện. Hãy thử lại.');
         return;
       }
 
-      onUpdateProjectOutline(patch);
+      if (Object.keys(patch).length > 0) {
+        onUpdateProjectOutline(patch);
+      }
       setStoryAiPrompt('');
       setShowSection1(true);
-      onNotify('AI đã lập xong Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo.');
+      onNotify(
+        addedRefCount > 0
+          ? `AI đã lập xong Khung cốt lõi, Luật lệ thế giới & thêm ${addedRefCount} tài liệu tham khảo.`
+          : 'AI đã lập xong Khung cốt lõi, Luật lệ thế giới & Tài liệu tham khảo.'
+      );
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI lập khung truyện lúc này.');
     } finally {
@@ -1163,6 +1241,26 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 .map((w) => w.trim())
                 .filter(Boolean)
             : [];
+        const rawDobVal = obj.dob ?? obj.dateOfBirth ?? obj.birthDate;
+        const rawDobStr =
+          typeof rawDobVal === 'string'
+            ? rawDobVal.trim()
+            : typeof rawDobVal === 'number' && Number.isFinite(rawDobVal)
+              ? String(rawDobVal)
+              : '';
+        const cleanedDob = /^(?:không rõ|chưa rõ|không có|n\/a|none|-+)$/i.test(rawDobStr)
+          ? ''
+          : formatDateDDMMYYYY(rawDobStr);
+        const rawAgeStr =
+          typeof obj.age === 'string'
+            ? obj.age.trim()
+            : typeof obj.age === 'number' && Number.isFinite(obj.age)
+              ? String(obj.age)
+              : '';
+        const cleanedAge =
+          (/^(?:không rõ|chưa rõ|không có|n\/a|none|-+)$/i.test(rawAgeStr) ? '' : rawAgeStr) ||
+          calculateAgeFromDob(cleanedDob);
+
         addedNodes.push({
           id: `dn-ai-c-${now}-${idx}`,
           type: 'character',
@@ -1170,13 +1268,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'NHÂN VẬT PHỤ',
           subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
           gender: typeof obj.gender === 'string' ? obj.gender.trim() : '',
-          dob: typeof obj.dob === 'string' ? obj.dob.trim() : '',
-          age:
-            typeof obj.age === 'string'
-              ? obj.age.trim()
-              : typeof obj.age === 'number'
-                ? String(obj.age)
-                : '',
+          dob: cleanedDob,
+          age: cleanedAge,
           birthplace: typeof obj.birthplace === 'string' ? obj.birthplace.trim() : '',
           weapon: rawWeapon.length > 0 ? JSON.stringify(rawWeapon) : '',
           personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
@@ -1593,7 +1686,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       `${historyBlock ? `\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n${historyBlock}\n` : ''}` +
       `${existingChapterText ? `\n[NỘI DUNG HIỆN CÓ CỦA CHƯƠNG NÀY — hãy giữ lại ý tưởng tác giả đã ghi và phát triển tiếp nối]\n${existingChapterText}\n` : ''}` +
       `${userNote ? `\nYêu cầu / ý tưởng bổ sung của tác giả cho chương này: ${userNote}\n` : ''}` +
-      `\nHãy dựa vào Khung cốt lõi trong System Prompt kết hợp nội dung tác giả đã ghi sẵn (nếu có) và yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh) và viết Kết quả tổng cuối chương theo đúng định dạng JSON.`;
+      `\nHãy dựa vào Khung cốt lõi trong System Prompt kết hợp nội dung tác giả đã ghi sẵn (nếu có) và yêu cầu trên để đặt Trục liên kết cho chương, chia thành 3-5 Cảnh theo công thức Input → Output (Bối cảnh, Nhân vật tham gia, Góc nhìn POV, Sự kiện & Mục đích, Kết quả nhỏ, Chuyển cảnh), viết Kết quả tổng cuối chương và trích xuất "suggestedReferences" (chỉ khi chương có nguồn/tài liệu tham khảo thực sự, nếu không để []) theo đúng định dạng JSON.`;
 
     const basePrompt = buildChapterPrompt('');
     if (basePrompt.length > MAX_CHAPTER_OUTLINE_PROMPT_CHARS) {
@@ -1729,11 +1822,20 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         patch.chapterSummary = parsed.chapterSummary.trim();
       }
 
+      const aiChapterRefs = parseAiReferenceItems(
+        parsed.suggestedReferences ?? parsed.referenceItems,
+        6
+      );
+      const { merged: mergedChapterRefs, addedCount: addedChapterRefCount } =
+        aiChapterRefs.length > 0
+          ? mergeOutlineReferenceItems(referenceItemsRef.current, aiChapterRefs)
+          : { merged: referenceItemsRef.current, addedCount: 0 };
+
       const skippedScenesDueToEdits =
         (mappedScenes.length > 0 ||
           (typeof parsed.chapterSummary === 'string' && Boolean(parsed.chapterSummary.trim()))) &&
         !scenesAndSummaryUnchanged;
-      if (Object.keys(patch).length === 0) {
+      if (Object.keys(patch).length === 0 && addedChapterRefCount === 0) {
         onNotify(
           skippedScenesDueToEdits
             ? `Đã giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa cho Chương ${ch.chapterNumber}.`
@@ -1742,7 +1844,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         return;
       }
 
-      onUpdateChapterOutline(ch.id, patch);
+      if (Object.keys(patch).length > 0) {
+        onUpdateChapterOutline(ch.id, patch);
+      }
+      if (addedChapterRefCount > 0) {
+        onUpdateProjectOutline({ referenceItems: mergedChapterRefs });
+        setShowSection4(true);
+      }
 
       // Rename chapter only if latest title still matches default title captured when generation started
       const latestChapter = chaptersRef.current.find((c) => c.id === ch.id);
@@ -1759,12 +1867,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: '' }));
       setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
       const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
+      const refSuffix =
+        addedChapterRefCount > 0 ? ` · +${addedChapterRefCount} tài liệu tham khảo` : '';
       onNotify(
         skippedScenesDueToEdits
-          ? `AI đã cập nhật trục liên kết Chương ${ch.chapterNumber}; giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa.`
+          ? `AI đã cập nhật trục liên kết Chương ${ch.chapterNumber}; giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa${refSuffix}.`
           : appliedSceneCount > 0
-            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}.`
-            : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}.`
+            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}${refSuffix}.`
+            : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}${refSuffix}.`
       );
     } catch (err: unknown) {
       if (isMountedRef.current) {
@@ -2100,6 +2210,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                               {dn.role && (
                                 <span className="brand-badge" style={{ fontSize: 11 }}>
                                   {dn.role}
+                                </span>
+                              )}
+                              {dn.type === 'character' && (dn.dob || dn.age) && (
+                                <span className="brand-badge" style={{ fontSize: 11 }}>
+                                  {[
+                                    dn.dob ? `🎂 ${dn.dob}` : '',
+                                    dn.age ? `${dn.age} tuổi` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
                                 </span>
                               )}
                               <button
@@ -2906,35 +3026,222 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               <span style={{ fontSize: 14.5, fontWeight: 700 }}>
                 4. Tài liệu tham khảo (References)
               </span>
+              {referenceItems.length > 0 && (
+                <span className="outline-chapter-badge">{referenceItems.length} nguồn</span>
+              )}
             </div>
             {showSection4 ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
 
           {showSection4 && (
-            <div className="outline-grid">
-              <div className="outline-field">
-                <label className="outline-label">Sự kiện / Kiến thức ngoài đời</label>
-                <AutoGrowTextarea
-                  className="outline-textarea"
-                  rows={3}
-                  readOnly={locked}
-                  value={outline.realWorldRefs}
-                  onChange={(e) => onUpdateProjectOutline({ realWorldRefs: e.target.value })}
-                  placeholder="Ghi chú nguồn lịch sử, khoa học, văn hóa được mượn và mức độ áp dụng (bám sát thực tế 100% hay chỉ lấy cảm hứng)..."
-                />
+            <div>
+              <div className="outline-ref-toolbar">
+                <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                  Lưu từng tài liệu tham khảo kèm <strong>nguồn lấy ref</strong>,{' '}
+                  <strong>đường dẫn (link)</strong> và ghi chú để tra cứu nhanh khi viết.
+                </span>
+                <div className="outline-ref-actions">
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    disabled={locked}
+                    onClick={() => handleAddReferenceItem('real_world')}
+                  >
+                    <Plus size={13} /> Thêm Ref ngoài đời
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    disabled={locked}
+                    onClick={() => handleAddReferenceItem('inspiration')}
+                  >
+                    <Plus size={13} /> Thêm Ref tác phẩm khác
+                  </button>
+                </div>
               </div>
 
-              <div className="outline-field">
-                <label className="outline-label">Ref từ tác phẩm khác</label>
-                <AutoGrowTextarea
-                  className="outline-textarea"
-                  rows={3}
-                  readOnly={locked}
-                  value={outline.inspirationRefs}
-                  onChange={(e) => onUpdateProjectOutline({ inspirationRefs: e.target.value })}
-                  placeholder="Ghi rõ bạn mượn yếu tố nào (cấu trúc, không khí, mô-típ nhân vật, góc quay/cách miêu tả) để giữ đúng 'vibe' mà không trùng lặp ý tưởng..."
-                />
+              <div className="outline-ref-list">
+                {referenceItems.length === 0 ? (
+                  <div className="scene-empty-box">
+                    Chưa có tài liệu tham khảo nào. Bấm nút thêm ở trên để lưu nguồn lấy ref, đường dẫn (link) và ghi chú.
+                  </div>
+                ) : (
+                  referenceItems.map((item) => {
+                    const safeUrl = normalizeSafeHttpUrl(item.url);
+                    const hasInvalidUrl = Boolean(item.url.trim()) && !safeUrl;
+                    return (
+                      <div key={item.id} className="outline-ref-card">
+                        <div className="outline-ref-card-head">
+                          <select
+                            className="outline-ref-cat-select"
+                            disabled={locked}
+                            value={item.category}
+                            onChange={(e) =>
+                              handleUpdateReferenceItem(item.id, {
+                                category: e.target.value as OutlineReferenceCategory,
+                              })
+                            }
+                          >
+                            <option value="real_world">Sự kiện / Kiến thức ngoài đời</option>
+                            <option value="inspiration">Ref từ tác phẩm khác</option>
+                          </select>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {safeUrl && (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="outline-ref-open-link"
+                                title={safeUrl}
+                              >
+                                <ExternalLink size={13} /> Mở link
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              disabled={locked}
+                              onClick={() => handleRemoveReferenceItem(item.id)}
+                              title="Xóa tài liệu tham khảo"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="outline-ref-meta-grid">
+                          <div className="outline-field">
+                            <label className="outline-label">Nguồn lấy ref</label>
+                            <input
+                              type="text"
+                              className="text-input"
+                              readOnly={locked}
+                              value={item.source}
+                              onChange={(e) =>
+                                handleUpdateReferenceItem(item.id, { source: e.target.value })
+                              }
+                              placeholder="VD: Wikipedia, Sách Đại Việt sử ký, Phim Dune, YouTube..."
+                            />
+                          </div>
+
+                          <div className="outline-field">
+                            <label className="outline-label">Đường dẫn / Link</label>
+                            <input
+                              type="url"
+                              className="text-input"
+                              readOnly={locked}
+                              value={item.url}
+                              onChange={(e) =>
+                                handleUpdateReferenceItem(item.id, { url: e.target.value })
+                              }
+                              placeholder="https://..."
+                            />
+                            {hasInvalidUrl && (
+                              <span className="outline-ref-url-hint">
+                                Link chưa hợp lệ (chỉ mở được đường dẫn http:// hoặc https://)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="outline-field">
+                          <label className="outline-label">Nội dung / Ghi chú tham khảo</label>
+                          <AutoGrowTextarea
+                            className="outline-textarea"
+                            rows={2}
+                            readOnly={locked}
+                            value={item.note}
+                            onChange={(e) =>
+                              handleUpdateReferenceItem(item.id, { note: e.target.value })
+                            }
+                            placeholder="Ghi rõ chi tiết kiến thức, hình ảnh, không khí hoặc yếu tố bạn tham khảo từ nguồn này..."
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
+
+              <details
+                className="outline-ref-legacy-box"
+                open={Boolean(outline.realWorldRefs.trim() || outline.inspirationRefs.trim())}
+              >
+                <summary
+                  style={{
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Ghi chú tham khảo tổng quát (AI / Nhanh)
+                </summary>
+                <div className="outline-grid">
+                  <div className="outline-field">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <label className="outline-label">Sự kiện / Kiến thức ngoài đời</label>
+                      {outline.realWorldRefs.trim() && !locked && (
+                        <button
+                          type="button"
+                          className="icon-btn bordered"
+                          style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
+                          onClick={() => handleConvertLegacyRefToItem('real_world')}
+                        >
+                          Chuyển thành thẻ Ref
+                        </button>
+                      )}
+                    </div>
+                    <AutoGrowTextarea
+                      className="outline-textarea"
+                      rows={3}
+                      readOnly={locked}
+                      value={outline.realWorldRefs}
+                      onChange={(e) => onUpdateProjectOutline({ realWorldRefs: e.target.value })}
+                      placeholder="Ghi chú nguồn lịch sử, khoa học, văn hóa được mượn và mức độ áp dụng (bám sát thực tế 100% hay chỉ lấy cảm hứng)..."
+                    />
+                  </div>
+
+                  <div className="outline-field">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <label className="outline-label">Ref từ tác phẩm khác</label>
+                      {outline.inspirationRefs.trim() && !locked && (
+                        <button
+                          type="button"
+                          className="icon-btn bordered"
+                          style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
+                          onClick={() => handleConvertLegacyRefToItem('inspiration')}
+                        >
+                          Chuyển thành thẻ Ref
+                        </button>
+                      )}
+                    </div>
+                    <AutoGrowTextarea
+                      className="outline-textarea"
+                      rows={3}
+                      readOnly={locked}
+                      value={outline.inspirationRefs}
+                      onChange={(e) => onUpdateProjectOutline({ inspirationRefs: e.target.value })}
+                      placeholder="Ghi rõ bạn mượn yếu tố nào (cấu trúc, không khí, mô-típ nhân vật, góc quay/cách miêu tả) để giữ đúng 'vibe' mà không trùng lặp ý tưởng..."
+                    />
+                  </div>
+                </div>
+              </details>
             </div>
           )}
         </section>
