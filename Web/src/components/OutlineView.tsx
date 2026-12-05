@@ -1024,10 +1024,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (locked || generatingChapterId || syncingChapterId) return;
     setSyncingChapterId(chapter.id);
     const scenes = getChapterScenes(chapterOutline);
+    const chapterSaveKey = `${project.id}:${chapter.id}`;
     const sceneSignature = JSON.stringify({
       chapterNumber: chapter.chapterNumber,
       chapterTitle: chapter.title,
       scenes,
+    });
+    setSavedChapterEventSignatures((prev) => {
+      if (!(chapterSaveKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[chapterSaveKey];
+      return next;
     });
     try {
       const saved = await onSyncChapterEvents(
@@ -1793,12 +1800,18 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       snapshotSavedNodes.forEach((n) => registerSavedNode(n.name, n.id));
 
       const draftIdToSavedId = new Map<string, string>();
+      const newlyCreatedNodeIds = new Set<string>();
       const acceptedNodeIds: string[] = [];
       const acceptedNodeSnapshots: Record<string, string> = {};
       let conflictNodeCount = 0;
       let failedNodeCount = 0;
+      snapshotDraftNodes.forEach((dn) => {
+        if (!dn.savedNodeId) return;
+        draftIdToSavedId.set(dn.id, dn.savedNodeId);
+        registerSavedNode(dn.name, dn.savedNodeId);
+      });
 
-      // Save characters before items so holder references resolve to the staged character.
+      // Create all node shells before resolving relationships so references cannot create stubs.
       const creationOrder: Record<OutlineDraftNode['type'], number> = {
         location: 0,
         character: 1,
@@ -1821,6 +1834,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           conflictNodeCount += 1;
           continue;
         }
+        if (dn.savedNodeId) continue;
         if (dn.type === 'item' && dn.holderOrLocation?.trim()) {
           const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase();
           const stagedHolders = snapshotDraftNodes.filter(
@@ -1838,20 +1852,108 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           const payload = formValuesToNodePayload(
             draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
           );
-          const res = dn.savedNodeId
-            ? await webApi.updateNode(dn.savedNodeId, payload)
-            : await webApi.createNode(originProjectId, payload);
-          const resolvedId = res.data?.id || dn.savedNodeId;
+          [
+            'birthplace',
+            'weapon',
+            'sect',
+            'statusEvent',
+            'holderOrLocation',
+            'origin',
+            'ruler',
+            'leader',
+            'headquarters',
+            'seniorMembers',
+            'members',
+            'subFactions',
+          ].forEach((field) => {
+            payload[field] = '';
+          });
+          const res = await webApi.createNode(originProjectId, payload);
+          const resolvedId = res.success ? res.data?.id : undefined;
           if (resolvedId) {
             draftIdToSavedId.set(dn.id, resolvedId);
             registerSavedNode(trimmedName, resolvedId);
-            acceptedNodeIds.push(dn.id);
-            acceptedNodeSnapshots[dn.id] = serializeDraftNodeCanonical(dn);
+            newlyCreatedNodeIds.add(dn.id);
           } else {
             failedNodeCount += 1;
           }
         } catch {
           failedNodeCount += 1;
+        }
+      }
+
+      const stagedReferenceFields: Record<
+        OutlineDraftNode['type'],
+        { field: string; targetType: OutlineDraftNode['type']; list?: boolean }[]
+      > = {
+        character: [
+          { field: 'birthplace', targetType: 'location' },
+          { field: 'weapon', targetType: 'item', list: true },
+          { field: 'sect', targetType: 'faction' },
+        ],
+        item: [
+          { field: 'holderOrLocation', targetType: 'character' },
+          { field: 'origin', targetType: 'location' },
+        ],
+        location: [{ field: 'ruler', targetType: 'faction' }],
+        faction: [
+          { field: 'leader', targetType: 'character' },
+          { field: 'headquarters', targetType: 'location' },
+          { field: 'seniorMembers', targetType: 'character', list: true },
+          { field: 'members', targetType: 'character', list: true },
+          { field: 'subFactions', targetType: 'faction', list: true },
+        ],
+      };
+      for (const dn of orderedDraftNodes) {
+        const savedId = draftIdToSavedId.get(dn.id);
+        if (!savedId) continue;
+        const payload = formValuesToNodePayload(
+          draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
+        );
+        let unresolvedStagedReference = false;
+        for (const reference of stagedReferenceFields[dn.type]) {
+          const rawValue = payload[reference.field];
+          if (typeof rawValue !== 'string' || !rawValue.trim()) continue;
+          const names = reference.list ? parseStringList(rawValue) : [rawValue.trim()];
+          const unresolvedNames = new Set(
+            names.filter((name) => {
+              const matches = snapshotDraftNodes.filter(
+                (target) =>
+                  target.type === reference.targetType &&
+                  target.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase()
+              );
+              return (
+                matches.length > 0 &&
+                (matches.length !== 1 || !draftIdToSavedId.has(matches[0].id))
+              );
+            })
+          );
+          if (unresolvedNames.size === 0) continue;
+          unresolvedStagedReference = true;
+          const remainingNames = names.filter((name) => !unresolvedNames.has(name));
+          payload[reference.field] = reference.list
+            ? remainingNames.length > 0
+              ? JSON.stringify(remainingNames)
+              : ''
+            : remainingNames[0] || '';
+        }
+
+        try {
+          const result = await webApi.updateNode(savedId, payload);
+          if (!result.success || !result.data) {
+            throw new Error(result.message || 'Không nhận được xác nhận cập nhật.');
+          }
+          acceptedNodeIds.push(dn.id);
+          acceptedNodeSnapshots[dn.id] = unresolvedStagedReference
+            ? ''
+            : serializeDraftNodeCanonical(dn);
+          if (unresolvedStagedReference) failedNodeCount += 1;
+        } catch {
+          failedNodeCount += 1;
+          if (newlyCreatedNodeIds.has(dn.id)) {
+            acceptedNodeIds.push(dn.id);
+            acceptedNodeSnapshots[dn.id] = '';
+          }
         }
       }
 
