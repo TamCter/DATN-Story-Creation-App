@@ -276,6 +276,11 @@ const AXIS_OPTIONS: Array<{ value: ChapterAxisType; label: string; hint: string 
   },
 ];
 
+const TIMELINE_TYPE_OPTIONS = [
+  { value: 'Hiện tại', label: 'Hiện tại' },
+  { value: 'Hồi tưởng', label: 'Hồi tưởng' },
+];
+
 function parseJsonObjectFromAI(raw: string): Record<string, unknown> | null {
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const tryParse = (str: string) => {
@@ -620,17 +625,23 @@ function parseSceneFieldList(value: unknown): string[] {
   return typeof value === 'string' ? parseStringList(value) : [];
 }
 
-function getAvailableNodeNames(nodes: StoryNode[], type: StoryNode['type']): string[] {
+function getAvailableNodeNames(
+  nodes: StoryNode[],
+  type: StoryNode['type'],
+  draftNodes: OutlineDraftNode[] = []
+): string[] {
   const seen = new Set<string>();
-  return nodes
-    .filter((node) => node.type === type)
-    .map((node) => node.name.trim())
-    .filter((name) => {
-      const key = name.toLocaleLowerCase();
-      if (!name || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+  const names: string[] = [];
+  const addName = (rawName: string) => {
+    const name = rawName.trim();
+    const key = name.toLocaleLowerCase();
+    if (!name || seen.has(key)) return;
+    seen.add(key);
+    names.push(name);
+  };
+  nodes.filter((node) => node.type === type).forEach((node) => addName(node.name));
+  draftNodes.filter((node) => node.type === type).forEach((node) => addName(node.name));
+  return names;
 }
 
 function isDefaultChapterTitle(title: string, chapterNumber: number): boolean {
@@ -750,12 +761,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     return list;
   }, [nodes, outline.draftNodes]);
 
+  const outlineDraftNodes = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
   const availableLocationNames = useMemo(
-    () => getAvailableNodeNames(nodes, 'location'),
-    [nodes]
+    () => getAvailableNodeNames(nodes, 'location', outlineDraftNodes),
+    [nodes, outlineDraftNodes]
   );
-  const availableItemNames = useMemo(() => getAvailableNodeNames(nodes, 'item'), [nodes]);
-  const availableFactionNames = useMemo(() => getAvailableNodeNames(nodes, 'faction'), [nodes]);
+  const availableItemNames = useMemo(
+    () => getAvailableNodeNames(nodes, 'item', outlineDraftNodes),
+    [nodes, outlineDraftNodes]
+  );
+  const availableFactionNames = useMemo(
+    () => getAvailableNodeNames(nodes, 'faction', outlineDraftNodes),
+    [nodes, outlineDraftNodes]
+  );
 
   if (!project) {
     return (
@@ -3222,6 +3240,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                             time: e.target.value,
                                           })
                                         }
+                                        onBlur={(e) => {
+                                          const normalizedTime = formatDateDDMMYYYY(
+                                            e.currentTarget.value
+                                          );
+                                          if (normalizedTime !== scene.time) {
+                                            handleUpdateScene(ch.id, chOutline, scene.id, {
+                                              time: normalizedTime,
+                                            });
+                                          }
+                                        }}
+                                        inputMode="numeric"
                                         placeholder="Để trống nếu chưa xác định"
                                       />
                                     </div>
@@ -3285,8 +3314,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
                                     <div className="outline-field">
                                       <label className="outline-label">Loại dòng thời gian</label>
-                                      <input
-                                        className="text-input"
+                                      <select
+                                        className="select-input"
                                         disabled={chapterLocked}
                                         value={scene.timelineType || ''}
                                         onChange={(e) =>
@@ -3294,8 +3323,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                                             timelineType: e.target.value,
                                           })
                                         }
-                                        placeholder="VD: Hiện tại, hồi tưởng"
-                                      />
+                                      >
+                                        <option value="">-- Chọn dòng thời gian --</option>
+                                        {scene.timelineType &&
+                                          !TIMELINE_TYPE_OPTIONS.some(
+                                            (option) => option.value === scene.timelineType
+                                          ) && (
+                                            <option value={scene.timelineType}>
+                                              {scene.timelineType} (giá trị cũ)
+                                            </option>
+                                          )}
+                                        {TIMELINE_TYPE_OPTIONS.map((option) => (
+                                          <option key={option.value} value={option.value}>
+                                            {option.label}
+                                          </option>
+                                        ))}
+                                      </select>
                                     </div>
 
                                     {([

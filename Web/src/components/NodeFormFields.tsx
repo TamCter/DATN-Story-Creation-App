@@ -8,6 +8,7 @@ import {
   EVENT_TYPE_OPTIONS,
   FACTION_CLASSIFICATIONS,
   FACTION_STATUS_OPTIONS,
+  formatDateDDMMYYYY,
   GENDER_OPTIONS,
   ITEM_RARITY_OPTIONS,
   LOCATION_CLIMATE_OPTIONS,
@@ -21,7 +22,7 @@ import {
   normalizeSceneCharacterRoles,
   serializeSceneCharacterRoles,
 } from '../utils/sceneEventFields';
-import type { StoryChapter, StoryNode, StoryNodeType } from '../types/story';
+import type { StoryChapter, StoryLink, StoryNode, StoryNodeType } from '../types/story';
 
 export interface NodeFormValues {
   type: StoryNodeType;
@@ -132,7 +133,23 @@ export function createEmptyNodeForm(type: StoryNodeType = 'character'): NodeForm
   };
 }
 
-export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
+export function storyNodeToFormValues(
+  node: StoryNode,
+  links: StoryLink[] = [],
+  allNodes: StoryNode[] = []
+): NodeFormValues {
+  const nodeById = new Map(allNodes.map((candidate) => [candidate.id, candidate]));
+  const getRelatedCharacterNames = (category: string) =>
+    links
+      .filter((link) => (link.category || '').toUpperCase() === category)
+      .map((link) => {
+        const otherId =
+          link.source === node.id ? link.target : link.target === node.id ? link.source : '';
+        return nodeById.get(otherId);
+      })
+      .filter((candidate): candidate is StoryNode => candidate?.type === 'character')
+      .map((character) => character.name);
+
   return {
     ...createEmptyNodeForm(node.type),
     type: node.type,
@@ -143,7 +160,7 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
     statusEvent: node.statusEvent || '',
     desc: node.desc || '',
     gender: node.gender || '',
-    dob: node.dob || '',
+    dob: formatDateDDMMYYYY(node.dob),
     age: node.age || '',
     birthplace: node.birthplace || '',
     weapons: parseStringList(node.weapon),
@@ -160,9 +177,18 @@ export function storyNodeToFormValues(node: StoryNode): NodeFormValues {
     dangerLevel: node.dangerLevel || '',
     ruler: node.ruler || '',
     alignment: node.alignment || '',
-    leader: node.leader || '',
-    seniorMembers: parseStringList(node.seniorMembers),
-    members: parseStringList(node.members),
+    leader:
+      node.leader ||
+      (node.type === 'faction' ? getRelatedCharacterNames('LEADER_OF')[0] : '') ||
+      '',
+    seniorMembers: parseStringList([
+      ...parseStringList(node.seniorMembers),
+      ...(node.type === 'faction' ? getRelatedCharacterNames('SENIOR_MEMBER_OF') : []),
+    ]),
+    members: parseStringList([
+      ...parseStringList(node.members),
+      ...(node.type === 'faction' ? getRelatedCharacterNames('MEMBER_OF') : []),
+    ]),
     subFactions: parseStringList(node.subFactions),
     headquarters: node.headquarters || '',
     motto: node.motto || '',
@@ -706,6 +732,16 @@ export const NodeFormFields: React.FC<NodeFormFieldsProps> = ({
                   }
                   onChange(patch);
                 }}
+                onBlur={(e) => {
+                  const normalizedDob = formatDateDDMMYYYY(e.currentTarget.value);
+                  if (normalizedDob === form.dob) return;
+                  const patch: Partial<NodeFormValues> = { dob: normalizedDob };
+                  if (ageSource === 'auto') {
+                    patch.age = calculateAgeFromDob(normalizedDob);
+                  }
+                  onChange(patch);
+                }}
+                inputMode="numeric"
                 placeholder="DD/MM/YYYY"
               />
             </div>
