@@ -128,7 +128,66 @@ const DRAFT_NODE_TYPE_META: Record<
   item: { label: 'Vật phẩm', color: '#42b883', defaultRole: 'BẢO VẬT' },
 };
 
-function draftNodeToFormValues(dn: OutlineDraftNode): NodeFormValues {
+function parseAiNameList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return parseStringList(value.filter((item): item is string => typeof item === 'string'));
+  }
+  return typeof value === 'string' ? parseStringList(value) : [];
+}
+
+function getDraftFactionRelationships(
+  faction: OutlineDraftNode,
+  links: OutlineDraftLink[],
+  allNodes: StoryNode[]
+): { leader: string; seniorMembers: string[]; members: string[] } {
+  const result = { leader: '', seniorMembers: [] as string[], members: [] as string[] };
+  if (faction.type !== 'faction') return result;
+
+  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const nodeByName = new Map(
+    allNodes.map((node) => [node.name.trim().toLocaleLowerCase(), node] as const)
+  );
+  const resolveNode = (id?: string, name?: string) =>
+    (id ? nodeById.get(id) : undefined) ||
+    (name ? nodeByName.get(name.trim().toLocaleLowerCase()) : undefined);
+  const factionName = faction.name.trim().toLocaleLowerCase();
+
+  for (const link of links) {
+    const source = resolveNode(link.sourceDraftId || link.sourceNodeId, link.sourceName);
+    const target = resolveNode(link.targetDraftId || link.targetNodeId, link.targetName);
+    const sourceIsFaction =
+      source?.id === faction.id || source?.name.trim().toLocaleLowerCase() === factionName;
+    const targetIsFaction =
+      target?.id === faction.id || target?.name.trim().toLocaleLowerCase() === factionName;
+    if (sourceIsFaction === targetIsFaction) continue;
+
+    const character = sourceIsFaction ? target : source;
+    if (character?.type !== 'character') continue;
+
+    const label = link.label
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase();
+    if (label.includes('thanh vien cap cao') || label.includes('senior') || label.includes('truong lao')) {
+      result.seniorMembers.push(character.name);
+    } else if (label.includes('thanh vien') || label.includes('member') || label.includes('thuoc ve')) {
+      result.members.push(character.name);
+    } else if (label.includes('thu linh') || label.includes('lanh dao') || label.includes('leader')) {
+      result.leader ||= character.name;
+    }
+  }
+
+  result.seniorMembers = parseStringList(result.seniorMembers);
+  result.members = parseStringList(result.members);
+  return result;
+}
+
+function draftNodeToFormValues(
+  dn: OutlineDraftNode,
+  links: OutlineDraftLink[] = [],
+  allNodes: StoryNode[] = []
+): NodeFormValues {
+  const factionRelations = getDraftFactionRelationships(dn, links, allNodes);
   return {
     ...createEmptyNodeForm(dn.type),
     type: dn.type,
@@ -147,10 +206,13 @@ function draftNodeToFormValues(dn: OutlineDraftNode): NodeFormValues {
     weapons: parseStringList(dn.weapon),
     personality: dn.personality || '',
     alignment: dn.alignment || '',
-    leader: dn.leader || '',
+    leader: dn.leader || factionRelations.leader,
     headquarters: dn.headquarters || '',
-    seniorMembers: parseStringList(dn.seniorMembers),
-    members: parseStringList(dn.members),
+    seniorMembers: parseStringList([
+      ...parseStringList(dn.seniorMembers),
+      ...factionRelations.seniorMembers,
+    ]),
+    members: parseStringList([...parseStringList(dn.members), ...factionRelations.members]),
     subFactions: parseStringList(dn.subFactions),
     motto: dn.motto || '',
     region: dn.region || '',
@@ -1378,7 +1440,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       `Dự án truyện: "${project.title}"${project.genre ? ` (Thể loại: ${project.genre})` : ''}.\n` +
       `${masterText ? `\n[DÀN Ý CHÍNH CỦA TRUYỆN]\n${masterText}\n` : ''}` +
       `${castAiPrompt.trim() ? `\nYêu cầu bổ sung của tác giả: ${castAiPrompt.trim()}\n` : ''}` +
-      `\nHãy khởi tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức và Mối quan hệ giữa họ để làm bản nháp trước khi lưu vào database (không trùng tên với thực thể đã có).`;
+      `\nHãy khởi tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức, Địa điểm, Vật phẩm và Mối quan hệ giữa họ để làm bản nháp trước khi lưu vào database (không trùng tên với thực thể đã có). Với mỗi phe phái, hãy điền members và seniorMembers bằng đúng tên nhân vật đã tạo nếu có quan hệ thành viên.`;
 
     if (prompt.length > MAX_OUTLINE_PROMPT_CHARS) {
       onNotify(
@@ -1499,10 +1561,63 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           alignment: typeof obj.alignment === 'string' && obj.alignment.trim() ? obj.alignment.trim() : 'TRUNG LẬP',
           leader: typeof obj.leader === 'string' ? obj.leader.trim() : '',
           headquarters: typeof obj.headquarters === 'string' ? obj.headquarters.trim() : '',
+          seniorMembers: JSON.stringify(parseAiNameList(obj.seniorMembers)),
+          members: JSON.stringify(parseAiNameList(obj.members)),
+          subFactions: JSON.stringify(parseAiNameList(obj.subFactions)),
           motto: typeof obj.motto === 'string' ? obj.motto.trim() : '',
           status:
             typeof obj.status === 'string' && obj.status.trim() ? obj.status.trim() : 'Đang hoạt động',
           desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+        });
+      });
+
+      const rawLocations = Array.isArray(parsed.locations) ? parsed.locations : [];
+      rawLocations.forEach((rawLocation, idx) => {
+        if (!rawLocation || typeof rawLocation !== 'object') return;
+        const obj = rawLocation as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        addedNodes.push({
+          id: `dn-ai-l-${now}-${idx}`,
+          type: 'location',
+          name,
+          role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'ĐỊA DANH',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
+          status: typeof obj.status === 'string' ? obj.status.trim() : 'Hoạt động',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+          goals: typeof obj.goals === 'string' ? obj.goals.trim() : '',
+          personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
+          region: typeof obj.region === 'string' ? obj.region.trim() : '',
+          ruler: typeof obj.ruler === 'string' ? obj.ruler.trim() : '',
+          climate: typeof obj.climate === 'string' ? obj.climate.trim() : '',
+          terrain: typeof obj.terrain === 'string' ? obj.terrain.trim() : '',
+          dangerLevel: typeof obj.dangerLevel === 'string' ? obj.dangerLevel.trim() : '',
+        });
+      });
+
+      const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+      rawItems.forEach((rawItem, idx) => {
+        if (!rawItem || typeof rawItem !== 'object') return;
+        const obj = rawItem as Record<string, unknown>;
+        const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+        if (!name || existingNames.has(name.toLowerCase())) return;
+        existingNames.add(name.toLowerCase());
+        addedNodes.push({
+          id: `dn-ai-i-${now}-${idx}`,
+          type: 'item',
+          name,
+          role: typeof obj.role === 'string' && obj.role.trim() ? obj.role.trim() : 'BẢO VẬT',
+          subType: typeof obj.subType === 'string' ? obj.subType.trim() : '',
+          status: typeof obj.status === 'string' ? obj.status.trim() : 'Nguyên vẹn',
+          desc: typeof obj.desc === 'string' ? obj.desc.trim() : '',
+          goals: typeof obj.goals === 'string' ? obj.goals.trim() : '',
+          personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
+          rarity: typeof obj.rarity === 'string' ? obj.rarity.trim() : '',
+          holderOrLocation:
+            typeof obj.holderOrLocation === 'string' ? obj.holderOrLocation.trim() : '',
+          origin: typeof obj.origin === 'string' ? obj.origin.trim() : '',
+          element: typeof obj.element === 'string' ? obj.element.trim() : '',
         });
       });
 
@@ -1574,6 +1689,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const snapshotDraftNodes = [...draftNodesRef.current];
     const snapshotDraftLinks = [...draftLinksRef.current];
     const snapshotSavedNodes = [...nodesRef.current];
+    const snapshotNodePicker: StoryNode[] = [
+      ...snapshotSavedNodes,
+      ...snapshotDraftNodes
+        .filter((node) => node.name.trim())
+        .map((node) => ({ id: node.id, name: node.name.trim(), type: node.type })),
+    ];
 
     const validNodes = snapshotDraftNodes.filter((n) => n.name.trim());
     const validLinks = snapshotDraftLinks.filter(
@@ -1630,7 +1751,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           continue;
         }
         try {
-          const payload = formValuesToNodePayload(draftNodeToFormValues(dn));
+          const payload = formValuesToNodePayload(
+            draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
+          );
           const res = dn.savedNodeId
             ? await webApi.updateNode(dn.savedNodeId, payload)
             : await webApi.createNode(originProjectId, payload);
@@ -2470,7 +2593,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                             {!isNodeCollapsed && (
                               <div style={{ marginTop: 10 }}>
                                 <NodeFormFields
-                                  form={draftNodeToFormValues(dn)}
+                                  form={draftNodeToFormValues(dn, draftLinks, combinedNodesForPicker)}
                                   onChange={(patch) =>
                                     handleUpdateDraftNode(dn.id, formPatchToDraftNodePatch(patch))
                                   }

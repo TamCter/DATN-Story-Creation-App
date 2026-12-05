@@ -240,17 +240,19 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
 - Đúng các khóa: "premise", "worldSetting", "writingStyle", "storyLogic", "realWorldRefs", "inspirationRefs", "referenceItems".
 - Viết bằng tiếng Việt tự nhiên, súc tích, rõ ý, giàu tính gợi mở cho tác giả phát triển thành nhiều chương.`;
 
-const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
+const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức, Địa điểm, Vật phẩm) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
 
 PHẠM VI TÁC VỤ (TÁCH BIỆT):
-- CHỈ tập trung tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức chính và Mối quan hệ giữa họ.
+- CHỈ tập trung tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức chính, Địa điểm, Vật phẩm và Mối quan hệ giữa họ.
 - KHÔNG viết cốt truyện từng chương, KHÔNG viết lại khung cốt lõi hay luật lệ thế giới.
 - KHÔNG tạo trùng tên với các thực thể đã có sẵn trong đồ thị.
 
 NHIỆM VỤ:
 Dựa trên Khung cốt lõi, Luật lệ thế giới và yêu cầu bổ sung của tác giả, hãy đề xuất:
 - 3 đến 6 nhân vật cốt lõi (chính, phụ, phản diện, đồng minh/đối thủ) với đầy đủ các trường chuẩn của hồ sơ nhân vật: vai trò, phân loại phụ/nghề nghiệp, giới tính, ngày sinh/tuổi, nơi sinh, vũ khí/trang bị, tính cách, cách ăn nói (khẩu ngữ, thái độ, xưng hô), mục tiêu động (dài hạn & ngắn hạn), trạng thái và mô tả ngoại hình/nền tảng.
-- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện) với phân loại, phe phái/xu hướng, trạng thái, thủ lĩnh, trụ sở, tôn chỉ và mô tả.
+- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện) với phân loại, phe phái/xu hướng, trạng thái, thủ lĩnh, trụ sở, tôn chỉ, danh sách thành viên và thành viên cấp cao (chỉ chọn từ characters đã tạo hoặc thực thể đã có) và mô tả.
+- 1 đến 4 địa điểm quan trọng (nếu phù hợp) với khu vực, khí hậu, địa hình, mức độ nguy hiểm, người cai quản và mô tả.
+- 1 đến 4 vật phẩm quan trọng (nếu phù hợp) với độ hiếm, nguồn gốc, nguyên tố/đặc tính, nơi giữ và mô tả.
 - 3 đến 8 mối quan hệ giữa các nhân vật và phe phái (đồng minh, kẻ thù, lợi dụng lẫn nhau, thuộc tổ chức...) kèm tone màu phù hợp.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
@@ -283,8 +285,33 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "status": "Đang hoạt động",
       "leader": "Tên thủ lĩnh (nếu có trong danh sách nhân vật)",
       "headquarters": "Tên trụ sở / căn cứ chính (nếu có)",
+      "seniorMembers": ["Tên thành viên cấp cao trong characters"],
+      "members": ["Tên thành viên trong characters"],
       "motto": "Tôn chỉ / mục tiêu hoạt động",
       "desc": "Vai trò, quy mô và ảnh hưởng của phe phái trong thế giới truyện"
+    }
+  ],
+  "locations": [
+    {
+      "name": "Tên địa điểm",
+      "subType": "Loại địa điểm",
+      "region": "Khu vực",
+      "climate": "Khí hậu",
+      "terrain": "Địa hình",
+      "dangerLevel": "Mức độ nguy hiểm",
+      "ruler": "Tên người cai quản nếu đã tạo hoặc đã có",
+      "desc": "Mô tả địa điểm"
+    }
+  ],
+  "items": [
+    {
+      "name": "Tên vật phẩm",
+      "subType": "Loại vật phẩm",
+      "rarity": "Độ hiếm",
+      "origin": "Nguồn gốc nếu đã tạo hoặc đã có",
+      "element": "Nguyên tố / đặc tính",
+      "holderOrLocation": "Tên người giữ hoặc địa điểm nếu đã tạo hoặc đã có",
+      "desc": "Mô tả vật phẩm"
     }
   ],
   "links": [
