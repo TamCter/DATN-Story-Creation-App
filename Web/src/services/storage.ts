@@ -48,9 +48,12 @@ export function serializeDraftNodeCanonical(n: {
   personality?: string;
   alignment?: string;
   leader?: string;
+  leaderOverride?: boolean;
   headquarters?: string;
   seniorMembers?: string;
+  seniorMembersOverride?: boolean;
   members?: string;
+  membersOverride?: boolean;
   subFactions?: string;
   motto?: string;
   region?: string;
@@ -83,9 +86,12 @@ export function serializeDraftNodeCanonical(n: {
     personality: n.personality ?? '',
     alignment: n.alignment ?? '',
     leader: n.leader ?? '',
+    leaderOverride: n.leaderOverride ?? false,
     headquarters: n.headquarters ?? '',
     seniorMembers: n.seniorMembers ?? '',
+    seniorMembersOverride: n.seniorMembersOverride ?? false,
     members: n.members ?? '',
+    membersOverride: n.membersOverride ?? false,
     subFactions: n.subFactions ?? '',
     motto: n.motto ?? '',
     region: n.region ?? '',

@@ -299,7 +299,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "climate": "Khí hậu",
       "terrain": "Địa hình",
       "dangerLevel": "Mức độ nguy hiểm",
-      "ruler": "Tên người cai quản nếu đã tạo hoặc đã có",
+      "ruler": "Tên tổ chức / phe phái cai quản (chỉ chọn hoặc tạo faction; để trống nếu không có)",
       "desc": "Mô tả địa điểm"
     }
   ],
@@ -310,7 +310,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "rarity": "Độ hiếm",
       "origin": "Nguồn gốc nếu đã tạo hoặc đã có",
       "element": "Nguyên tố / đặc tính",
-      "holderOrLocation": "Tên người giữ hoặc địa điểm nếu đã tạo hoặc đã có",
+      "holderOrLocation": "Tên nhân vật đang giữ (chỉ chọn hoặc tạo character; để trống nếu không có, không dùng địa điểm)",
       "desc": "Mô tả vật phẩm"
     }
   ],

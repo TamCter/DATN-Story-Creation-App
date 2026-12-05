@@ -139,7 +139,7 @@ export function storyNodeToFormValues(
   allNodes: StoryNode[] = []
 ): NodeFormValues {
   const nodeById = new Map(allNodes.map((candidate) => [candidate.id, candidate]));
-  const getRelatedCharacterNames = (category: string) =>
+  const getRelatedCharacterNames = (category: string, excludeSectMembership = false) =>
     links
       .filter((link) => (link.category || '').toUpperCase() === category)
       .map((link) => {
@@ -148,6 +148,15 @@ export function storyNodeToFormValues(
         return nodeById.get(otherId);
       })
       .filter((candidate): candidate is StoryNode => candidate?.type === 'character')
+      .filter(
+        (character) =>
+          !excludeSectMembership ||
+          !parseStringList(character.sect).some(
+            (sect) =>
+              sect.trim().toLocaleLowerCase() === node.name.trim().toLocaleLowerCase() ||
+              sect.trim() === node.id
+          )
+      )
       .map((character) => character.name);
 
   return {
@@ -187,7 +196,7 @@ export function storyNodeToFormValues(
     ]),
     members: parseStringList([
       ...parseStringList(node.members),
-      ...(node.type === 'faction' ? getRelatedCharacterNames('MEMBER_OF') : []),
+      ...(node.type === 'faction' ? getRelatedCharacterNames('MEMBER_OF', true) : []),
     ]),
     subFactions: parseStringList(node.subFactions),
     headquarters: node.headquarters || '',

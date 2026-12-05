@@ -1507,6 +1507,33 @@ export default function App() {
         );
         return false;
       }
+      const sceneWithUnresolvedSelection = scenes.find(
+        (scene) =>
+          (scene.itemsInvolved || []).some(
+            (name) => name.trim() && !itemNames.has(name.trim().toLocaleLowerCase())
+          ) ||
+          (scene.factionsInvolved || []).some(
+            (name) => name.trim() && !factionNames.has(name.trim().toLocaleLowerCase())
+          )
+      );
+      if (sceneWithUnresolvedSelection) {
+        const missingItems = (sceneWithUnresolvedSelection.itemsInvolved || []).filter(
+          (name) => name.trim() && !itemNames.has(name.trim().toLocaleLowerCase())
+        );
+        const missingFactions = (sceneWithUnresolvedSelection.factionsInvolved || []).filter(
+          (name) => name.trim() && !factionNames.has(name.trim().toLocaleLowerCase())
+        );
+        const unresolved = [
+          missingItems.length > 0 ? `vật phẩm: ${missingItems.join(', ')}` : '',
+          missingFactions.length > 0 ? `phe phái: ${missingFactions.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('; ');
+        notify(
+          `Không thể đồng bộ "${sceneWithUnresolvedSelection.title || 'cảnh'}": ${unresolved} chưa được lưu trong Thế giới.`
+        );
+        return false;
+      }
 
       const currentChapterNodes = nodes.filter(
         (node) => node.type === 'event' && node.chapter === chapterId && node.outlineSceneId

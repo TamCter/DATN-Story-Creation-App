@@ -167,6 +167,7 @@ function getDraftFactionRelationships(
     const label = link.label
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
       .toLocaleLowerCase();
     if (label.includes('thanh vien cap cao') || label.includes('senior') || label.includes('truong lao')) {
       result.seniorMembers.push(character.name);
@@ -206,13 +207,18 @@ function draftNodeToFormValues(
     weapons: parseStringList(dn.weapon),
     personality: dn.personality || '',
     alignment: dn.alignment || '',
-    leader: dn.leader || factionRelations.leader,
+    leader: dn.leaderOverride ? dn.leader || '' : dn.leader || factionRelations.leader,
     headquarters: dn.headquarters || '',
     seniorMembers: parseStringList([
-      ...parseStringList(dn.seniorMembers),
-      ...factionRelations.seniorMembers,
+      ...(dn.seniorMembersOverride
+        ? parseStringList(dn.seniorMembers)
+        : [...parseStringList(dn.seniorMembers), ...factionRelations.seniorMembers]),
     ]),
-    members: parseStringList([...parseStringList(dn.members), ...factionRelations.members]),
+    members: parseStringList(
+      dn.membersOverride
+        ? dn.members
+        : [...parseStringList(dn.members), ...factionRelations.members]
+    ),
     subFactions: parseStringList(dn.subFactions),
     motto: dn.motto || '',
     region: dn.region || '',
@@ -254,13 +260,18 @@ function formPatchToDraftNodePatch(patch: Partial<NodeFormValues>): Partial<Outl
   }
   if (patch.personality !== undefined) out.personality = patch.personality;
   if (patch.alignment !== undefined) out.alignment = patch.alignment;
-  if (patch.leader !== undefined) out.leader = patch.leader;
+  if (patch.leader !== undefined) {
+    out.leader = patch.leader;
+    out.leaderOverride = true;
+  }
   if (patch.headquarters !== undefined) out.headquarters = patch.headquarters;
   if (patch.seniorMembers !== undefined) {
     out.seniorMembers = patch.seniorMembers.length > 0 ? JSON.stringify(patch.seniorMembers) : '';
+    out.seniorMembersOverride = true;
   }
   if (patch.members !== undefined) {
     out.members = patch.members.length > 0 ? JSON.stringify(patch.members) : '';
+    out.membersOverride = true;
   }
   if (patch.subFactions !== undefined) {
     out.subFactions = patch.subFactions.length > 0 ? JSON.stringify(patch.subFactions) : '';
@@ -716,6 +727,37 @@ function getAvailableNodeNames(
   return names;
 }
 
+function containsBoundaryAwareName(text: string, name: string): boolean {
+  if (!name) return false;
+  let index = text.indexOf(name);
+  while (index >= 0) {
+    const before = index > 0 ? text[index - 1] : '';
+    const afterIndex = index + name.length;
+    const after = afterIndex < text.length ? text[afterIndex] : '';
+    const isWordCharacter = (character: string) => /[\p{L}\p{M}\p{N}_]/u.test(character);
+    if (!isWordCharacter(before) && !isWordCharacter(after)) return true;
+    index = text.indexOf(name, index + 1);
+  }
+  return false;
+}
+
+function findUniqueLongestBoundaryAwareMatch(
+  query: string,
+  names: string[]
+): { name?: string; ambiguous: boolean } {
+  const normalizedQuery = query.toLocaleLowerCase();
+  const matches = names.filter((name) =>
+    containsBoundaryAwareName(normalizedQuery, name.toLocaleLowerCase())
+  );
+  if (matches.length === 0) return { ambiguous: false };
+
+  const longestLength = Math.max(...matches.map((name) => name.length));
+  const longestMatches = matches.filter((name) => name.length === longestLength);
+  return longestMatches.length === 1
+    ? { name: longestMatches[0], ambiguous: false }
+    : { ambiguous: true };
+}
+
 function isDefaultChapterTitle(title: string, chapterNumber: number): boolean {
   const trimmed = title.trim();
   if (!trimmed) return true;
@@ -982,7 +1024,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     if (locked || generatingChapterId || syncingChapterId) return;
     setSyncingChapterId(chapter.id);
     const scenes = getChapterScenes(chapterOutline);
-    const sceneSignature = JSON.stringify(scenes);
+    const sceneSignature = JSON.stringify({
+      chapterNumber: chapter.chapterNumber,
+      chapterTitle: chapter.title,
+      scenes,
+    });
     try {
       const saved = await onSyncChapterEvents(
         project.id,
@@ -1752,12 +1798,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       let conflictNodeCount = 0;
       let failedNodeCount = 0;
 
-      // Create dependency entities (locations, items) before characters/factions that reference them
-      // so relationship fields link to the full staged entity rather than auto-creating empty stubs
+      // Save characters before items so holder references resolve to the staged character.
       const creationOrder: Record<OutlineDraftNode['type'], number> = {
         location: 0,
-        item: 1,
-        character: 2,
+        character: 1,
+        item: 2,
         faction: 3,
       };
       const orderedDraftNodes = [...snapshotDraftNodes].sort(
@@ -1775,6 +1820,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           // Do not discard conflicting staged nodes or silently attach links to an existing node
           conflictNodeCount += 1;
           continue;
+        }
+        if (dn.type === 'item' && dn.holderOrLocation?.trim()) {
+          const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase();
+          const stagedHolders = snapshotDraftNodes.filter(
+            (node) => node.type === 'character' && node.name.trim().toLocaleLowerCase() === holderKey
+          );
+          if (
+            stagedHolders.length > 0 &&
+            (stagedHolders.length !== 1 || !draftIdToSavedId.has(stagedHolders[0].id))
+          ) {
+            failedNodeCount += 1;
+            continue;
+          }
         }
         try {
           const payload = formValuesToNodePayload(
@@ -2097,6 +2155,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
       let defaultedLocationScenes = 0;
+      let ambiguousLocationScenes = 0;
       const mappedScenes: OutlineScene[] = rawScenes
         .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
         .map((s, idx) => {
@@ -2133,21 +2192,23 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           const rawLocation = typeof s.location === 'string' ? s.location.trim() : '';
           const rawLocationLower = rawLocation.toLocaleLowerCase();
           const sceneContextLower = `${setting} ${eventAndPurpose}`.toLocaleLowerCase();
-          const matchedLocation = rawLocation
-            ? availableSavedLocationNames.find(
-                (name) => name.toLocaleLowerCase() === rawLocationLower
-              ) ||
-              availableSavedLocationNames.find((name) =>
-                rawLocationLower.includes(name.toLocaleLowerCase())
-              )
-            : undefined;
-          const selectedLocation =
-            matchedLocation ||
-            availableSavedLocationNames.find((name) =>
-              sceneContextLower.includes(name.toLocaleLowerCase())
-            ) ||
-            availableSavedLocationNames[0] ||
-            '';
+          const rawLocationMatch = rawLocation
+            ? findUniqueLongestBoundaryAwareMatch(rawLocationLower, availableSavedLocationNames)
+            : { ambiguous: false };
+          const contextLocationMatch = findUniqueLongestBoundaryAwareMatch(
+            sceneContextLower,
+            availableSavedLocationNames
+          );
+          const ambiguousLocation =
+            rawLocationMatch.ambiguous ||
+            (!rawLocationMatch.name && contextLocationMatch.ambiguous);
+          if (ambiguousLocation) ambiguousLocationScenes += 1;
+          const matchedLocation = ambiguousLocation
+            ? undefined
+            : rawLocationMatch.name || contextLocationMatch.name;
+          const selectedLocation = ambiguousLocation
+            ? ''
+            : matchedLocation || availableSavedLocationNames[0] || '';
           if (!matchedLocation && selectedLocation) defaultedLocationScenes += 1;
           return {
             id: `sc-${Date.now()}-${idx}`,
@@ -2279,6 +2340,8 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           ? ''
           : availableSavedLocationNames.length === 0
             ? ' Chưa có địa điểm đã lưu trong Database; hãy lưu địa điểm trước khi đồng bộ sự kiện.'
+            : ambiguousLocationScenes > 0
+              ? ` ${ambiguousLocationScenes} cảnh có địa điểm khớp nhiều địa danh; hãy chọn địa điểm chính xác trước khi đồng bộ.`
             : defaultedLocationScenes > 0
               ? ` Đã tự chọn địa điểm đã lưu cho ${defaultedLocationScenes} cảnh; vui lòng kiểm tra lại trước khi đồng bộ.`
               : '';
@@ -2932,7 +2995,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             const isSavingThis = syncingChapterId === ch.id;
             const chapterSaveKey = `${project.id}:${ch.id}`;
             const chapterEventsAlreadySaved =
-              savedChapterEventSignatures[chapterSaveKey] === JSON.stringify(scenes);
+              savedChapterEventSignatures[chapterSaveKey] ===
+              JSON.stringify({
+                chapterNumber: ch.chapterNumber,
+                chapterTitle: ch.title,
+                scenes,
+              });
             const chapterLocked = locked || isGeneratingThis || isSavingThis;
             const selectedAxisMeta = AXIS_OPTIONS.find((a) => a.value === chOutline.axisType);
 
