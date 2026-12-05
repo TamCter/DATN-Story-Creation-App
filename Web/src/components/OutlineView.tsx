@@ -135,6 +135,36 @@ function parseAiNameList(value: unknown): string[] {
   return typeof value === 'string' ? parseStringList(value) : [];
 }
 
+function getFactionRelationshipType(label: string): 'leader' | 'seniorMember' | 'member' | null {
+  const normalizedLabel = label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLocaleLowerCase();
+  if (
+    normalizedLabel.includes('thanh vien cap cao') ||
+    normalizedLabel.includes('senior') ||
+    normalizedLabel.includes('truong lao')
+  ) {
+    return 'seniorMember';
+  }
+  if (
+    normalizedLabel.includes('thanh vien') ||
+    normalizedLabel.includes('member') ||
+    normalizedLabel.includes('thuoc ve')
+  ) {
+    return 'member';
+  }
+  if (
+    normalizedLabel.includes('thu linh') ||
+    normalizedLabel.includes('lanh dao') ||
+    normalizedLabel.includes('leader')
+  ) {
+    return 'leader';
+  }
+  return null;
+}
+
 function getDraftFactionRelationships(
   faction: OutlineDraftNode,
   links: OutlineDraftLink[],
@@ -164,16 +194,12 @@ function getDraftFactionRelationships(
     const character = sourceIsFaction ? target : source;
     if (character?.type !== 'character') continue;
 
-    const label = link.label
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[đĐ]/g, 'd')
-      .toLocaleLowerCase();
-    if (label.includes('thanh vien cap cao') || label.includes('senior') || label.includes('truong lao')) {
+    const relationshipType = getFactionRelationshipType(link.label);
+    if (relationshipType === 'seniorMember') {
       result.seniorMembers.push(character.name);
-    } else if (label.includes('thanh vien') || label.includes('member') || label.includes('thuoc ve')) {
+    } else if (relationshipType === 'member') {
       result.members.push(character.name);
-    } else if (label.includes('thu linh') || label.includes('lanh dao') || label.includes('leader')) {
+    } else if (relationshipType === 'leader') {
       result.leader ||= character.name;
     }
   }
@@ -1801,6 +1827,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const draftIdToSavedId = new Map<string, string>();
       const newlyCreatedNodeIds = new Set<string>();
+      const failedFactionUpdateSavedIds = new Set<string>();
       const acceptedNodeIds: string[] = [];
       const acceptedNodeSnapshots: Record<string, string> = {};
       let conflictNodeCount = 0;
@@ -1950,6 +1977,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           if (unresolvedStagedReference) failedNodeCount += 1;
         } catch {
           failedNodeCount += 1;
+          if (dn.type === 'faction') failedFactionUpdateSavedIds.add(savedId);
           if (newlyCreatedNodeIds.has(dn.id)) {
             acceptedNodeIds.push(dn.id);
             acceptedNodeSnapshots[dn.id] = '';
@@ -1976,11 +2004,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const acceptedLinkIds: string[] = [];
       let failedLinkCount = 0;
+      const savedNodeTypes = new Map<string, StoryNode['type']>(
+        snapshotSavedNodes.map((node) => [node.id, node.type])
+      );
+      snapshotDraftNodes.forEach((node) => {
+        const savedId = draftIdToSavedId.get(node.id);
+        if (savedId) savedNodeTypes.set(savedId, node.type);
+      });
 
       for (const dl of snapshotDraftLinks) {
         const srcId = resolveLinkEndpoint(dl.sourceNodeId, dl.sourceDraftId, dl.sourceName);
         const tgtId = resolveLinkEndpoint(dl.targetNodeId, dl.targetDraftId, dl.targetName);
         if (!srcId || !tgtId || srcId === tgtId || !dl.label.trim()) {
+          failedLinkCount += 1;
+          continue;
+        }
+        const relationshipType = getFactionRelationshipType(dl.label);
+        if (
+          relationshipType &&
+          ((failedFactionUpdateSavedIds.has(srcId) && savedNodeTypes.get(tgtId) === 'character') ||
+            (failedFactionUpdateSavedIds.has(tgtId) && savedNodeTypes.get(srcId) === 'character'))
+        ) {
           failedLinkCount += 1;
           continue;
         }
