@@ -1472,14 +1472,14 @@ export default function App() {
       chapterNumber: number,
       chapterTitle: string,
       scenes: OutlineScene[]
-    ) => {
+    ): Promise<boolean> => {
       if (!user || !activeProject || activeProject.id !== projectId || activeProject.isLocalOnly) {
         notify('Hãy đăng nhập và mở dự án đã đồng bộ để lưu sự kiện vào đồ thị thế giới.');
-        return;
+        return false;
       }
       if (scenes.length === 0) {
         notify('Chương này chưa có cảnh nào để lưu thành sự kiện.');
-        return;
+        return false;
       }
       const locationNames = new Map(
         nodes
@@ -1505,7 +1505,7 @@ export default function App() {
         notify(
           `Hãy chọn địa điểm đã có trong Thế giới cho "${sceneMissingLocation.title || 'cảnh'}" trước khi lưu sự kiện.`
         );
-        return;
+        return false;
       }
 
       const currentChapterNodes = nodes.filter(
@@ -1623,6 +1623,7 @@ export default function App() {
           ? `${resultParts.join('; ')}.`
           : 'Các sự kiện của chương đã được đồng bộ.'
       );
+      return failedScenes.length === 0 && createdCount + updatedCount === scenes.length;
     },
     [activeProject, handleRefreshGraphOnly, nodes, notify, user]
   );

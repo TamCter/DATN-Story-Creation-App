@@ -295,7 +295,7 @@ interface OutlineViewProps {
     chapterNumber: number,
     chapterTitle: string,
     scenes: OutlineScene[]
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onReconcileCastSave: (
     originProjectId: string,
     acceptedNodeIds: string[],
@@ -753,6 +753,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const [showSection2, setShowSection2] = useState(true);
   const [showSection4, setShowSection4] = useState(false);
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [savedChapterEventSignatures, setSavedChapterEventSignatures] = useState<
+    Record<string, string>
+  >({});
   const [collapsedDraftNodes, setCollapsedDraftNodes] = useState<Record<string, boolean>>({});
 
   // AI prompts & loading states
@@ -978,14 +981,23 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     }
     if (locked || generatingChapterId || syncingChapterId) return;
     setSyncingChapterId(chapter.id);
+    const scenes = getChapterScenes(chapterOutline);
+    const sceneSignature = JSON.stringify(scenes);
     try {
-      await onSyncChapterEvents(
+      const saved = await onSyncChapterEvents(
         project.id,
         chapter.id,
         chapter.chapterNumber,
         chapter.title,
-        getChapterScenes(chapterOutline)
+        scenes
       );
+      if (saved) {
+        setSavedChapterEventSignatures((prev) => ({
+          ...prev,
+          [`${project.id}:${chapter.id}`]: sceneSignature,
+        }));
+        setCollapsedChapters((prev) => ({ ...prev, [chapter.id]: true }));
+      }
     } finally {
       setSyncingChapterId(null);
     }
@@ -2917,8 +2929,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             const isCollapsed = Boolean(collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
-            const isLastChapter = chIdx === chapters.length - 1;
-            const chapterLocked = locked || isGeneratingThis;
+            const isSavingThis = syncingChapterId === ch.id;
+            const chapterSaveKey = `${project.id}:${ch.id}`;
+            const chapterEventsAlreadySaved =
+              savedChapterEventSignatures[chapterSaveKey] === JSON.stringify(scenes);
+            const chapterLocked = locked || isGeneratingThis || isSavingThis;
             const selectedAxisMeta = AXIS_OPTIONS.find((a) => a.value === chOutline.axisType);
 
             return (
@@ -3687,7 +3702,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                   </>
                 )}
 
-                {(isLastChapter || scenes.length > 0) && (
+                {scenes.length > 0 && (
                   <div
                     style={{
                       marginTop: 12,
@@ -3708,12 +3723,15 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           Boolean(generatingChapterId) ||
                           Boolean(syncingChapterId) ||
                           !user ||
-                          Boolean(project?.isLocalOnly)
+                          Boolean(project?.isLocalOnly) ||
+                          chapterEventsAlreadySaved
                         }
                         title={
-                          !user || project?.isLocalOnly
-                            ? 'Đăng nhập và mở dự án đã đồng bộ để lưu event node'
-                            : 'Mỗi cảnh sẽ được lưu thành một event node gắn với chương này'
+                          chapterEventsAlreadySaved
+                            ? 'Các sự kiện của phiên bản cảnh này đã được lưu'
+                            : !user || project?.isLocalOnly
+                              ? 'Đăng nhập và mở dự án đã đồng bộ để lưu event node'
+                              : 'Mỗi cảnh sẽ được lưu thành một event node gắn với chương này'
                         }
                         onClick={() => void handleSyncChapterEvents(ch, chOutline)}
                       >
@@ -3721,21 +3739,15 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                           <>
                             <Loader2 size={14} className="spin" /> Đang lưu sự kiện...
                           </>
+                        ) : chapterEventsAlreadySaved ? (
+                          <>
+                            <Database size={14} /> Đã lưu {scenes.length} sự kiện vào thế giới
+                          </>
                         ) : (
                           <>
                             <Database size={14} /> Lưu {scenes.length} sự kiện vào thế giới
                           </>
                         )}
-                      </button>
-                    )}
-                    {isLastChapter && (
-                      <button
-                        type="button"
-                        className="primary-btn"
-                        disabled={locked || Boolean(generatingChapterId)}
-                        onClick={() => void onCreateChapter()}
-                      >
-                        <Plus size={14} /> Thêm khung Chương {ch.chapterNumber + 1}
                       </button>
                     )}
                   </div>
@@ -3750,16 +3762,22 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               <div style={{ marginBottom: 12 }}>
                 Chưa có chương nào. Bấm nút bên dưới để tạo khung Chương 1.
               </div>
-              <button
-                type="button"
-                className="primary-btn"
-                disabled={locked}
-                onClick={() => void onCreateChapter()}
-              >
-                <Plus size={14} /> Thêm khung Chương 1
-              </button>
             </div>
           )}
+
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={locked}
+              onClick={() => void onCreateChapter()}
+            >
+              <Plus size={14} />{' '}
+              {chapters.length > 0
+                ? `Thêm khung Chương ${chapters[chapters.length - 1].chapterNumber + 1}`
+                : 'Thêm khung Chương 1'}
+            </button>
+          </div>
         </div>
 
         {/* ============================================================ */}
