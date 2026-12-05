@@ -48,9 +48,12 @@ export function serializeDraftNodeCanonical(n: {
   personality?: string;
   alignment?: string;
   leader?: string;
+  leaderOverride?: boolean;
   headquarters?: string;
   seniorMembers?: string;
+  seniorMembersOverride?: boolean;
   members?: string;
+  membersOverride?: boolean;
   subFactions?: string;
   motto?: string;
   region?: string;
@@ -83,9 +86,12 @@ export function serializeDraftNodeCanonical(n: {
     personality: n.personality ?? '',
     alignment: n.alignment ?? '',
     leader: n.leader ?? '',
+    leaderOverride: n.leaderOverride ?? false,
     headquarters: n.headquarters ?? '',
     seniorMembers: n.seniorMembers ?? '',
+    seniorMembersOverride: n.seniorMembersOverride ?? false,
     members: n.members ?? '',
+    membersOverride: n.membersOverride ?? false,
     subFactions: n.subFactions ?? '',
     motto: n.motto ?? '',
     region: n.region ?? '',
@@ -304,9 +310,13 @@ export function normalizeProjectOutline(raw: unknown): ProjectOutline {
         personality: typeof n.personality === 'string' ? n.personality : '',
         alignment: typeof n.alignment === 'string' ? n.alignment : '',
         leader: typeof n.leader === 'string' ? n.leader : '',
+        leaderOverride: typeof n.leaderOverride === 'boolean' ? n.leaderOverride : false,
         headquarters: typeof n.headquarters === 'string' ? n.headquarters : '',
         seniorMembers: typeof n.seniorMembers === 'string' ? n.seniorMembers : '',
+        seniorMembersOverride:
+          typeof n.seniorMembersOverride === 'boolean' ? n.seniorMembersOverride : false,
         members: typeof n.members === 'string' ? n.members : '',
+        membersOverride: typeof n.membersOverride === 'boolean' ? n.membersOverride : false,
         subFactions: typeof n.subFactions === 'string' ? n.subFactions : '',
         motto: typeof n.motto === 'string' ? n.motto : '',
         region: typeof n.region === 'string' ? n.region : '',

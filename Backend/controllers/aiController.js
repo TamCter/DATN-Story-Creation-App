@@ -240,17 +240,19 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
 - Đúng các khóa: "premise", "worldSetting", "writingStyle", "storyLogic", "realWorldRefs", "inspirationRefs", "referenceItems".
 - Viết bằng tiếng Việt tự nhiên, súc tích, rõ ý, giàu tính gợi mở cho tác giả phát triển thành nhiều chương.`;
 
-const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
+const WEB_OUTLINE_CAST_PROMPT = `Bạn là kiến trúc sư thế giới truyện (Worldbuilder) chuyên khởi tạo bản nháp các Thực thể trọng tâm (Nhân vật, Phe phái/Tổ chức, Địa điểm, Vật phẩm) và Mối quan hệ từ Khung cốt lõi để tác giả chỉnh sửa trước khi lưu vào đồ thị thế giới.
 
 PHẠM VI TÁC VỤ (TÁCH BIỆT):
-- CHỈ tập trung tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức chính và Mối quan hệ giữa họ.
+- CHỈ tập trung tạo danh sách Nhân vật cốt lõi, Phe phái/Tổ chức chính, Địa điểm, Vật phẩm và Mối quan hệ giữa họ.
 - KHÔNG viết cốt truyện từng chương, KHÔNG viết lại khung cốt lõi hay luật lệ thế giới.
 - KHÔNG tạo trùng tên với các thực thể đã có sẵn trong đồ thị.
 
 NHIỆM VỤ:
 Dựa trên Khung cốt lõi, Luật lệ thế giới và yêu cầu bổ sung của tác giả, hãy đề xuất:
 - 3 đến 6 nhân vật cốt lõi (chính, phụ, phản diện, đồng minh/đối thủ) với đầy đủ các trường chuẩn của hồ sơ nhân vật: vai trò, phân loại phụ/nghề nghiệp, giới tính, ngày sinh/tuổi, nơi sinh, vũ khí/trang bị, tính cách, cách ăn nói (khẩu ngữ, thái độ, xưng hô), mục tiêu động (dài hạn & ngắn hạn), trạng thái và mô tả ngoại hình/nền tảng.
-- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện) với phân loại, phe phái/xu hướng, trạng thái, thủ lĩnh, trụ sở, tôn chỉ và mô tả.
+- 1 đến 3 tổ chức / phe phái chính (nếu phù hợp với thế giới truyện) với phân loại, phe phái/xu hướng, trạng thái, thủ lĩnh, trụ sở, tôn chỉ, danh sách thành viên và thành viên cấp cao (chỉ chọn từ characters đã tạo hoặc thực thể đã có) và mô tả.
+- 1 đến 4 địa điểm quan trọng (nếu phù hợp) với khu vực, khí hậu, địa hình, mức độ nguy hiểm, người cai quản và mô tả.
+- 1 đến 4 vật phẩm quan trọng (nếu phù hợp) với độ hiếm, nguồn gốc, nguyên tố/đặc tính, nơi giữ và mô tả.
 - 3 đến 8 mối quan hệ giữa các nhân vật và phe phái (đồng minh, kẻ thù, lợi dụng lẫn nhau, thuộc tổ chức...) kèm tone màu phù hợp.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
@@ -283,8 +285,33 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "status": "Đang hoạt động",
       "leader": "Tên thủ lĩnh (nếu có trong danh sách nhân vật)",
       "headquarters": "Tên trụ sở / căn cứ chính (nếu có)",
+      "seniorMembers": ["Tên thành viên cấp cao trong characters"],
+      "members": ["Tên thành viên trong characters"],
       "motto": "Tôn chỉ / mục tiêu hoạt động",
       "desc": "Vai trò, quy mô và ảnh hưởng của phe phái trong thế giới truyện"
+    }
+  ],
+  "locations": [
+    {
+      "name": "Tên địa điểm",
+      "subType": "Loại địa điểm",
+      "region": "Khu vực",
+      "climate": "Khí hậu",
+      "terrain": "Địa hình",
+      "dangerLevel": "Mức độ nguy hiểm",
+      "ruler": "Tên tổ chức / phe phái cai quản (chỉ chọn hoặc tạo faction; để trống nếu không có)",
+      "desc": "Mô tả địa điểm"
+    }
+  ],
+  "items": [
+    {
+      "name": "Tên vật phẩm",
+      "subType": "Loại vật phẩm",
+      "rarity": "Độ hiếm",
+      "origin": "Nguồn gốc nếu đã tạo hoặc đã có",
+      "element": "Nguyên tố / đặc tính",
+      "holderOrLocation": "Tên nhân vật đang giữ (chỉ chọn hoặc tạo character; để trống nếu không có, không dùng địa điểm)",
+      "desc": "Mô tả vật phẩm"
     }
   ],
   "links": [
@@ -317,8 +344,9 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
-   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles (object ánh xạ tên nhân vật trong characters sang vai trò), itemsInvolved (mảng), factionsInvolved (mảng) và timelineType.
-   - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; để chuỗi rỗng / mảng rỗng nếu chưa có căn cứ. characters là danh sách nhân vật tham gia.
+   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (chọn chính xác một địa điểm trong danh sách địa điểm đã lưu mà người dùng cung cấp; nếu danh sách có địa điểm thì không để trống), arcName, cause, conflict, outcome, consequences, impact, characterRoles (object ánh xạ tên nhân vật trong characters sang vai trò), itemsInvolved (mảng), factionsInvolved (mảng) và timelineType.
+   - timelineType là bắt buộc cho mọi cảnh và chỉ được là "Hiện tại" hoặc "Hồi tưởng". Dùng "Hồi tưởng" cho cảnh kể lại sự kiện trong quá khứ; các cảnh khác dùng "Hiện tại".
+   - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; nếu không có địa điểm nào trong danh sách được cung cấp thì location để chuỗi rỗng. characters là danh sách nhân vật tham gia.
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
 
@@ -341,7 +369,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "eventType": "Một giá trị chính xác trong danh sách eventType ở trên",
       "importance": "Nút thắt chính | Bước ngoặt | Gieo mầm | Sự kiện phụ",
       "time": "",
-      "location": "",
+      "location": "<chọn chính xác từ danh sách địa điểm đã lưu; nếu danh sách rỗng thì để trống>",
       "arcName": "",
       "cause": "",
       "conflict": "",
@@ -351,7 +379,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "characterRoles": {},
       "itemsInvolved": [],
       "factionsInvolved": [],
-      "timelineType": ""
+      "timelineType": "Hiện tại | Hồi tưởng"
     }
   ],
   "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp",
@@ -3101,6 +3129,7 @@ Nhiệm vụ của bạn là đọc kỹ VĂN BẢN CHƯƠNG MỚI do tác giả
 Hãy rà soát toàn diện các nhóm lỗi sau (chỉ báo lỗi thực sự có căn cứ từ dữ liệu đồ thị hoặc mâu thuẫn nội tại trong chương, KHÔNG bịa đặt):
 - "Lỗi thời gian & Niên biểu": RÀ SOÁT ĐẶC BIỆT KỸ các mốc ngày/tháng/năm (DD/MM/YYYY) giữa các sự kiện:
   + Viết nhầm ngày/tháng/năm trong chương so với niên biểu các sự kiện đã có (VD: chương sau hoặc sự kiện diễn ra sau nhưng ghi ngày/tháng/năm SỚM HƠN sự kiện trước mà không phải hồi tưởng).
+  + Nếu sự kiện có timelineType là "Hồi tưởng", ngày của sự kiện có thể sớm hơn dòng thời gian hiện tại; không báo lỗi chỉ vì khác thứ tự ngày, trừ khi có mâu thuẫn rõ ràng với nội dung hồi tưởng.
   + Mâu thuẫn nhân quả theo thời gian: nhắc tới kết quả/hệ quả của sự kiện A (hoặc sự kiện nối cause từ A) nhưng mốc thời gian lại trước ngày diễn ra sự kiện A.
   + Sai khoảng thời gian chênh lệch (VD: văn bản nói "3 ngày sau sự kiện X" nhưng ngày/tháng/năm thực tế chênh lệch khác hẳn hoặc đi ngược thời gian).
   + Mâu thuẫn ngày sinh (dob) / tuổi (age) / năm sự kiện:

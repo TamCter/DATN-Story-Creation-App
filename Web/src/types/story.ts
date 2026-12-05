@@ -302,9 +302,12 @@ export interface OutlineDraftNode {
   /** Faction fields (matching World Graph) */
   alignment?: string;
   leader?: string;
+  leaderOverride?: boolean;
   headquarters?: string;
   seniorMembers?: string;
+  seniorMembersOverride?: boolean;
   members?: string;
+  membersOverride?: boolean;
   subFactions?: string;
   motto?: string;
   /** Location fields (matching World Graph) */

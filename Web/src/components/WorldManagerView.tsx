@@ -572,7 +572,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
     modalSessionRef.current += 1;
     setEditingNodeId(node.id);
     setSavingNode(inFlightNodeSavesRef.current.has(node.id));
-    setForm(storyNodeToFormValues(node));
+    setForm(storyNodeToFormValues(node, links, nodes));
     setNodeModalOpen(true);
   };
 

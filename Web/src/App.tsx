@@ -1472,14 +1472,14 @@ export default function App() {
       chapterNumber: number,
       chapterTitle: string,
       scenes: OutlineScene[]
-    ) => {
+    ): Promise<boolean> => {
       if (!user || !activeProject || activeProject.id !== projectId || activeProject.isLocalOnly) {
         notify('Hãy đăng nhập và mở dự án đã đồng bộ để lưu sự kiện vào đồ thị thế giới.');
-        return;
+        return false;
       }
       if (scenes.length === 0) {
         notify('Chương này chưa có cảnh nào để lưu thành sự kiện.');
-        return;
+        return false;
       }
       const locationNames = new Map(
         nodes
@@ -1505,7 +1505,34 @@ export default function App() {
         notify(
           `Hãy chọn địa điểm đã có trong Thế giới cho "${sceneMissingLocation.title || 'cảnh'}" trước khi lưu sự kiện.`
         );
-        return;
+        return false;
+      }
+      const sceneWithUnresolvedSelection = scenes.find(
+        (scene) =>
+          (scene.itemsInvolved || []).some(
+            (name) => name.trim() && !itemNames.has(name.trim().toLocaleLowerCase())
+          ) ||
+          (scene.factionsInvolved || []).some(
+            (name) => name.trim() && !factionNames.has(name.trim().toLocaleLowerCase())
+          )
+      );
+      if (sceneWithUnresolvedSelection) {
+        const missingItems = (sceneWithUnresolvedSelection.itemsInvolved || []).filter(
+          (name) => name.trim() && !itemNames.has(name.trim().toLocaleLowerCase())
+        );
+        const missingFactions = (sceneWithUnresolvedSelection.factionsInvolved || []).filter(
+          (name) => name.trim() && !factionNames.has(name.trim().toLocaleLowerCase())
+        );
+        const unresolved = [
+          missingItems.length > 0 ? `vật phẩm: ${missingItems.join(', ')}` : '',
+          missingFactions.length > 0 ? `phe phái: ${missingFactions.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('; ');
+        notify(
+          `Không thể đồng bộ "${sceneWithUnresolvedSelection.title || 'cảnh'}": ${unresolved} chưa được lưu trong Thế giới.`
+        );
+        return false;
       }
 
       const currentChapterNodes = nodes.filter(
@@ -1623,6 +1650,7 @@ export default function App() {
           ? `${resultParts.join('; ')}.`
           : 'Các sự kiện của chương đã được đồng bộ.'
       );
+      return failedScenes.length === 0 && createdCount + updatedCount === scenes.length;
     },
     [activeProject, handleRefreshGraphOnly, nodes, notify, user]
   );
