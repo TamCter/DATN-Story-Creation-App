@@ -1,5 +1,5 @@
 const express = require('express');
-const { rateLimit } = require('express-rate-limit');
+const { ipKeyGenerator, rateLimit } = require('express-rate-limit');
 const router = express.Router();
 const {
   analyzeChapterText,
@@ -18,7 +18,7 @@ const aiAnalyzeLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `guest:${req.ip || 'anon'}`),
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `guest:${ipKeyGenerator(req.ip || 'anon')}`),
   message: {
     success: false,
     message: 'Bạn đang gửi quá nhiều yêu cầu phân tích chương. Hãy thử lại sau 1 phút.',
