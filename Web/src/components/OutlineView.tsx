@@ -687,6 +687,16 @@ function parseSceneFieldList(value: unknown): string[] {
   return typeof value === 'string' ? parseStringList(value) : [];
 }
 
+function normalizeTimelineType(value: unknown, eventType: unknown): string {
+  const raw = [value, eventType]
+    .filter((item): item is string => typeof item === 'string')
+    .join(' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase();
+  return /hoi tuong|flashback|past/.test(raw) ? 'Hồi tưởng' : 'Hiện tại';
+}
+
 function getAvailableNodeNames(
   nodes: StoryNode[],
   type: StoryNode['type'],
@@ -824,6 +834,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   }, [nodes, outline.draftNodes]);
 
   const outlineDraftNodes = Array.isArray(outline.draftNodes) ? outline.draftNodes : [];
+  const availableSavedLocationNames = useMemo(
+    () => getAvailableNodeNames(nodes, 'location'),
+    [nodes]
+  );
   const availableLocationNames = useMemo(
     () => getAvailableNodeNames(nodes, 'location', outlineDraftNodes),
     [nodes, outlineDraftNodes]
@@ -1998,9 +2012,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       return;
     }
 
+    const savedLocationContext = availableSavedLocationNames.length
+      ? `[ĐỊA ĐIỂM ĐÃ LƯU TRONG DATABASE — CHỌN ĐÚNG TÊN CHO TỪNG CẢNH]\n${availableSavedLocationNames
+          .slice(0, 30)
+          .map((name) => `- ${name}`)
+          .join('\n')}\n`
+      : '[ĐỊA ĐIỂM ĐÃ LƯU TRONG DATABASE]\nChưa có địa điểm nào được lưu; không tự bịa địa điểm.\n';
     const buildChapterPrompt = (historyBlock: string) =>
       `Dự án: "${project.title}"\n` +
       `Đang lập dàn ý cho: Chương ${ch.chapterNumber} — "${ch.title || `Chương ${ch.chapterNumber}`}"\n` +
+      `\n${savedLocationContext}` +
       `${compactDrafts ? `\n[THỰC THỂ TRỌNG TÂM NHÁP]\n${compactDrafts}\n` : ''}` +
       `${historyBlock ? `\n[LỊCH SỬ NÉN — KẾT QUẢ NHỎ & ĐIỂM NỐI CÁC CHƯƠNG TRƯỚC]\n${historyBlock}\n` : ''}` +
       `${existingChapterText ? `\n[NỘI DUNG HIỆN CÓ CỦA CHƯƠNG NÀY — hãy giữ lại ý tưởng tác giả đã ghi và phát triển tiếp nối]\n${existingChapterText}\n` : ''}` +
@@ -2063,6 +2084,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
 
       const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+      let defaultedLocationScenes = 0;
       const mappedScenes: OutlineScene[] = rawScenes
         .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
         .map((s, idx) => {
@@ -2095,6 +2117,26 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           if (povCharacter && !matchedCastPov) {
             dedupChars.unshift(povCharacter);
           }
+          const eventType = typeof s.eventType === 'string' ? s.eventType.trim() : '';
+          const rawLocation = typeof s.location === 'string' ? s.location.trim() : '';
+          const rawLocationLower = rawLocation.toLocaleLowerCase();
+          const sceneContextLower = `${setting} ${eventAndPurpose}`.toLocaleLowerCase();
+          const matchedLocation = rawLocation
+            ? availableSavedLocationNames.find(
+                (name) => name.toLocaleLowerCase() === rawLocationLower
+              ) ||
+              availableSavedLocationNames.find((name) =>
+                rawLocationLower.includes(name.toLocaleLowerCase())
+              )
+            : undefined;
+          const selectedLocation =
+            matchedLocation ||
+            availableSavedLocationNames.find((name) =>
+              sceneContextLower.includes(name.toLocaleLowerCase())
+            ) ||
+            availableSavedLocationNames[0] ||
+            '';
+          if (!matchedLocation && selectedLocation) defaultedLocationScenes += 1;
           return {
             id: `sc-${Date.now()}-${idx}`,
             title: typeof s.title === 'string' && s.title.trim() ? s.title.trim() : `Cảnh ${idx + 1}`,
@@ -2106,15 +2148,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             eventAndPurpose,
             microResult: typeof s.microResult === 'string' ? s.microResult.trim() : '',
             transition: typeof s.transition === 'string' ? s.transition.trim() : '',
-            eventType: typeof s.eventType === 'string' ? s.eventType.trim() : '',
+            eventType,
             importance: typeof s.importance === 'string' ? s.importance.trim() : '',
             time: typeof s.time === 'string' ? s.time.trim() : '',
-            location:
-              availableLocationNames.find(
-                (name) =>
-                  name.toLocaleLowerCase() ===
-                  (typeof s.location === 'string' ? s.location.trim().toLocaleLowerCase() : '')
-              ) || '',
+            location: selectedLocation,
             arcName: typeof s.arcName === 'string' ? s.arcName.trim() : '',
             cause: typeof s.cause === 'string' ? s.cause.trim() : '',
             conflict: typeof s.conflict === 'string' ? s.conflict.trim() : '',
@@ -2130,7 +2167,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
                 (name) => name.toLocaleLowerCase() === faction.toLocaleLowerCase()
               )
             ),
-            timelineType: typeof s.timelineType === 'string' ? s.timelineType.trim() : '',
+            timelineType: normalizeTimelineType(s.timelineType, eventType),
             summary: eventAndPurpose,
           };
         })
@@ -2225,11 +2262,19 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
       const refSuffix =
         addedChapterRefCount > 0 ? ` · +${addedChapterRefCount} tài liệu tham khảo` : '';
+      const locationNotice =
+        appliedSceneCount === 0
+          ? ''
+          : availableSavedLocationNames.length === 0
+            ? ' Chưa có địa điểm đã lưu trong Database; hãy lưu địa điểm trước khi đồng bộ sự kiện.'
+            : defaultedLocationScenes > 0
+              ? ` Đã tự chọn địa điểm đã lưu cho ${defaultedLocationScenes} cảnh; vui lòng kiểm tra lại trước khi đồng bộ.`
+              : '';
       onNotify(
         skippedScenesDueToEdits
           ? `AI đã cập nhật trục liên kết Chương ${ch.chapterNumber}; giữ nguyên các cảnh và tóm tắt bạn vừa chỉnh sửa${refSuffix}.`
           : appliedSceneCount > 0
-            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}${refSuffix}.`
+            ? `AI đã lập trục liên kết & ${appliedSceneCount} cảnh cho Chương ${ch.chapterNumber}${refSuffix}.${locationNotice}`
             : `AI đã cập nhật dàn ý Chương ${ch.chapterNumber}${refSuffix}.`
       );
     } catch (err: unknown) {

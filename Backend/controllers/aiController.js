@@ -344,8 +344,9 @@ Dựa trên Dàn ý tổng thể, Hệ thống nhân vật (chú ý tính cách,
    - eventAndPurpose: Sự kiện & Mục đích cảnh (chuyện gì xảy ra? hé lộ tính cách, thúc đẩy mục tiêu nhân vật, gieo manh mối hay tạo xung đột nhỏ?)
    - microResult: Kết quả nhỏ (nhân vật thu được thông tin gì, tâm trạng/mối quan hệ/mục tiêu thay đổi ra sao sau cảnh này?)
    - transition: Cách chuyển cảnh sang cảnh kế tiếp (nhảy thời gian, đổi POV, hay chi tiết bắc cầu)
-   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (tên địa điểm hoặc rỗng), arcName, cause, conflict, outcome, consequences, impact, characterRoles (object ánh xạ tên nhân vật trong characters sang vai trò), itemsInvolved (mảng), factionsInvolved (mảng) và timelineType.
-   - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; để chuỗi rỗng / mảng rỗng nếu chưa có căn cứ. characters là danh sách nhân vật tham gia.
+   - Bổ sung dữ liệu event node ngay trong mỗi cảnh: eventType (chỉ dùng đúng một giá trị: "Chiến đấu", "Đối thoại / Đàm phán", "Tiết lộ bí mật", "Du hành", "Biến cố / Hy sinh", "Giao dịch / Vật phẩm", "Hồi tưởng", "Khác"), importance (chỉ dùng "Nút thắt chính", "Bước ngoặt", "Gieo mầm", "Sự kiện phụ"), time (DD/MM/YYYY hoặc rỗng), location (chọn chính xác một địa điểm trong danh sách địa điểm đã lưu mà người dùng cung cấp; nếu danh sách có địa điểm thì không để trống), arcName, cause, conflict, outcome, consequences, impact, characterRoles (object ánh xạ tên nhân vật trong characters sang vai trò), itemsInvolved (mảng), factionsInvolved (mảng) và timelineType.
+   - timelineType là bắt buộc cho mọi cảnh và chỉ được là "Hiện tại" hoặc "Hồi tưởng". Dùng "Hồi tưởng" cho cảnh kể lại sự kiện trong quá khứ; các cảnh khác dùng "Hiện tại".
+   - Không tự bịa ngày cụ thể, địa điểm, vật phẩm hoặc tổ chức; nếu không có địa điểm nào trong danh sách được cung cấp thì location để chuỗi rỗng. characters là danh sách nhân vật tham gia.
 3. Gom lại thành Kết quả tổng của Chương (chapterSummary): chỉ tóm tắt những thay đổi thực sự quan trọng cần mang sang chương tiếp theo (lọc bỏ chi tiết vụn vặt).
 4. Tài liệu tham khảo (suggestedReferences — TÙY CHỌN): CHỈ thêm phần tử vào "suggestedReferences" khi ý tưởng chương, cảnh hoặc ghi chú của tác giả thực sự trích dẫn/cần tư liệu thực tế (lịch sử, văn hóa, khoa học, địa danh thật), tác phẩm/phong cách tham chiếu, hoặc có đường dẫn URL. Nếu chương không có ref nào thì trả về mảng rỗng []. TUYỆT ĐỐI KHÔNG tự bịa URL — nếu không chắc đường dẫn chính xác thì để "url": "".
 
@@ -368,7 +369,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "eventType": "Một giá trị chính xác trong danh sách eventType ở trên",
       "importance": "Nút thắt chính | Bước ngoặt | Gieo mầm | Sự kiện phụ",
       "time": "",
-      "location": "",
+      "location": "<chọn chính xác từ danh sách địa điểm đã lưu; nếu danh sách rỗng thì để trống>",
       "arcName": "",
       "cause": "",
       "conflict": "",
@@ -378,7 +379,7 @@ QUY TẮC ĐẦU RA (BẮT BUỘC):
       "characterRoles": {},
       "itemsInvolved": [],
       "factionsInvolved": [],
-      "timelineType": ""
+      "timelineType": "Hiện tại | Hồi tưởng"
     }
   ],
   "chapterSummary": "Kết quả tổng cuối chương: những thay đổi quan trọng nhất cần mang sang chương kế tiếp",
