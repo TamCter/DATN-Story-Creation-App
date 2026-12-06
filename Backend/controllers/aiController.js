@@ -1605,7 +1605,7 @@ async function chatWithAI(req, res, next) {
             ? [...pendingClientNodes, ...dbNodes]
             : [...dbNodes, ...pendingClientNodes];
 
-          if (isWebWritingMode) {
+          if (isWebWritingMode && !isProjectQaMode) {
             const dbLinksRows = await runQuery(
               `
               MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
