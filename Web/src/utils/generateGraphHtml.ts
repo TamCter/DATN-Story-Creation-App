@@ -58,7 +58,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       height: 100%;
       overflow: hidden;
       background-color: ${backgroundColor};
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Serif", Georgia, serif;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     }
     #canvasWrapper {
       position: relative;
@@ -583,8 +583,8 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             var midX = (p1.x + p2.x) / 2;
             var midY = (p1.y + p2.y) / 2;
             var labelText = edge.label;
-            var fontSize = Math.max(9.5, Math.min(12, 10.5 * camera.zoom));
-            ctx.font = 'italic 500 ' + fontSize + 'px "Noto Serif", Georgia, serif';
+            var fontSize = Math.max(11, Math.min(14, 12 * camera.zoom));
+            ctx.font = '500 ' + fontSize + 'px Inter, "Segoe UI", Arial, sans-serif';
             var textWidth = ctx.measureText(labelText).width;
 
             ctx.fillStyle = 'rgba(18, 16, 13, 0.9)';
@@ -636,8 +636,8 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
 
           drawTypeIcon(node.type, pos.x, pos.y, r);
 
-          var lblFontSize = Math.max(10.5, Math.min(14, 11.5 * camera.zoom));
-          ctx.font = (isNodeSelected ? 'bold ' : '500 ') + lblFontSize + 'px "Noto Serif", Georgia, serif';
+          var lblFontSize = Math.max(12, Math.min(15, 13 * camera.zoom));
+          ctx.font = (isNodeSelected ? 'bold ' : '500 ') + lblFontSize + 'px Inter, "Segoe UI", Arial, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
 
@@ -657,9 +657,9 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#6e6150';
-          ctx.font = '28px serif';
+          ctx.font = '28px Inter, "Segoe UI", Arial, sans-serif';
           ctx.fillText('◈', width / 2, height / 2 - 20);
-          ctx.font = '14px "Noto Serif", Georgia, serif';
+          ctx.font = '14px Inter, "Segoe UI", Arial, sans-serif';
           ctx.fillStyle = '#a89c8a';
           ctx.fillText('Chưa có thực thể nào trong đồ thị', width / 2, height / 2 + 18);
           ctx.restore();
