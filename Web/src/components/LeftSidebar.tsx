@@ -38,6 +38,7 @@ interface LeftSidebarProps {
   onLogout: () => void;
   onOpenExport: () => void;
   onClose?: () => void;
+  hidden?: boolean;
   locked?: boolean;
 }
 
@@ -61,6 +62,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onLogout,
   onOpenExport,
   onClose,
+  hidden = false,
   locked = false,
 }) => {
   const [creatingProject, setCreatingProject] = useState(false);
@@ -161,7 +163,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   };
 
   return (
-    <aside className="sidebar-left">
+    <aside className="sidebar-left" style={hidden ? { display: 'none' } : undefined}>
       <div className="sidebar-section">
         <div className="brand-row">
           <div className="brand-title">
