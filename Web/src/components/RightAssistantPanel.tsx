@@ -380,29 +380,45 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
     onAiTaskChange?.('Trợ lý AI');
 
     try {
-      const chapterExcerpt = htmlToPlainText(activeChapter?.content || '').slice(-3500);
-      const contextualPrompt = activeChapter
-        ? `[Ngữ cảnh đang viết — ${activeChapter.title || `Chương ${activeChapter.chapterNumber}`}]\n${
-            chapterExcerpt ? `Nội dung gần nhất:\n"""\n${chapterExcerpt}\n"""\n\n` : ''
-          }Yêu cầu của tác giả: ${text}`
-        : text;
-
       const apiMessages = [
         ...priorMessages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user' as const, content: contextualPrompt },
+        { role: 'user' as const, content: text },
       ];
+      const localProjectContext = activeProject?.isLocalOnly
+        ? {
+            projectSummary: activeProject.summary || activeProject.desc || '',
+            storyCore: {
+              premise: outline.premise,
+              worldSetting: outline.worldSetting,
+              writingStyle: outline.writingStyle,
+              storyLogic: outline.storyLogic,
+            },
+            chapters: chapters.slice(0, 30).map((chapter) => ({
+              chapterId: chapter.id,
+              chapterNumber: chapter.chapterNumber,
+              title: chapter.title,
+              desc: chapter.desc || '',
+              content: htmlToPlainText(chapter.content || '').slice(0, 1800),
+            })),
+            nodes: nodes.slice(0, 120),
+            links: links.slice(0, 160),
+          }
+        : {};
 
       const res = await webApi.chatWithAI({
-        mode: 'web_writing',
+        mode: 'web_project_qa',
         messages: apiMessages,
         projectContext: activeProject
           ? {
               projectId: activeProject.isLocalOnly ? undefined : activeProject.id,
+              chapterId: activeChapter?.id,
+              currentChapterText: htmlToPlainText(activeChapter?.content || '').slice(-10000),
               projectTitle: activeProject.title,
               chapterNumber: activeChapter?.chapterNumber,
               chapterTitle: activeChapter?.title,
               chapterDesc: activeChapter?.desc,
               nodes: nodes.slice(0, 60),
+              ...localProjectContext,
             }
           : undefined,
       });
@@ -1430,7 +1446,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               <div className="chat-messages">
             {chatMessages.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-muted)', fontSize: 13 }}>
-                Hỏi AI để gợi ý viết tiếp, chau chuốt câu chữ, hoặc kiểm tra ý tưởng cho chương hiện tại.
+                Hỏi về dự án hoặc yêu cầu tóm tắt chương, nhân vật và các mối quan hệ. Trợ lý chỉ đọc dữ liệu, không tạo hay chỉnh sửa nội dung.
               </div>
             ) : (
               chatMessages.map((msg) => {
@@ -1491,7 +1507,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           >
             <input
               className="text-input"
-              placeholder="Nhắn trợ lý viết..."
+              placeholder="Hỏi về dự án hoặc yêu cầu tóm tắt..."
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               disabled={chatLoading}

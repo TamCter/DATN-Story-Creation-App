@@ -5,6 +5,7 @@ export interface GenerateGraphHtmlOptions {
   selectedNodeId?: string | null;
   activeFilter?: string | null;
   backgroundColor?: string;
+  iconSvgs?: Record<string, string>;
 }
 
 export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
@@ -15,6 +16,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
     selectedNodeId = null,
     activeFilter = null,
     backgroundColor = '#12100d',
+    iconSvgs = {},
   } = options;
 
   const graphEdges =
@@ -35,6 +37,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
   const serializedEdges = serializeInlineScriptValue(graphEdges);
   const serializedSelectedId = serializeInlineScriptValue(selectedNodeId || null);
   const serializedFilter = serializeInlineScriptValue(activeFilter || null);
+  const serializedIconSvgs = serializeInlineScriptValue(iconSvgs);
 
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -55,7 +58,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       height: 100%;
       overflow: hidden;
       background-color: ${backgroundColor};
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Serif", Georgia, serif;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     }
     #canvasWrapper {
       position: relative;
@@ -92,6 +95,13 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       var initialEdges = ${serializedEdges};
       var selectedId = ${serializedSelectedId};
       var currentFilter = ${serializedFilter};
+      var iconSvgByType = ${serializedIconSvgs};
+      var iconImagesByType = {};
+      Object.keys(iconSvgByType).forEach(function(type) {
+        var image = new Image();
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvgByType[type]);
+        iconImagesByType[type] = image;
+      });
 
       var canvas = document.getElementById('graphCanvas');
       var ctx = canvas.getContext('2d');
@@ -100,42 +110,37 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       var width = 0;
       var height = 0;
 
-      // Color & Shape config matching app oriental theme
+      // Color config matching app oriental theme
       var TYPE_CONFIG = {
         character: {
           color: '#e5a93c',
           glow: 'rgba(229, 169, 60, 0.45)',
           name: 'Nhân vật',
-          shape: 'circle',
-          radius: 20
+          radius: 28
         },
         item: {
           color: '#42b883',
           glow: 'rgba(66, 184, 131, 0.45)',
           name: 'Vật phẩm',
-          shape: 'diamond',
-          radius: 19
+          radius: 28
         },
         faction: {
           color: '#d95a38',
           glow: 'rgba(217, 90, 56, 0.45)',
           name: 'Tổ chức',
-          shape: 'hexagon',
-          radius: 21
+          radius: 28
         },
         event: {
           color: '#5b8ec2',
           glow: 'rgba(91, 142, 194, 0.45)',
           name: 'Sự kiện',
-          shape: 'square',
-          radius: 19
+          radius: 28
         },
         location: {
           color: '#9f70cf',
           glow: 'rgba(159, 112, 207, 0.45)',
           name: 'Địa điểm',
-          shape: 'triangle',
-          radius: 21
+          radius: 28
         }
       };
 
@@ -422,47 +427,18 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
         return null;
       }
 
-      function drawShape(type, x, y, radius, color, isSelected, isHovered) {
-        ctx.beginPath();
-        if (type === 'circle') {
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-        } else if (type === 'diamond') {
-          ctx.moveTo(x, y - radius * 1.15);
-          ctx.lineTo(x + radius * 1.15, y);
-          ctx.lineTo(x, y + radius * 1.15);
-          ctx.lineTo(x - radius * 1.15, y);
-          ctx.closePath();
-        } else if (type === 'hexagon') {
-          for (var i = 0; i < 6; i++) {
-            var a = (i * Math.PI) / 3 - Math.PI / 6;
-            var px = x + radius * 1.15 * Math.cos(a);
-            var py = y + radius * 1.15 * Math.sin(a);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (type === 'square') {
-          var s = radius * 1.8;
-          var half = s / 2;
-          ctx.rect(x - half, y - half, s, s);
-        } else if (type === 'triangle') {
-          ctx.moveTo(x, y - radius * 1.25);
-          ctx.lineTo(x + radius * 1.15, y + radius * 0.85);
-          ctx.lineTo(x - radius * 1.15, y + radius * 0.85);
-          ctx.closePath();
+      function drawTypeIcon(type, x, y, radius) {
+        var image = iconImagesByType[type];
+        var size = Math.max(20, Math.min(42, radius * 1.35));
+        if (!image || !image.complete || !image.naturalWidth) {
+          var cfg = TYPE_CONFIG[type] || TYPE_CONFIG.character;
+          ctx.beginPath();
+          ctx.arc(x, y, size * 0.32, 0, Math.PI * 2);
+          ctx.fillStyle = cfg.color;
+          ctx.fill();
+          return;
         }
-
-        ctx.fillStyle = '#171410';
-        ctx.fill();
-
-        ctx.lineWidth = isSelected ? 3.5 : isHovered ? 2.8 : 2;
-        ctx.strokeStyle = color;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(x, y, isSelected ? 6.5 : isHovered ? 5.5 : 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
+        ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
       }
 
       function render() {
@@ -614,8 +590,8 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             var midX = (p1.x + p2.x) / 2;
             var midY = (p1.y + p2.y) / 2;
             var labelText = edge.label;
-            var fontSize = Math.max(9.5, Math.min(12, 10.5 * camera.zoom));
-            ctx.font = 'italic 500 ' + fontSize + 'px "Noto Serif", Georgia, serif';
+            var fontSize = Math.max(11, Math.min(14, 12 * camera.zoom));
+            ctx.font = '500 ' + fontSize + 'px Inter, "Segoe UI", Arial, sans-serif';
             var textWidth = ctx.measureText(labelText).width;
 
             ctx.fillStyle = 'rgba(18, 16, 13, 0.9)';
@@ -665,10 +641,10 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             }
           }
 
-          drawShape(cfg.shape, pos.x, pos.y, r, cfg.color, isNodeSelected, isNodeHovered);
+          drawTypeIcon(node.type, pos.x, pos.y, r);
 
-          var lblFontSize = Math.max(10.5, Math.min(14, 11.5 * camera.zoom));
-          ctx.font = (isNodeSelected ? 'bold ' : '500 ') + lblFontSize + 'px "Noto Serif", Georgia, serif';
+          var lblFontSize = Math.max(12, Math.min(15, 13 * camera.zoom));
+          ctx.font = (isNodeSelected ? 'bold ' : '500 ') + lblFontSize + 'px Inter, "Segoe UI", Arial, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
 
@@ -688,9 +664,9 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#6e6150';
-          ctx.font = '28px serif';
+          ctx.font = '28px Inter, "Segoe UI", Arial, sans-serif';
           ctx.fillText('◈', width / 2, height / 2 - 20);
-          ctx.font = '14px "Noto Serif", Georgia, serif';
+          ctx.font = '14px Inter, "Segoe UI", Arial, sans-serif';
           ctx.fillStyle = '#a89c8a';
           ctx.fillText('Chưa có thực thể nào trong đồ thị', width / 2, height / 2 + 18);
           ctx.restore();

@@ -168,7 +168,9 @@ async function testConnection() {
   } catch (error) {
     console.warn(`[Neo4j] ⚠️  Chưa thể kết nối tới Neo4j tại ${uri}:`);
     console.warn(`         Lý do: ${error.message}`);
-    console.warn(`         👉 Hãy đảm bảo Neo4j Desktop hoặc Docker đang chạy và thông tin trong .env là chính xác.`);
+    console.warn(
+      '         👉 Kiểm tra trạng thái Neo4j AuraDB, URI/tài khoản trong .env và kết nối mạng tới cổng Bolt; nếu dùng local, hãy khởi động Neo4j Desktop hoặc Docker.'
+    );
     return false;
   }
 }
