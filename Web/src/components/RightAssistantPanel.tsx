@@ -394,6 +394,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               storyLogic: outline.storyLogic,
             },
             chapters: chapters.slice(0, 30).map((chapter) => ({
+              chapterId: chapter.id,
               chapterNumber: chapter.chapterNumber,
               title: chapter.title,
               desc: chapter.desc || '',

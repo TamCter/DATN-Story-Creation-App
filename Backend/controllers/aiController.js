@@ -1334,6 +1334,7 @@ async function loadVisibleProjectQaContext(projectId, userId, activeChapterId) {
     chapterDesc: currentChapter?.desc || '',
     currentChapterText: toPlainText(currentChapter?.content).slice(-10000),
     chapters: chapterRecords.map(({ c }) => ({
+      chapterId: c.id,
       chapterNumber: c.chapterNumber,
       title: c.title || '',
       desc: c.desc || '',
@@ -1401,10 +1402,14 @@ async function chatWithAI(req, res, next) {
       });
     }
 
+    let requestClientNodes = null;
+    let visibleProjectNodes = null;
     if (isProjectQaMode && typeof projectContext.projectId === 'string' && projectContext.projectId.trim()) {
       if (!req.user?.id) {
         return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập để hỏi về dự án.' });
       }
+      requestClientNodes = Array.isArray(projectContext.nodes) ? projectContext.nodes : [];
+      const currentChapterTextOverride = projectContext.currentChapterText;
       const projectId = projectContext.projectId.trim();
       const activeChapterId =
         typeof projectContext.chapterId === 'string' ? projectContext.chapterId.trim() : '';
@@ -1419,12 +1424,13 @@ async function chatWithAI(req, res, next) {
           message: 'Không tìm thấy dự án hoặc bạn không có quyền truy cập dự án này.',
         });
       }
+      visibleProjectNodes = visibleProjectContext.nodes;
       projectContext = {
         ...visibleProjectContext,
         currentChapterText:
-          (typeof projectContext.currentChapterText === 'string' &&
-            projectContext.currentChapterText.trim()) ||
-          visibleProjectContext.currentChapterText,
+          typeof currentChapterTextOverride === 'string'
+            ? currentChapterTextOverride
+            : visibleProjectContext.currentChapterText,
       };
     }
 
@@ -1510,9 +1516,20 @@ async function chatWithAI(req, res, next) {
       const projectSummary = cleanContextText(projectContext.projectSummary, 6000);
       const currentChapterText = cleanContextText(projectContext.currentChapterText, 10000);
       const outlineNotes = cleanContextText(projectContext.outlineNotes, 12000);
-      const projectChapters = Array.isArray(projectContext.chapters)
-        ? projectContext.chapters
-            .slice(0, 30)
+      const activeChapterId =
+        typeof projectContext.chapterId === 'string' ? projectContext.chapterId.trim() : '';
+      const chapterRecords = Array.isArray(projectContext.chapters)
+        ? projectContext.chapters.slice(0, 30)
+        : [];
+      const reconciledChapters = chapterRecords.map((chapter) =>
+        activeChapterId &&
+        String(chapter?.chapterId || chapter?.id || '') === activeChapterId &&
+        typeof projectContext.currentChapterText === 'string'
+          ? { ...chapter, content: projectContext.currentChapterText }
+          : chapter
+      );
+      const projectChapters = reconciledChapters.length > 0
+        ? reconciledChapters
             .map((chapter) => {
               const chapterNumber = Number(chapter?.chapterNumber);
               const title = cleanContextText(chapter?.title, 200);
@@ -1547,18 +1564,22 @@ async function chatWithAI(req, res, next) {
 
     // Lấy danh sách thực thể THỰC TẾ của đúng projectId từ Neo4j (nếu dự án tồn tại trên DB)
     // kết hợp giữ lại các node pending của client chưa đồng bộ lên server theo ID
-    const clientNodes = Array.isArray(projectContext.nodes)
-      ? projectContext.nodes.filter((n) => n && n.type && n.name)
+    const clientNodeSource =
+      requestClientNodes !== null ? requestClientNodes : projectContext.nodes;
+    const clientNodes = Array.isArray(clientNodeSource)
+      ? clientNodeSource.filter((n) => n && n.type && n.name)
       : [];
     const clientLinks = Array.isArray(projectContext.links)
       ? projectContext.links.filter((l) => l && l.source && l.target)
       : [];
-    let effectiveNodes = clientNodes;
+    let effectiveNodes = Array.isArray(visibleProjectNodes)
+      ? visibleProjectNodes.filter((n) => n && n.type && n.name)
+      : clientNodes;
     let effectiveLinks = clientLinks;
     const reqProjectId =
       typeof projectContext.projectId === 'string' ? projectContext.projectId.trim() : '';
     const reqUserId = req.user?.id;
-    if (reqProjectId && reqUserId && !isProjectQaMode) {
+    if (reqProjectId && reqUserId) {
       try {
         const dbProjectCheck = await runQuery(
           `
@@ -1573,11 +1594,16 @@ async function chatWithAI(req, res, next) {
           const dbNodes = Array.isArray(dbProjectCheck[0].nodes)
             ? dbProjectCheck[0].nodes.filter((n) => n && n.type && n.name)
             : [];
+          if (isProjectQaMode) {
+            dbNodes.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+          }
           const dbNodeIds = new Set(dbNodes.map((n) => String(n.id)));
           const pendingClientNodes = clientNodes.filter(
             (n) => n.syncStatus === 'pending' && n.id && !dbNodeIds.has(String(n.id))
           );
-          effectiveNodes = [...dbNodes, ...pendingClientNodes];
+          effectiveNodes = isProjectQaMode
+            ? [...pendingClientNodes, ...dbNodes]
+            : [...dbNodes, ...pendingClientNodes];
 
           if (isWebWritingMode) {
             const dbLinksRows = await runQuery(
@@ -1604,6 +1630,9 @@ async function chatWithAI(req, res, next) {
         }
       } catch (dbErr) {
         console.warn('[AI Chat] Không thể đọc danh sách node thực tế từ Neo4j, dùng fallback client:', dbErr.message);
+        if (Array.isArray(visibleProjectNodes)) {
+          effectiveNodes = visibleProjectNodes.filter((n) => n && n.type && n.name);
+        }
       }
     }
 
