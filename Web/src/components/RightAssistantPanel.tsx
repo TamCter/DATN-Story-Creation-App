@@ -387,7 +387,6 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
       const localProjectContext = activeProject?.isLocalOnly
         ? {
             projectSummary: activeProject.summary || activeProject.desc || '',
-            currentChapterText: htmlToPlainText(activeChapter?.content || '').slice(-10000),
             storyCore: {
               premise: outline.premise,
               worldSetting: outline.worldSetting,
@@ -412,6 +411,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           ? {
               projectId: activeProject.isLocalOnly ? undefined : activeProject.id,
               chapterId: activeChapter?.id,
+              currentChapterText: htmlToPlainText(activeChapter?.content || '').slice(-10000),
               projectTitle: activeProject.title,
               chapterNumber: activeChapter?.chapterNumber,
               chapterTitle: activeChapter?.title,
@@ -1445,7 +1445,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
               <div className="chat-messages">
             {chatMessages.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-muted)', fontSize: 13 }}>
-                Hỏi AI để gợi ý viết tiếp, chau chuốt câu chữ, hoặc kiểm tra ý tưởng cho chương hiện tại.
+                Hỏi về dự án hoặc yêu cầu tóm tắt chương, nhân vật và các mối quan hệ. Trợ lý chỉ đọc dữ liệu, không tạo hay chỉnh sửa nội dung.
               </div>
             ) : (
               chatMessages.map((msg) => {
@@ -1506,7 +1506,7 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           >
             <input
               className="text-input"
-              placeholder="Nhắn trợ lý viết..."
+              placeholder="Hỏi về dự án hoặc yêu cầu tóm tắt..."
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               disabled={chatLoading}

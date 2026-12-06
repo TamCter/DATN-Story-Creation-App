@@ -429,8 +429,15 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
 
       function drawTypeIcon(type, x, y, radius) {
         var image = iconImagesByType[type];
-        if (!image || !image.complete || !image.naturalWidth) return;
         var size = Math.max(20, Math.min(42, radius * 1.35));
+        if (!image || !image.complete || !image.naturalWidth) {
+          var cfg = TYPE_CONFIG[type] || TYPE_CONFIG.character;
+          ctx.beginPath();
+          ctx.arc(x, y, size * 0.32, 0, Math.PI * 2);
+          ctx.fillStyle = cfg.color;
+          ctx.fill();
+          return;
+        }
         ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
       }
 
