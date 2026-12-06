@@ -1200,11 +1200,160 @@ async function generateAIResponse({
 }
 
 /**
+ * Load only project data the authenticated user owns for read-only project Q&A.
+ */
+async function loadVisibleProjectQaContext(projectId, userId, activeChapterId) {
+  const projectRecords = await runQuery(
+    `
+    MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+    RETURN p.id AS projectId,
+           p.title AS projectTitle,
+           coalesce(p.summary, p.desc, '') AS projectSummary
+    LIMIT 1
+    `,
+    { userId, projectId },
+    'READ'
+  );
+  if (!projectRecords.length) return null;
+
+  const params = { userId, projectId };
+  const [nodeRecords, linkRecords, chapterRecords, outlineRecords, activeChapterRecords] =
+    await Promise.all([
+      runQuery(
+        `
+        MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+        MATCH (n:StoryNode)-[:BELONGS_TO]->(p)
+        RETURN n
+        ORDER BY n.name
+        LIMIT 120
+        `,
+        params,
+        'READ'
+      ),
+      runQuery(
+        `
+        MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+        MATCH (s:StoryNode)-[:BELONGS_TO]->(p)
+        MATCH (s)-[r:RELATES_TO]->(t:StoryNode)-[:BELONGS_TO]->(p)
+        RETURN r.id AS id,
+               s.id AS source,
+               s.name AS sourceName,
+               t.id AS target,
+               t.name AS targetName,
+               r.label AS label,
+               r.category AS category,
+               r.type AS type,
+               r.tone AS tone
+        ORDER BY r.createdAt DESC
+        LIMIT 160
+        `,
+        params,
+        'READ'
+      ),
+      runQuery(
+        `
+        MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+        MATCH (c:Chapter)-[:BELONGS_TO]->(p)
+        RETURN c
+        ORDER BY c.chapterNumber ASC, c.createdAt ASC
+        LIMIT 30
+        `,
+        params,
+        'READ'
+      ),
+      runQuery(
+        `
+        MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+        OPTIONAL MATCH (o:ProjectOutline)-[:BELONGS_TO]->(p)
+        RETURN o.data AS data
+        LIMIT 1
+        `,
+        params,
+        'READ'
+      ),
+      activeChapterId
+        ? runQuery(
+            `
+            MATCH (u:User { id: $userId })-[:OWNS]->(p:Project { id: $projectId })
+            MATCH (c:Chapter { id: $chapterId })-[:BELONGS_TO]->(p)
+            RETURN c.title AS title, c.chapterNumber AS chapterNumber, c.desc AS desc, c.content AS content
+            LIMIT 1
+            `,
+            { ...params, chapterId: activeChapterId },
+            'READ'
+          )
+        : Promise.resolve([]),
+    ]);
+
+  let outline = {};
+  const outlineData = outlineRecords[0]?.data;
+  if (typeof outlineData === 'string') {
+    try {
+      const parsed = JSON.parse(outlineData);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        outline = parsed;
+      }
+    } catch (error) {
+      console.warn('[AI Chat] Dữ liệu dàn ý dự án không phải JSON hợp lệ.');
+    }
+  }
+
+  const toPlainText = (value) =>
+    String(value || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const currentChapter = activeChapterRecords[0] || null;
+  const outlineChapter = outline.chapters?.[activeChapterId] || null;
+
+  return {
+    projectId,
+    projectTitle: projectRecords[0].projectTitle || '',
+    projectSummary: projectRecords[0].projectSummary || '',
+    storyCore: {
+      premise: outline.premise || '',
+      worldSetting: outline.worldSetting || '',
+      writingStyle: outline.writingStyle || '',
+      storyLogic: outline.storyLogic || '',
+    },
+    outlineNotes: outlineChapter
+      ? JSON.stringify({
+          chapterSummary: outlineChapter.chapterSummary,
+          chapterAxis: outlineChapter.chapterAxis,
+          scenes: outlineChapter.scenes,
+          logicNotes: outlineChapter.logicNotes,
+        }).slice(0, 12000)
+      : '',
+    chapterId: activeChapterId || '',
+    chapterTitle: currentChapter?.title || '',
+    chapterNumber: currentChapter?.chapterNumber,
+    chapterDesc: currentChapter?.desc || '',
+    currentChapterText: toPlainText(currentChapter?.content).slice(-10000),
+    chapters: chapterRecords.map(({ c }) => ({
+      chapterNumber: c.chapterNumber,
+      title: c.title || '',
+      desc: c.desc || '',
+      content: toPlainText(c.content).slice(0, 1800),
+    })),
+    nodes: nodeRecords.map(({ n }) => n),
+    links: linkRecords,
+  };
+}
+
+/**
  * Chat with the configured AI provider and optionally extract/create story nodes.
  */
 async function chatWithAI(req, res, next) {
   try {
-    const { messages = [], projectContext = {}, mode = 'default' } = req.body;
+    const { messages = [], mode = 'default' } = req.body;
+    let projectContext =
+      req.body.projectContext && typeof req.body.projectContext === 'object'
+        ? req.body.projectContext
+        : {};
     const webModePrompt = WEB_MODES_MAP[mode] || null;
     const isWebWritingMode = Boolean(webModePrompt);
     const isProjectQaMode = mode === 'web_project_qa';
@@ -1250,6 +1399,33 @@ async function chatWithAI(req, res, next) {
         success: false,
         message: 'Tin nhắn cuối cùng phải do người dùng gửi.',
       });
+    }
+
+    if (isProjectQaMode && typeof projectContext.projectId === 'string' && projectContext.projectId.trim()) {
+      if (!req.user?.id) {
+        return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập để hỏi về dự án.' });
+      }
+      const projectId = projectContext.projectId.trim();
+      const activeChapterId =
+        typeof projectContext.chapterId === 'string' ? projectContext.chapterId.trim() : '';
+      const visibleProjectContext = await loadVisibleProjectQaContext(
+        projectId,
+        req.user?.id,
+        activeChapterId
+      );
+      if (!visibleProjectContext) {
+        return res.status(404).json({
+          success: false,
+          message: 'Không tìm thấy dự án hoặc bạn không có quyền truy cập dự án này.',
+        });
+      }
+      projectContext = {
+        ...visibleProjectContext,
+        currentChapterText:
+          (typeof projectContext.currentChapterText === 'string' &&
+            projectContext.currentChapterText.trim()) ||
+          visibleProjectContext.currentChapterText,
+      };
     }
 
     // Layer 1 (Static / Cacheable System Prefix): Role prompt + Project title + Section 1 Story Core

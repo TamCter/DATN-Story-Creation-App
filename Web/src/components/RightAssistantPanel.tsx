@@ -89,6 +89,37 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
 
     try {
       const currentOutline = activeChapter ? outline.chapters[activeChapter.id] : undefined;
+      const localProjectContext = activeProject.isLocalOnly
+        ? {
+            projectTitle: activeProject.title,
+            projectSummary: activeProject.summary || activeProject.desc || '',
+            chapterTitle: activeChapter?.title,
+            chapterNumber: activeChapter?.chapterNumber,
+            chapterDesc: activeChapter?.desc,
+            storyCore: {
+              premise: outline.premise,
+              worldSetting: outline.worldSetting,
+              writingStyle: outline.writingStyle,
+              storyLogic: outline.storyLogic,
+            },
+            outlineNotes: currentOutline
+              ? JSON.stringify({
+                  chapterSummary: currentOutline.chapterSummary,
+                  chapterAxis: currentOutline.chapterAxis,
+                  scenes: currentOutline.scenes,
+                  logicNotes: currentOutline.logicNotes,
+                }).slice(0, 12000)
+              : '',
+            chapters: chapters.slice(0, 30).map((chapter) => ({
+              chapterNumber: chapter.chapterNumber,
+              title: chapter.title,
+              desc: chapter.desc || '',
+              content: htmlToPlainText(chapter.content || '').slice(0, 1800),
+            })),
+            nodes: nodes.slice(0, 120),
+            links: links.slice(0, 160),
+          }
+        : {};
       const res = await webApi.chatWithAI({
         mode: 'web_project_qa',
         messages: [
@@ -96,36 +127,12 @@ export const RightAssistantPanel: React.FC<RightAssistantPanelProps> = ({
           { role: 'user', content: text },
         ],
         projectContext: {
-          projectTitle: activeProject.title,
-          projectSummary: activeProject.summary || activeProject.desc || '',
-          chapterTitle: activeChapter?.title,
-          chapterNumber: activeChapter?.chapterNumber,
-          chapterDesc: activeChapter?.desc,
+          projectId: activeProject.isLocalOnly ? undefined : activeProject.id,
+          chapterId: activeChapter?.id,
           currentChapterText: activeChapter
             ? htmlToPlainText(activeChapter.content || '').slice(-10000)
             : '',
-          storyCore: {
-            premise: outline.premise,
-            worldSetting: outline.worldSetting,
-            writingStyle: outline.writingStyle,
-            storyLogic: outline.storyLogic,
-          },
-          outlineNotes: currentOutline
-            ? JSON.stringify({
-                chapterSummary: currentOutline.chapterSummary,
-                chapterAxis: currentOutline.chapterAxis,
-                scenes: currentOutline.scenes,
-                logicNotes: currentOutline.logicNotes,
-              }).slice(0, 12000)
-            : '',
-          chapters: chapters.slice(0, 30).map((chapter) => ({
-            chapterNumber: chapter.chapterNumber,
-            title: chapter.title,
-            desc: chapter.desc || '',
-            content: htmlToPlainText(chapter.content || '').slice(0, 1800),
-          })),
-          nodes: nodes.slice(0, 120),
-          links: links.slice(0, 160),
+          ...localProjectContext,
         },
       });
 

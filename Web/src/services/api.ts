@@ -406,6 +406,7 @@ class WebApiClient {
     projectContext?: {
       projectId?: string;
       projectTitle?: string;
+      chapterId?: string;
       chapterNumber?: number;
       chapterTitle?: string;
       chapterDesc?: string;
