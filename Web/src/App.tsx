@@ -206,6 +206,18 @@ export default function App() {
     webStorage.savePrefs(prefs);
   }, [prefs]);
 
+  useEffect(() => {
+    const mobileMedia = window.matchMedia('(max-width: 820px)');
+    const handleMobileChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setShowLeft(false);
+        setShowRight(false);
+      }
+    };
+    mobileMedia.addEventListener('change', handleMobileChange);
+    return () => mobileMedia.removeEventListener('change', handleMobileChange);
+  }, []);
+
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) || null,
     [projects, activeProjectId]
@@ -1854,6 +1866,17 @@ export default function App() {
 
   return (
     <div className="studio-shell">
+      {isNarrowViewport() && (showLeft || showRight) && (
+        <button
+          type="button"
+          className="mobile-drawer-backdrop"
+          aria-label="Đóng thanh bên"
+          onClick={() => {
+            setShowLeft(false);
+            setShowRight(false);
+          }}
+        />
+      )}
       {!focusMode && showLeft && (
         <LeftSidebar
           user={user}
