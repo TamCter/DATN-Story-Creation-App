@@ -2659,6 +2659,57 @@ button {
   .sidebar-right {
     padding-bottom: env(safe-area-inset-bottom);
   }
+
+  .world-manager-toolbar {
+    align-items: stretch;
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .world-manager-toolbar > .mode-switcher {
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child {
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child .select-input {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+
+  .world-manager-toolbar .primary-btn {
+    min-height: 38px;
+  }
+
+  .world-cards-grid,
+  .links-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .world-cards-grid {
+    min-width: 0;
+  }
+
+  .graph-canvas-wrap {
+    min-height: 0;
+  }
+
+  .graph-floating-card {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    width: auto;
+    max-height: min(55%, 360px);
+  }
+
+  .graph-legend {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    justify-content: center;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2682,6 +2733,17 @@ button {
   }
 
   .editor-topbar > .topbar-group:last-child .icon-btn > span {
+    display: none;
+  }
+
+  .editor-topbar > .topbar-group:last-child {
+    min-height: 38px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .editor-topbar > .topbar-group:last-child::-webkit-scrollbar {
     display: none;
   }
 
@@ -2728,5 +2790,36 @@ button {
   .world-toolbar {
     align-items: stretch;
     flex-wrap: wrap;
+  }
+
+  .world-manager-toolbar {
+    flex-direction: column;
+  }
+
+  .world-manager-toolbar > .mode-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .world-manager-toolbar .mode-btn {
+    min-width: 0;
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+
+  .world-manager-toolbar > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(38px, 1fr));
+  }
+
+  .world-manager-toolbar > div:last-child .select-input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child .primary-btn {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 }
