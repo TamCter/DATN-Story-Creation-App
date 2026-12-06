@@ -84,13 +84,13 @@ const GRAPH_NODE_ICON_SVGS = Object.fromEntries(
     return [
       type,
       renderToStaticMarkup(
-        <Icon size={16} color={NODE_TYPE_COLORS[type]} strokeWidth={2} />,
+        <Icon size={40} color={NODE_TYPE_COLORS[type]} strokeWidth={2} />,
       ),
     ];
   }),
 ) as Record<StoryNodeType, string>;
 
-const NodeTypeIcon: React.FC<{ type: StoryNodeType; size?: number }> = ({ type, size = 13 }) => {
+const NodeTypeIcon: React.FC<{ type: StoryNodeType; size?: number }> = ({ type, size = 16 }) => {
   const Icon = NODE_TYPE_ICONS[type];
   return <Icon size={size} color={NODE_TYPE_COLORS[type]} strokeWidth={2} aria-hidden="true" />;
 };
@@ -824,7 +824,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
           <div className="graph-legend">
             {(Object.keys(NODE_TYPE_LABELS) as StoryNodeType[]).map((t) => (
               <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
-                <NodeTypeIcon type={t} size={14} />
+                <NodeTypeIcon type={t} size={20} />
                 {NODE_TYPE_LABELS[t]}
               </span>
             ))}

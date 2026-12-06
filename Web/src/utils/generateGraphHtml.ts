@@ -110,42 +110,37 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       var width = 0;
       var height = 0;
 
-      // Color & Shape config matching app oriental theme
+      // Color config matching app oriental theme
       var TYPE_CONFIG = {
         character: {
           color: '#e5a93c',
           glow: 'rgba(229, 169, 60, 0.45)',
           name: 'Nhân vật',
-          shape: 'circle',
-          radius: 20
+          radius: 28
         },
         item: {
           color: '#42b883',
           glow: 'rgba(66, 184, 131, 0.45)',
           name: 'Vật phẩm',
-          shape: 'diamond',
-          radius: 19
+          radius: 28
         },
         faction: {
           color: '#d95a38',
           glow: 'rgba(217, 90, 56, 0.45)',
           name: 'Tổ chức',
-          shape: 'hexagon',
-          radius: 21
+          radius: 28
         },
         event: {
           color: '#5b8ec2',
           glow: 'rgba(91, 142, 194, 0.45)',
           name: 'Sự kiện',
-          shape: 'square',
-          radius: 19
+          radius: 28
         },
         location: {
           color: '#9f70cf',
           glow: 'rgba(159, 112, 207, 0.45)',
           name: 'Địa điểm',
-          shape: 'triangle',
-          radius: 21
+          radius: 28
         }
       };
 
@@ -432,53 +427,10 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
         return null;
       }
 
-      function drawShape(type, x, y, radius, color, isSelected, isHovered) {
-        ctx.beginPath();
-        if (type === 'circle') {
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-        } else if (type === 'diamond') {
-          ctx.moveTo(x, y - radius * 1.15);
-          ctx.lineTo(x + radius * 1.15, y);
-          ctx.lineTo(x, y + radius * 1.15);
-          ctx.lineTo(x - radius * 1.15, y);
-          ctx.closePath();
-        } else if (type === 'hexagon') {
-          for (var i = 0; i < 6; i++) {
-            var a = (i * Math.PI) / 3 - Math.PI / 6;
-            var px = x + radius * 1.15 * Math.cos(a);
-            var py = y + radius * 1.15 * Math.sin(a);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (type === 'square') {
-          var s = radius * 1.8;
-          var half = s / 2;
-          ctx.rect(x - half, y - half, s, s);
-        } else if (type === 'triangle') {
-          ctx.moveTo(x, y - radius * 1.25);
-          ctx.lineTo(x + radius * 1.15, y + radius * 0.85);
-          ctx.lineTo(x - radius * 1.15, y + radius * 0.85);
-          ctx.closePath();
-        }
-
-        ctx.fillStyle = '#171410';
-        ctx.fill();
-
-        ctx.lineWidth = isSelected ? 3.5 : isHovered ? 2.8 : 2;
-        ctx.strokeStyle = color;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(x, y, isSelected ? 6.5 : isHovered ? 5.5 : 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-
       function drawTypeIcon(type, x, y, radius) {
         var image = iconImagesByType[type];
         if (!image || !image.complete || !image.naturalWidth) return;
-        var size = Math.min(18, radius * 0.9);
+        var size = Math.max(20, Math.min(42, radius * 1.35));
         ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
       }
 
@@ -682,7 +634,6 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
             }
           }
 
-          drawShape(cfg.shape, pos.x, pos.y, r, cfg.color, isNodeSelected, isNodeHovered);
           drawTypeIcon(node.type, pos.x, pos.y, r);
 
           var lblFontSize = Math.max(10.5, Math.min(14, 11.5 * camera.zoom));
