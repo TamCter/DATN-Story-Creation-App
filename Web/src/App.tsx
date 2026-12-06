@@ -129,7 +129,7 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [toast, setToast] = useState<string | null>(null);
   const [baselineSyncVersion, setBaselineSyncVersion] = useState(0);
-  const [isAnalyzingChapter, setIsAnalyzingChapter] = useState(false);
+  const isAnalyzingChapter = false;
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('manuscript');
   const [projectOutline, setProjectOutline] = useState<ProjectOutline>(() => ({
     ...EMPTY_PROJECT_OUTLINE,
@@ -2321,30 +2321,6 @@ export default function App() {
         nodes={nodes}
         links={links}
         hidden={focusMode || !showRight}
-        onInsertText={handleInsertText}
-        onLocateQuote={handleLocateQuote}
-        onReplaceQuote={handleReplaceQuote}
-        onRefreshGraph={async () => {
-          await handleRefreshGraphOnly();
-        }}
-        onAddOutlineReferences={handleAddOutlineReferences}
-        onSaveLocalNodes={(newNodes) => {
-          setNodes((prev) => {
-            const seen = new Set(
-              prev.map((n) => `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`)
-            );
-            const merged = [...prev];
-            for (const n of newNodes) {
-              const key = `${n.type.toLowerCase()}::${n.name.trim().toLowerCase()}`;
-              if (!seen.has(key)) {
-                seen.add(key);
-                merged.push(n);
-              }
-            }
-            return merged;
-          });
-        }}
-        onAnalyzingChange={setIsAnalyzingChapter}
         aiBusy={Boolean(activeAiTask)}
         activeAiTask={activeAiTask}
         onAiTaskChange={setActiveAiTask}

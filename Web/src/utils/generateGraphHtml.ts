@@ -5,6 +5,7 @@ export interface GenerateGraphHtmlOptions {
   selectedNodeId?: string | null;
   activeFilter?: string | null;
   backgroundColor?: string;
+  iconSvgs?: Record<string, string>;
 }
 
 export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
@@ -15,6 +16,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
     selectedNodeId = null,
     activeFilter = null,
     backgroundColor = '#12100d',
+    iconSvgs = {},
   } = options;
 
   const graphEdges =
@@ -35,6 +37,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
   const serializedEdges = serializeInlineScriptValue(graphEdges);
   const serializedSelectedId = serializeInlineScriptValue(selectedNodeId || null);
   const serializedFilter = serializeInlineScriptValue(activeFilter || null);
+  const serializedIconSvgs = serializeInlineScriptValue(iconSvgs);
 
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -92,6 +95,13 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
       var initialEdges = ${serializedEdges};
       var selectedId = ${serializedSelectedId};
       var currentFilter = ${serializedFilter};
+      var iconSvgByType = ${serializedIconSvgs};
+      var iconImagesByType = {};
+      Object.keys(iconSvgByType).forEach(function(type) {
+        var image = new Image();
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvgByType[type]);
+        iconImagesByType[type] = image;
+      });
 
       var canvas = document.getElementById('graphCanvas');
       var ctx = canvas.getContext('2d');
@@ -465,6 +475,13 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
         ctx.fill();
       }
 
+      function drawTypeIcon(type, x, y, radius) {
+        var image = iconImagesByType[type];
+        if (!image || !image.complete || !image.naturalWidth) return;
+        var size = Math.min(18, radius * 0.9);
+        ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
+      }
+
       function render() {
         ctx.clearRect(0, 0, width, height);
 
@@ -666,6 +683,7 @@ export function generateGraphHtml(options: GenerateGraphHtmlOptions): string {
           }
 
           drawShape(cfg.shape, pos.x, pos.y, r, cfg.color, isNodeSelected, isNodeHovered);
+          drawTypeIcon(node.type, pos.x, pos.y, r);
 
           var lblFontSize = Math.max(10.5, Math.min(14, 11.5 * camera.zoom));
           ctx.font = (isNodeSelected ? 'bold ' : '500 ') + lblFontSize + 'px "Noto Serif", Georgia, serif';

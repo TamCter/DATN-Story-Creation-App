@@ -72,6 +72,13 @@ const analyzeAggregateLimiter = (req, res, next) => {
   return aiChatAggregateLimiter(req, res, next);
 };
 
+const enforceChatQuota = (req, res, next) => {
+  if (req.body?.mode === 'web_project_qa') {
+    return next();
+  }
+  return enforceDailyAiQuota(req, res, next);
+};
+
 // Phân tích chương & tạo node hỗ trợ cả chế độ ngoại tuyến (với hạn mức thấp hơn)
 router.post('/analyze-chapter', optionalVerifyToken, aiAnalyzeLimiter, analyzeAggregateLimiter, analyzeChapterText);
 
@@ -81,7 +88,7 @@ router.get('/quota', getDailyAiQuotaStatus);
 router.get('/chat-history/:projectId', getChatHistory);
 router.put('/chat-history/:projectId', saveChatHistory);
 router.delete('/chat-history/:projectId', clearChatHistory);
-router.post('/chat', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, chatWithAI);
+router.post('/chat', aiChatLimiter, aiChatAggregateLimiter, enforceChatQuota, chatWithAI);
 router.post('/generate-chapter-events', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterAndEvents);
 router.post('/generate-chapter-story', aiChatLimiter, aiChatAggregateLimiter, enforceDailyAiQuota, generateChapterStory);
 

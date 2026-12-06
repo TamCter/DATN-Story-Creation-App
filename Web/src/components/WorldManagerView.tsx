@@ -1,21 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CalendarDays,
   Compass,
   Edit3,
   Eye,
+  Gem,
   Link2,
   List,
   Loader2,
+  MapPin,
   Network,
   Plus,
   RotateCcw,
   Search,
+  Shield,
   Trash2,
+  UserRound,
   X,
   ZoomIn,
   ZoomOut,
+  type LucideIcon,
 } from 'lucide-react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { webApi } from '../services/api';
 import { parseStringList } from '../constants/nodeOptions';
 import { generateGraphHtml } from '../utils/generateGraphHtml';
@@ -63,12 +70,29 @@ const NODE_TYPE_COLORS: Record<StoryNodeType, string> = {
   location: '#9f70cf',
 };
 
-const NODE_TYPE_SHAPES: Record<StoryNodeType, string> = {
-  character: '●',
-  item: '◆',
-  faction: '⬢',
-  event: '■',
-  location: '▲',
+const NODE_TYPE_ICONS: Record<StoryNodeType, LucideIcon> = {
+  character: UserRound,
+  item: Gem,
+  faction: Shield,
+  event: CalendarDays,
+  location: MapPin,
+};
+
+const GRAPH_NODE_ICON_SVGS = Object.fromEntries(
+  (Object.keys(NODE_TYPE_LABELS) as StoryNodeType[]).map((type) => {
+    const Icon = NODE_TYPE_ICONS[type];
+    return [
+      type,
+      renderToStaticMarkup(
+        <Icon size={16} color={NODE_TYPE_COLORS[type]} strokeWidth={2} />,
+      ),
+    ];
+  }),
+) as Record<StoryNodeType, string>;
+
+const NodeTypeIcon: React.FC<{ type: StoryNodeType; size?: number }> = ({ type, size = 13 }) => {
+  const Icon = NODE_TYPE_ICONS[type];
+  return <Icon size={size} color={NODE_TYPE_COLORS[type]} strokeWidth={2} aria-hidden="true" />;
 };
 
 const LINK_TONE_COLORS: Record<string, string> = {
@@ -364,6 +388,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
         nodes: visibleGraphNodes,
         edges: visibleGraphLinks,
         selectedNodeId,
+        iconSvgs: GRAPH_NODE_ICON_SVGS,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -795,13 +820,11 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
             sandbox="allow-scripts"
           />
 
-          {/* Legend matching App shapes & colors */}
+          {/* Node type legend */}
           <div className="graph-legend">
             {(Object.keys(NODE_TYPE_LABELS) as StoryNodeType[]).map((t) => (
               <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
-                <span style={{ color: NODE_TYPE_COLORS[t], fontSize: 12, lineHeight: 1 }}>
-                  {NODE_TYPE_SHAPES[t]}
-                </span>
+                <NodeTypeIcon type={t} size={14} />
                 {NODE_TYPE_LABELS[t]}
               </span>
             ))}
@@ -823,6 +846,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
               </div>
               <div style={{ marginTop: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="node-pill" style={{ color: NODE_TYPE_COLORS[selectedNode.type] }}>
+                  <NodeTypeIcon type={selectedNode.type} />
                   {NODE_TYPE_LABELS[selectedNode.type]}
                 </span>
                 {selectedNode.role && (
@@ -908,6 +932,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <strong style={{ fontSize: 14, minWidth: 0, wordBreak: 'break-word' }}>{node.name}</strong>
                     <span className="node-pill" style={{ color: NODE_TYPE_COLORS[node.type] }}>
+                      <NodeTypeIcon type={node.type} />
                       {NODE_TYPE_LABELS[node.type]}
                     </span>
                   </div>
@@ -1167,7 +1192,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                         <div className="link-node-box" title={src?.name || l.source}>
                           <div className="link-node-name">{src?.name || l.source}</div>
                           <div className="link-node-type" style={{ color: srcColor }}>
-                            <span>{src ? NODE_TYPE_SHAPES[src.type] : '●'}</span>
+                            {src && <NodeTypeIcon type={src.type} size={12} />}
                             <span>{src ? NODE_TYPE_LABELS[src.type] : 'Thực thể'}</span>
                           </div>
                         </div>
@@ -1185,7 +1210,7 @@ export const WorldManagerView: React.FC<WorldManagerViewProps> = ({
                         <div className="link-node-box" title={tgt?.name || l.target}>
                           <div className="link-node-name">{tgt?.name || l.target}</div>
                           <div className="link-node-type" style={{ color: tgtColor }}>
-                            <span>{tgt ? NODE_TYPE_SHAPES[tgt.type] : '●'}</span>
+                            {tgt && <NodeTypeIcon type={tgt.type} size={12} />}
                             <span>{tgt ? NODE_TYPE_LABELS[tgt.type] : 'Thực thể'}</span>
                           </div>
                         </div>

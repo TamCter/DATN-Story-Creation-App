@@ -400,7 +400,8 @@ class WebApiClient {
       | 'web_outline_cast'
       | 'web_outline_chapter'
       | 'web_draft_write'
-      | 'web_draft_rewrite';
+      | 'web_draft_rewrite'
+      | 'web_project_qa';
     messages: Array<{ role: 'user' | 'assistant'; content: string }>;
     projectContext?: {
       projectId?: string;
@@ -408,13 +409,23 @@ class WebApiClient {
       chapterNumber?: number;
       chapterTitle?: string;
       chapterDesc?: string;
+      projectSummary?: string;
+      currentChapterText?: string;
+      outlineNotes?: string;
       storyCore?: {
         premise?: string;
         worldSetting?: string;
         writingStyle?: string;
         storyLogic?: string;
       };
+      chapters?: Array<{
+        chapterNumber: number;
+        title: string;
+        desc?: string;
+        content?: string;
+      }>;
       nodes?: StoryNode[];
+      links?: StoryLink[];
     };
   }) {
     const isLongOutlineOrDraft =
