@@ -206,6 +206,22 @@ export default function App() {
     webStorage.savePrefs(prefs);
   }, [prefs]);
 
+  useEffect(() => {
+    const mobileMedia = window.matchMedia('(max-width: 820px)');
+    const syncMobileDrawers = (matches: boolean) => {
+      if (matches) {
+        setShowLeft(false);
+        setShowRight(false);
+      }
+    };
+    syncMobileDrawers(mobileMedia.matches);
+    const handleMobileChange = (event: MediaQueryListEvent) => {
+      syncMobileDrawers(event.matches);
+    };
+    mobileMedia.addEventListener('change', handleMobileChange);
+    return () => mobileMedia.removeEventListener('change', handleMobileChange);
+  }, []);
+
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) || null,
     [projects, activeProjectId]
@@ -1854,41 +1870,51 @@ export default function App() {
 
   return (
     <div className="studio-shell">
-      {!focusMode && showLeft && (
-        <LeftSidebar
-          user={user}
-          projects={projects}
-          activeProject={activeProject}
-          chapters={chapters}
-          activeChapterId={activeChapterId}
-          dailyGoal={dailyGoal}
-          onSelectProject={(id) => void handleSelectProject(id)}
-          onCreateProject={handleCreateProject}
-          onUpdateProject={handleUpdateProject}
-          onDeleteProject={handleDeleteProject}
-          onSelectChapter={(id) => {
-            if (isAnalyzingChapter) {
-              notify('Đang phân tích chương, vui lòng chờ hoàn tất trước khi chuyển chương.');
-              return;
-            }
-            setActiveChapterId(id);
-            if (isNarrowViewport()) setShowLeft(false);
+      {!focusMode && isNarrowViewport() && (showLeft || showRight) && (
+        <button
+          type="button"
+          className="mobile-drawer-backdrop"
+          aria-label="Đóng thanh bên"
+          onClick={() => {
+            setShowLeft(false);
+            setShowRight(false);
           }}
-          onCreateChapter={handleCreateChapter}
-          onDeleteChapter={handleDeleteChapter}
-          onUpdateGoalTarget={(targetWords) => {
-            const next = { ...dailyGoal, targetWords };
-            setDailyGoal(next);
-            webStorage.saveDailyGoal(next);
-          }}
-          onOpenAuth={() => setAuthModalOpen(true)}
-          onOpenProfile={() => setProfileModalOpen(true)}
-          onLogout={handleLogout}
-          onOpenExport={() => setExportModalOpen(true)}
-          onClose={() => setShowLeft(false)}
-          locked={isAnalyzingChapter}
         />
       )}
+      <LeftSidebar
+        hidden={focusMode || !showLeft}
+        user={user}
+        projects={projects}
+        activeProject={activeProject}
+        chapters={chapters}
+        activeChapterId={activeChapterId}
+        dailyGoal={dailyGoal}
+        onSelectProject={(id) => void handleSelectProject(id)}
+        onCreateProject={handleCreateProject}
+        onUpdateProject={handleUpdateProject}
+        onDeleteProject={handleDeleteProject}
+        onSelectChapter={(id) => {
+          if (isAnalyzingChapter) {
+            notify('Đang phân tích chương, vui lòng chờ hoàn tất trước khi chuyển chương.');
+            return;
+          }
+          setActiveChapterId(id);
+          if (isNarrowViewport()) setShowLeft(false);
+        }}
+        onCreateChapter={handleCreateChapter}
+        onDeleteChapter={handleDeleteChapter}
+        onUpdateGoalTarget={(targetWords) => {
+          const next = { ...dailyGoal, targetWords };
+          setDailyGoal(next);
+          webStorage.saveDailyGoal(next);
+        }}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenProfile={() => setProfileModalOpen(true)}
+        onLogout={handleLogout}
+        onOpenExport={() => setExportModalOpen(true)}
+        onClose={() => setShowLeft(false)}
+        locked={isAnalyzingChapter}
+      />
 
       {/* CENTER WRITING COLUMN */}
       <main className="editor-column">

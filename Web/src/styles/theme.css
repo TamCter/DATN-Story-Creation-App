@@ -2527,3 +2527,330 @@ button {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+.mobile-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  .studio-shell {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.48);
+    padding: 0;
+  }
+
+  .sidebar-left,
+  .sidebar-right {
+    width: min(92vw, 360px);
+    max-width: 92vw;
+    min-width: 0;
+  }
+
+  .editor-topbar {
+    align-items: center;
+    min-height: 48px;
+    padding: 6px 8px;
+    gap: 5px;
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+
+  .editor-topbar > .topbar-group {
+    min-width: 0;
+  }
+
+  .editor-topbar > .topbar-group:first-child {
+    flex: 1 1 100%;
+  }
+
+  .editor-topbar > .topbar-group:last-child {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+
+  .mode-switcher {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mode-switcher::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mode-btn {
+    height: 34px;
+    flex: 0 0 auto;
+  }
+
+  .topbar-divider {
+    display: none;
+  }
+
+  .editor-scroll-area {
+    padding: 8px 0 24px;
+  }
+
+  .paper-sheet {
+    min-height: calc(100dvh - 154px);
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 18px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+  }
+
+  .chapter-title-input {
+    font-size: 22px;
+  }
+
+  .chapter-eyebrow {
+    gap: 8px;
+  }
+
+  .chapter-eyebrow > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .editor-statusbar {
+    height: 32px;
+    padding: 0 10px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .editor-statusbar > div:last-child {
+    display: none;
+  }
+
+  .statusbar-stats {
+    width: 100%;
+  }
+
+  .statusbar-stats > span:nth-child(n + 2) {
+    display: none;
+  }
+
+  .sidebar-left .sidebar-section,
+  .sidebar-right .tab-bar {
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+
+  .sidebar-left,
+  .sidebar-right {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .sidebar-left {
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .sidebar-right {
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .world-manager-toolbar {
+    align-items: stretch;
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .world-manager-toolbar > .mode-switcher {
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child {
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child .select-input {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+
+  .world-manager-toolbar .primary-btn {
+    min-height: 38px;
+  }
+
+  .world-cards-grid,
+  .links-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .world-cards-grid {
+    min-width: 0;
+  }
+
+  .graph-canvas-wrap {
+    min-height: 0;
+  }
+
+  .graph-floating-card {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    width: auto;
+    max-height: min(55%, 360px);
+  }
+
+  .graph-legend {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .editor-topbar .icon-btn,
+  .editor-topbar .primary-btn,
+  .editor-topbar .save-pill {
+    min-height: 38px;
+  }
+
+  .editor-topbar .icon-btn {
+    min-width: 38px;
+  }
+
+  .editor-topbar > .topbar-group:first-child {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .editor-topbar > .topbar-group:first-child::-webkit-scrollbar {
+    display: none;
+  }
+
+  .editor-topbar > .topbar-group:first-child .mode-switcher {
+    flex: 0 0 auto;
+  }
+
+  .editor-topbar > .topbar-group:first-child > span {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .editor-topbar > .topbar-group:last-child > .primary-btn,
+  .editor-topbar > .topbar-group:last-child .brand-badge {
+    display: none;
+  }
+
+  .editor-topbar > .topbar-group:last-child .icon-btn > span {
+    display: none;
+  }
+
+  .editor-topbar > .topbar-group:last-child {
+    min-height: 38px;
+    justify-content: flex-start;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .editor-topbar > .topbar-group:last-child > .save-pill {
+    margin-left: auto;
+  }
+
+  .editor-topbar > .topbar-group:last-child::-webkit-scrollbar {
+    display: none;
+  }
+
+  .save-pill {
+    width: 38px;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .save-pill {
+    font-size: 0;
+  }
+
+  .save-pill svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .tab-bar {
+    gap: 2px;
+  }
+
+  .tab-btn {
+    min-height: 38px;
+  }
+
+  .sidebar-right .tab-bar .tab-btn {
+    flex: 1 1 auto;
+  }
+
+  .chat-composer {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .outline-grid,
+  .outline-ref-meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .outline-toolbar,
+  .outline-ref-toolbar,
+  .draft-toolbar,
+  .world-toolbar {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .world-manager-toolbar {
+    flex-direction: column;
+  }
+
+  .world-manager-toolbar > .mode-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .world-manager-toolbar .mode-btn {
+    min-width: 0;
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+
+  .world-manager-toolbar > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(38px, 1fr));
+  }
+
+  .world-manager-toolbar > div:last-child .select-input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .world-manager-toolbar > div:last-child .primary-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
