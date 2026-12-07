@@ -4117,9 +4117,14 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       const cleaned = cleanField(rawStatusEvent);
       if (!cleaned) return '';
       const exactKey = normalizeExactEventMatchName(cleaned);
+      const exactStatusName = cleaned.normalize('NFC').toLocaleLowerCase('vi');
       if (
         normalizedEvents.some(
-          (suggestedEvent) => normalizeExactEventMatchName(suggestedEvent.name) === exactKey
+          (suggestedEvent) =>
+            String(suggestedEvent.name || '')
+              .trim()
+              .normalize('NFC')
+              .toLocaleLowerCase('vi') === exactStatusName
         )
       ) {
         return cleaned;
