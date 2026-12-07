@@ -23,7 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
-import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
+import {
+  EMPTY_CHAPTER_OUTLINE,
+  serializeDraftNodeCanonical,
+  webStorage,
+  type OutlineChapterUiState,
+} from '../services/storage';
 import {
   AI_OUTLINE_COOLDOWN_MS,
   buildCompressedChapterHistory,
@@ -820,10 +825,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const [showSection1, setShowSection1] = useState(true);
   const [showSection2, setShowSection2] = useState(true);
   const [showSection4, setShowSection4] = useState(false);
-  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
-  const [savedChapterEventSignatures, setSavedChapterEventSignatures] = useState<
-    Record<string, string>
-  >({});
+  const [chapterUiState, setChapterUiState] = useState<
+    OutlineChapterUiState & { projectId: string | null }
+  >(() => {
+    const stored = project
+      ? webStorage.getOutlineChapterUiState(project.id)
+      : { collapsedChapters: {}, savedChapterEventSignatures: {} };
+    return { projectId: project?.id ?? null, ...stored };
+  });
+  const chapterUiStateRef = useRef(chapterUiState);
+  chapterUiStateRef.current = chapterUiState;
   const [collapsedDraftNodes, setCollapsedDraftNodes] = useState<Record<string, boolean>>({});
 
   // AI prompts & loading states
@@ -848,6 +859,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   activeProjectIdRef.current = project?.id ?? null;
   const chaptersRef = useRef<StoryChapter[]>(chapters);
   chaptersRef.current = chapters;
+
+  useEffect(() => {
+    const next = project
+      ? {
+          projectId: project.id,
+          ...webStorage.getOutlineChapterUiState(project.id),
+        }
+      : { projectId: null, collapsedChapters: {}, savedChapterEventSignatures: {} };
+    chapterUiStateRef.current = next;
+    setChapterUiState(next);
+  }, [project?.id]);
   const nodesRef = useRef<StoryNode[]>(nodes);
   nodesRef.current = nodes;
   const draftNodesRef = useRef<OutlineDraftNode[]>(
@@ -932,8 +954,34 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     );
   }
 
+  const activeChapterUiState =
+    chapterUiState.projectId === project.id
+      ? chapterUiState
+      : { projectId: project.id, ...webStorage.getOutlineChapterUiState(project.id) };
+
+  const updateChapterUiState = (
+    update: (current: OutlineChapterUiState) => OutlineChapterUiState
+  ) => {
+    const current =
+      chapterUiStateRef.current.projectId === project.id
+        ? chapterUiStateRef.current
+        : { projectId: project.id, ...webStorage.getOutlineChapterUiState(project.id) };
+    const next = { projectId: project.id, ...update(current) };
+    chapterUiStateRef.current = next;
+    setChapterUiState(next);
+    if (!webStorage.saveOutlineChapterUiState(project.id, next)) {
+      onNotify('Không thể lưu trạng thái đóng/mở chương vào bộ nhớ trình duyệt.');
+    }
+  };
+
   const toggleChapterCard = (chapterId: string) => {
-    setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
+    updateChapterUiState((current) => ({
+      ...current,
+      collapsedChapters: {
+        ...current.collapsedChapters,
+        [chapterId]: !current.collapsedChapters[chapterId],
+      },
+    }));
   };
 
   const updateChapterScenes = (chapterId: string, nextScenes: OutlineScene[]) => {
@@ -1056,11 +1104,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       chapterTitle: chapter.title,
       scenes,
     });
-    setSavedChapterEventSignatures((prev) => {
-      if (!(chapterSaveKey in prev)) return prev;
-      const next = { ...prev };
-      delete next[chapterSaveKey];
-      return next;
+    updateChapterUiState((current) => {
+      const savedChapterEventSignatures = { ...current.savedChapterEventSignatures };
+      delete savedChapterEventSignatures[chapterSaveKey];
+      return { ...current, savedChapterEventSignatures };
     });
     try {
       const saved = await onSyncChapterEvents(
@@ -1071,11 +1118,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         scenes
       );
       if (saved) {
-        setSavedChapterEventSignatures((prev) => ({
-          ...prev,
-          [`${project.id}:${chapter.id}`]: sceneSignature,
+        updateChapterUiState((current) => ({
+          collapsedChapters: { ...current.collapsedChapters, [chapter.id]: true },
+          savedChapterEventSignatures: {
+            ...current.savedChapterEventSignatures,
+            [chapterSaveKey]: sceneSignature,
+          },
         }));
-        setCollapsedChapters((prev) => ({ ...prev, [chapter.id]: true }));
       }
     } finally {
       setSyncingChapterId(null);
@@ -2208,7 +2257,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           availableCharacterNames
         );
         onUpdateChapterOutline(ch.id, tpl);
-        setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+        updateChapterUiState((current) => ({
+          ...current,
+          collapsedChapters: { ...current.collapsedChapters, [ch.id]: false },
+        }));
       }
       onNotify(
         noteQuality === 'gibberish'
@@ -2477,7 +2529,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
 
       setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: '' }));
-      setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+      updateChapterUiState((current) => ({
+        ...current,
+        collapsedChapters: { ...current.collapsedChapters, [ch.id]: false },
+      }));
       const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
       const refSuffix =
         addedChapterRefCount > 0 ? ` · +${addedChapterRefCount} tài liệu tham khảo` : '';
@@ -3135,13 +3190,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               ...(outline.chapters[ch.id] || {}),
             };
             const scenes = getChapterScenes(chOutline);
-            const isCollapsed = Boolean(collapsedChapters[ch.id]);
+            const isCollapsed = Boolean(activeChapterUiState.collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
             const isSavingThis = syncingChapterId === ch.id;
             const chapterSaveKey = `${project.id}:${ch.id}`;
             const chapterEventsAlreadySaved =
-              savedChapterEventSignatures[chapterSaveKey] ===
+              activeChapterUiState.savedChapterEventSignatures[chapterSaveKey] ===
               JSON.stringify({
                 chapterNumber: ch.chapterNumber,
                 chapterTitle: ch.title,
