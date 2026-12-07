@@ -1815,11 +1815,18 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         });
       });
 
+      const getItemHolderTargetType = (status?: string): OutlineDraftNode['type'] => {
+        const normalized = (status || '').trim().toLocaleLowerCase('vi');
+        return normalized === 'thất lạc' || normalized === 'đã phá hủy'
+          ? 'location'
+          : 'character';
+      };
+
       let relatedNodeCount = 0;
       const ensureRelatedDraftNode = (type: OutlineDraftNode['type'], rawName: string) => {
         const name = rawName.trim();
         const key = name.toLocaleLowerCase('vi');
-        if (!name || EMPTY_REFERENCE_NAME_PATTERN.test(name) || existingNames.has(key)) return;
+        if (!name || EMPTY_REFERENCE_NAME_PATTERN.test(name)) return;
         const existsWithType = [...currentNodes, ...currentDraftNodes, ...addedNodes].some(
           (node) =>
             node.type === type &&
@@ -1827,6 +1834,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         );
         if (existsWithType) return;
 
+        const wrongTypeExists = [...currentNodes, ...currentDraftNodes, ...addedNodes].some(
+          (node) =>
+            node.type !== type &&
+            (node.id === name || node.name.trim().toLocaleLowerCase('vi') === key)
+        );
         const relatedNode = createEmptyDraftNode(
           type,
           `dn-ai-ref-${now}-${addedNodes.length}`,
@@ -1840,10 +1852,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               : type === 'location'
                 ? 'Hoạt động'
                 : 'Nguyên vẹn';
-        relatedNode.desc =
-          'Node liên kết được AI nhắc đến nhưng chưa có hồ sơ; hãy xem lại và bổ sung trước khi lưu.';
+        relatedNode.desc = wrongTypeExists
+          ? 'Node liên kết trùng tên với một node khác loại; hãy kiểm tra lại loại node hoặc đổi tên trước khi lưu.'
+          : 'Node liên kết được AI nhắc đến nhưng chưa có hồ sơ; hãy xem lại và bổ sung trước khi lưu.';
         addedNodes.push(relatedNode);
-        existingNames.add(key);
         relatedNodeCount += 1;
       };
 
@@ -1864,7 +1876,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         } else if (node.type === 'location') {
           ensureRelatedDraftNode('faction', node.ruler || '');
         } else if (node.type === 'item') {
-          ensureRelatedDraftNode('character', node.holderOrLocation || '');
+          ensureRelatedDraftNode(
+            getItemHolderTargetType(node.status),
+            node.holderOrLocation || ''
+          );
           ensureRelatedDraftNode('location', node.origin || '');
         }
       }
@@ -1960,17 +1975,25 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const originProjectId = project.id;
     setSavingCast(true);
     try {
+      const getItemHolderTargetType = (status?: string): OutlineDraftNode['type'] => {
+        const normalized = (status || '').trim().toLocaleLowerCase('vi');
+        return normalized === 'thất lạc' || normalized === 'đã phá hủy'
+          ? 'location'
+          : 'character';
+      };
+      const getTypedNameKey = (type: StoryNode['type'], name: string) =>
+        `${type}::${name.trim().toLocaleLowerCase('vi')}`;
       const savedNodeIds = new Set<string>();
       const nameToIds = new Map<string, string[]>();
-      const registerSavedNode = (name: string, id: string) => {
+      const registerSavedNode = (type: StoryNode['type'], name: string, id: string) => {
         savedNodeIds.add(id);
-        const key = name.trim().toLowerCase();
-        if (!key) return;
+        const key = getTypedNameKey(type, name);
+        if (!name.trim()) return;
         const list = nameToIds.get(key) || [];
         if (!list.includes(id)) list.push(id);
         nameToIds.set(key, list);
       };
-      snapshotSavedNodes.forEach((n) => registerSavedNode(n.name, n.id));
+      snapshotSavedNodes.forEach((n) => registerSavedNode(n.type, n.name, n.id));
 
       const draftIdToSavedId = new Map<string, string>();
       const newlyCreatedNodeIds = new Set<string>();
@@ -1984,7 +2007,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       snapshotDraftNodes.forEach((dn) => {
         if (!dn.savedNodeId) return;
         draftIdToSavedId.set(dn.id, dn.savedNodeId);
-        registerSavedNode(dn.name, dn.savedNodeId);
+        registerSavedNode(dn.type, dn.name, dn.savedNodeId);
       });
 
       // Create all node shells before resolving relationships so references cannot create stubs.
@@ -2021,17 +2044,18 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               failedNodeCount += 1;
               continue;
             }
-            const key = trimmedName.toLowerCase();
+            const key = getTypedNameKey(dn.type, trimmedName);
             if (nameToIds.has(key)) {
               conflictNodeCount += 1;
               continue;
             }
             if (dn.type === 'item' && dn.holderOrLocation?.trim()) {
-              const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase();
+              const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase('vi');
+              const expectedHolderType = getItemHolderTargetType(dn.status);
               const stagedHolders = snapshotDraftNodes.filter(
                 (node) =>
-                  node.type === 'character' &&
-                  node.name.trim().toLocaleLowerCase() === holderKey
+                  node.type === expectedHolderType &&
+                  node.name.trim().toLocaleLowerCase('vi') === holderKey
               );
               if (
                 stagedHolders.length > 0 &&
@@ -2065,7 +2089,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               const resolvedId = res.success ? res.data?.id : undefined;
               if (resolvedId) {
                 draftIdToSavedId.set(dn.id, resolvedId);
-                registerSavedNode(trimmedName, resolvedId);
+                registerSavedNode(dn.type, trimmedName, resolvedId);
                 newlyCreatedNodeIds.add(dn.id);
               } else {
                 failedNodeCount += 1;
@@ -2120,9 +2144,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         }
         return snapshotSavedNodes.filter(matchesNode).length === 1;
       };
-      await runWithConcurrency(orderedDraftNodes, 4, async (dn) => {
+      // Process updates sequentially so location renames complete before dependent updates
+      // and retained items becoming Thất lạc cannot race on the same character's weapon list.
+      for (const dn of orderedDraftNodes) {
         const savedId = draftIdToSavedId.get(dn.id);
-        if (!savedId) return;
+        if (!savedId) continue;
         const payload = formValuesToNodePayload(
           draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
         );
@@ -2130,11 +2156,15 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         for (const reference of stagedReferenceFields[dn.type]) {
           const rawValue = payload[reference.field];
           if (typeof rawValue !== 'string' || !rawValue.trim()) continue;
+          const targetType =
+            dn.type === 'item' && reference.field === 'holderOrLocation'
+              ? getItemHolderTargetType(dn.status)
+              : reference.targetType;
           const names = reference.list ? parseStringList(rawValue) : [rawValue.trim()];
           const resolvedNames: string[] = [];
           const unresolvedNames: string[] = [];
           names.forEach((name) => {
-            if (isReferenceResolvable(name, reference.targetType)) resolvedNames.push(name);
+            if (isReferenceResolvable(name, targetType)) resolvedNames.push(name);
             else unresolvedNames.push(name);
           });
           if (unresolvedNames.length === 0) continue;
@@ -2157,7 +2187,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             ? ''
             : serializeDraftNodeCanonical(dn);
           if (unresolvedStagedReference) failedNodeCount += 1;
-          return;
+          continue;
         }
 
         try {
@@ -2178,7 +2208,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             acceptedNodeSnapshots[dn.id] = '';
           }
         }
-      });
+      }
 
       const resolveLinkEndpoint = (
         nodeId?: string,

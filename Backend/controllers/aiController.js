@@ -28,6 +28,18 @@ const EVENT_MATCH_STOP_WORDS = new Set([
   'ma', 'hay', 'cung', 'khong', 'chua', 'se', 'nam', 'moi',
 ]);
 
+function normalizeExactEventMatchName(value) {
+  return normalizeAnalysisText(value)
+    .normalize('NFC')
+    .replace(
+      /^(?:(?:cảnh|scene|sự kiện|event)\s*(?:số\s*)?#?\s*\d+\s*[:.)\-–—]\s*)+/iu,
+      ''
+    )
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .toLocaleLowerCase('vi');
+}
+
 function normalizeEventMatchText(value) {
   return String(value || '')
     .normalize('NFD')
@@ -86,9 +98,8 @@ function eventLocationsMatch(left, right) {
 }
 
 function areSamePlannedChapterEvent(candidate, reference, referenceOrder) {
-  const candidateName = normalizeEventMatchText(candidate.name);
-  const referenceName = normalizeEventMatchText(reference.name || reference.title);
-  if (candidateName && candidateName === referenceName) return true;
+  const candidateExactName = normalizeExactEventMatchName(candidate.name);
+  const referenceExactName = normalizeExactEventMatchName(reference.name || reference.title);
 
   const candidateBody = getEventMatchTokens([
     candidate.desc,
@@ -150,13 +161,36 @@ function areSamePlannedChapterEvent(candidate, reference, referenceOrder) {
   const candidateTime = normalizeEventMatchText(formatDateDDMMYYYY(candidate.time));
   const referenceTime = normalizeEventMatchText(formatDateDDMMYYYY(reference.time));
   const sameTime = Boolean(candidateTime && referenceTime && candidateTime === referenceTime);
-  const candidateOrder = Number(candidate.sequenceOrder);
-  const parsedReferenceOrder = Number(reference.sequenceOrder || referenceOrder);
+  const canCompareOrder =
+    candidate.sequenceOrderSource !== 'local' &&
+    reference.sequenceOrderSource !== 'local';
+  const candidateOrder = canCompareOrder ? Number(candidate.sequenceOrder) : NaN;
+  const parsedReferenceOrder = canCompareOrder
+    ? Number(reference.sequenceOrder || referenceOrder)
+    : NaN;
   const sameOrder =
     Number.isFinite(candidateOrder) &&
     Number.isFinite(parsedReferenceOrder) &&
     candidateOrder > 0 &&
     candidateOrder === parsedReferenceOrder;
+  const hasLocationConflict = Boolean(
+    candidateLocationText && referenceLocationText && !sameLocation
+  );
+  const hasTimeConflict = Boolean(candidateTime && referenceTime && !sameTime);
+  const hasOrderConflict =
+    Number.isFinite(candidateOrder) &&
+    Number.isFinite(parsedReferenceOrder) &&
+    candidateOrder > 0 &&
+    parsedReferenceOrder > 0 &&
+    candidateOrder !== parsedReferenceOrder;
+  const hasDetailConflict = hasLocationConflict || hasTimeConflict || hasOrderConflict;
+
+  if (candidateExactName && candidateExactName === referenceExactName && !hasDetailConflict) {
+    return true;
+  }
+  if (hasDetailConflict) {
+    return false;
+  }
 
   if (
     sameLocation &&
@@ -3964,58 +3998,68 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       Array.isArray(parsed.suggestedEvents) ? parsed.suggestedEvents : []
     )
       .filter((ev) => ev && typeof ev === 'object' && String(ev.name || '').trim())
-      .map((ev, idx) => ({
-        name: String(ev.name).trim(),
-        desc: cleanField(ev.desc),
-        eventType: cleanField(ev.eventType),
-        importance: cleanField(ev.importance),
-        arcName: cleanField(ev.arcName),
-        sequenceOrder: cleanField(ev.sequenceOrder) || String(idx + 1),
-        location: cleanField(ev.location),
-        time: formatDateDDMMYYYY(cleanField(ev.time)),
-        timelineType: '',
-        cause: cleanField(ev.cause),
-        conflict: cleanField(ev.conflict),
-        outcome: cleanField(ev.outcome),
-        consequences: cleanField(ev.consequences),
-        impact: cleanField(ev.impact),
-        characterRoles: cleanField(ev.characterRoles),
-        itemsInvolved: cleanListField(ev.itemsInvolved),
-        factionsInvolved: cleanListField(ev.factionsInvolved),
-        charactersInvolved: Array.isArray(ev.charactersInvolved)
-          ? ev.charactersInvolved.map((c) => String(c).trim()).filter(Boolean)
-          : typeof ev.charactersInvolved === 'string'
-            ? ev.charactersInvolved
-            : [],
-      }));
+      .map((ev, idx) => {
+        const explicitSequenceOrder = cleanField(ev.sequenceOrder);
+        return {
+          name: String(ev.name).trim(),
+          desc: cleanField(ev.desc),
+          eventType: cleanField(ev.eventType),
+          importance: cleanField(ev.importance),
+          arcName: cleanField(ev.arcName),
+          sequenceOrder: explicitSequenceOrder || String(idx + 1),
+          sequenceOrderSource: explicitSequenceOrder ? 'chapter' : 'local',
+          location: cleanField(ev.location),
+          time: formatDateDDMMYYYY(cleanField(ev.time)),
+          timelineType: '',
+          cause: cleanField(ev.cause),
+          conflict: cleanField(ev.conflict),
+          outcome: cleanField(ev.outcome),
+          consequences: cleanField(ev.consequences),
+          impact: cleanField(ev.impact),
+          characterRoles: cleanField(ev.characterRoles),
+          itemsInvolved: cleanListField(ev.itemsInvolved),
+          factionsInvolved: cleanListField(ev.factionsInvolved),
+          charactersInvolved: Array.isArray(ev.charactersInvolved)
+            ? ev.charactersInvolved.map((c) => String(c).trim()).filter(Boolean)
+            : typeof ev.charactersInvolved === 'string'
+              ? ev.charactersInvolved
+              : [],
+        };
+      });
 
-    // Chỉ chuẩn hóa nhân vật được liệt kê tường minh, không tự thêm từ mô tả sự kiện
-    const normalizePlannedEventName = (value) =>
-      normalizeAnalysisText(value)
-        .replace(
-          /^(?:(?:cảnh|scene|sự kiện|event)\s*(?:số\s*)?#?\s*\d+\s*[:.)\-–—]\s*)+/iu,
-          ''
-        )
-        .trim()
-        .toLocaleLowerCase('vi');
-    const plannedEventNames = new Set(
-      [
-        ...safeChapterScenes.map((scene) => scene.title),
-        ...currentChapterEvents.map((event) => String(event.name || '')),
-      ]
-        .map(normalizePlannedEventName)
-        .filter(Boolean)
-    );
+    const plannedSceneReferences = safeChapterScenes.map((scene, index) => ({
+      ...scene,
+      sequenceOrder: scene.sequenceOrder || String(index + 1),
+      sequenceOrderSource: 'chapter',
+    }));
+    const savedChapterEventReferences = currentChapterEvents.map((event) => ({
+      ...event,
+      sequenceOrderSource: 'chapter',
+    }));
     const plannedEventReferences = [
-      ...safeChapterScenes.map((scene, index) => ({
-        ...scene,
-        sequenceOrder: scene.sequenceOrder || String(index + 1),
-      })),
-      ...currentChapterEvents,
+      ...plannedSceneReferences,
+      ...savedChapterEventReferences,
     ];
+    // Map unambiguously matched suggested-event names to the canonical saved event name (never a scene ID).
+    const canonicalSavedEventBySuggestedName = new Map();
     const unmatchedEvents = rawSuggestedEvents.filter((event) => {
-      if (plannedEventNames.has(normalizePlannedEventName(event.name))) return false;
-      return !plannedEventReferences.some((reference) =>
+      const matchedSavedEvents = savedChapterEventReferences.filter((reference) =>
+        areSamePlannedChapterEvent(event, reference)
+      );
+      if (matchedSavedEvents.length === 1) {
+        const canonicalName = String(matchedSavedEvents[0].name || '').trim();
+        const suggestedKey = normalizeExactEventMatchName(event.name);
+        if (canonicalName && suggestedKey) {
+          const existing = canonicalSavedEventBySuggestedName.get(suggestedKey);
+          if (existing === undefined) {
+            canonicalSavedEventBySuggestedName.set(suggestedKey, canonicalName);
+          } else if (existing !== canonicalName) {
+            canonicalSavedEventBySuggestedName.set(suggestedKey, null);
+          }
+        }
+      }
+      if (matchedSavedEvents.length > 0) return false;
+      return !plannedSceneReferences.some((reference) =>
         areSamePlannedChapterEvent(event, reference)
       );
     });
@@ -4052,6 +4096,24 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       charactersInvolved: Array.isArray(ev.charactersInvolved) ? ev.charactersInvolved : [],
     }));
 
+    const resolveStatusEventReference = (rawStatusEvent) => {
+      const cleaned = cleanField(rawStatusEvent);
+      if (!cleaned) return '';
+      const exactKey = normalizeExactEventMatchName(cleaned);
+      if (exactKey && canonicalSavedEventBySuggestedName.has(exactKey)) {
+        return canonicalSavedEventBySuggestedName.get(exactKey) || cleaned;
+      }
+      const directSavedMatches = savedChapterEventReferences.filter(
+        (savedEvent) =>
+          normalizeExactEventMatchName(savedEvent.name) === exactKey ||
+          areSamePlannedChapterEvent({ name: cleaned }, savedEvent)
+      );
+      if (directSavedMatches.length === 1) {
+        return String(directSavedMatches[0].name || '').trim() || cleaned;
+      }
+      return cleaned;
+    };
+
     const characterStatusChanges = (
       Array.isArray(parsed.characterStatusChanges) ? parsed.characterStatusChanges : []
     )
@@ -4065,7 +4127,7 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       .map((sc) => ({
         characterName: String(sc.characterName).trim(),
         status: sc.status,
-        statusEvent: cleanField(sc.statusEvent),
+        statusEvent: resolveStatusEventReference(sc.statusEvent),
         reason: cleanField(sc.reason),
       }));
 
@@ -4085,7 +4147,7 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         status: String(ic.status).trim(),
         previousOwner: cleanField(ic.previousOwner),
         newHolderOrLocation: cleanField(ic.newHolderOrLocation),
-        statusEvent: cleanField(ic.statusEvent),
+        statusEvent: resolveStatusEventReference(ic.statusEvent),
         reason: cleanField(ic.reason),
       }));
 
