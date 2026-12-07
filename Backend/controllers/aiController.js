@@ -20,6 +20,159 @@ function normalizeAnalysisText(text) {
   return String(text || '').replace(/\s+/g, ' ').trim();
 }
 
+const EVENT_MATCH_STOP_WORDS = new Set([
+  'a', 'an', 'va', 'voi', 'cua', 'cho', 'tai', 'trong', 'ngoai', 'den', 'tu',
+  'khi', 'sau', 'truoc', 'tren', 'duoi', 'mot', 'nhung', 'cac', 'la', 'duoc',
+  'co', 'da', 'bi', 'rat', 'de', 've', 'lam', 'noi', 'nguoi', 'anh', 'chi',
+  'ong', 'ba', 'nay', 'do', 'su', 'kien', 'canh', 'tiep', 'boi', 'vi', 'nhu',
+  'ma', 'hay', 'cung', 'khong', 'chua', 'se', 'nam', 'moi',
+]);
+
+function normalizeEventMatchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/^(?:(?:canh|scene|su kien|event)\s*(?:so\s*)?#?\s*\d+\s*[:.)\-–—]\s*)+/u, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function parseEventMatchNames(value) {
+  if (Array.isArray(value)) {
+    return value.map((name) => normalizeEventMatchText(name)).filter(Boolean);
+  }
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.map((name) => normalizeEventMatchText(name)).filter(Boolean);
+    }
+  } catch {
+    // Fall through to legacy delimiter-separated values.
+  }
+  return value.split(/[,;\n]+/).map((name) => normalizeEventMatchText(name)).filter(Boolean);
+}
+
+function getEventMatchTokens(values) {
+  return new Set(
+    values
+      .flatMap((value) => normalizeEventMatchText(value).split(/\s+/))
+      .filter((token) => token.length > 1 && !EVENT_MATCH_STOP_WORDS.has(token))
+  );
+}
+
+function compareEventTokenSets(left, right) {
+  let shared = 0;
+  for (const token of left) {
+    if (right.has(token)) shared += 1;
+  }
+  return {
+    shared,
+    overlap: shared / Math.max(1, Math.min(left.size, right.size)),
+  };
+}
+
+function getEventMatchLocation(value) {
+  const normalized = normalizeEventMatchText(value);
+  return getEventMatchTokens([normalized]);
+}
+
+function eventLocationsMatch(left, right) {
+  if (!left.size || !right.size) return false;
+  const { shared, overlap } = compareEventTokenSets(left, right);
+  return shared >= 2 && overlap >= 0.75;
+}
+
+function areSamePlannedChapterEvent(candidate, reference, referenceOrder) {
+  const candidateName = normalizeEventMatchText(candidate.name);
+  const referenceName = normalizeEventMatchText(reference.name || reference.title);
+  if (candidateName && candidateName === referenceName) return true;
+
+  const candidateBody = getEventMatchTokens([
+    candidate.desc,
+    candidate.cause,
+    candidate.conflict,
+    candidate.outcome,
+    candidate.consequences,
+    candidate.impact,
+  ]);
+  const referenceBody = getEventMatchTokens([
+    reference.desc,
+    reference.eventAndPurpose,
+    reference.microResult,
+    reference.cause,
+    reference.conflict,
+    reference.outcome,
+    reference.consequences,
+    reference.impact,
+  ]);
+  const titleMatch = compareEventTokenSets(
+    getEventMatchTokens([candidate.name]),
+    getEventMatchTokens([reference.name || reference.title])
+  );
+  const bodyMatch = compareEventTokenSets(candidateBody, referenceBody);
+  const fullMatch = compareEventTokenSets(
+    getEventMatchTokens([candidate.name, ...candidateBody]),
+    getEventMatchTokens([reference.name || reference.title, ...referenceBody])
+  );
+  const hasSemanticNameMatch = titleMatch.shared >= 2 && titleMatch.overlap >= 0.28;
+  const hasSemanticBodyMatch = bodyMatch.shared >= 3 && bodyMatch.overlap >= 0.3;
+  const hasSemanticFullMatch = fullMatch.shared >= 3 && fullMatch.overlap >= 0.4;
+  const hasSemanticMatch =
+    hasSemanticNameMatch || hasSemanticBodyMatch || hasSemanticFullMatch;
+
+  const candidateCharacters = new Set(
+    parseEventMatchNames(candidate.charactersInvolved || candidate.characters)
+  );
+  const referenceCharacters = new Set([
+    ...parseEventMatchNames(reference.characters),
+    ...parseEventMatchNames(reference.charactersInvolved || reference.characters),
+    ...parseEventMatchNames(reference.povCharacter),
+  ]);
+  const { shared: sharedCharacters, overlap: characterOverlap } = compareEventTokenSets(
+    candidateCharacters,
+    referenceCharacters
+  );
+  const hasParticipantMatch = sharedCharacters > 0 && characterOverlap >= 0.5;
+
+  const candidateLocation = getEventMatchLocation(candidate.location);
+  const referenceLocation = getEventMatchLocation(reference.location || reference.setting);
+  const candidateLocationText = normalizeEventMatchText(candidate.location);
+  const referenceLocationText = normalizeEventMatchText(reference.location || reference.setting);
+  const sameLocation = Boolean(
+    candidateLocationText &&
+      referenceLocationText &&
+      (candidateLocationText === referenceLocationText ||
+        eventLocationsMatch(candidateLocation, referenceLocation))
+  );
+  const candidateTime = normalizeEventMatchText(formatDateDDMMYYYY(candidate.time));
+  const referenceTime = normalizeEventMatchText(formatDateDDMMYYYY(reference.time));
+  const sameTime = Boolean(candidateTime && referenceTime && candidateTime === referenceTime);
+  const candidateOrder = Number(candidate.sequenceOrder);
+  const parsedReferenceOrder = Number(reference.sequenceOrder || referenceOrder);
+  const sameOrder =
+    Number.isFinite(candidateOrder) &&
+    Number.isFinite(parsedReferenceOrder) &&
+    candidateOrder > 0 &&
+    candidateOrder === parsedReferenceOrder;
+
+  if (
+    sameLocation &&
+    sameTime &&
+    sameOrder &&
+    hasSemanticMatch
+  ) {
+    return true;
+  }
+  return (
+    hasSemanticMatch &&
+    hasParticipantMatch &&
+    (sameLocation || sameTime || sameOrder)
+  );
+}
+
 function isMinorTextDelta(prevNorm, nextNorm) {
   if (prevNorm === nextNorm) return true;
   const maxLen = Math.max(prevNorm.length, nextNorm.length, 1);
@@ -3481,6 +3634,7 @@ Phân loại mức độ severity:
 - Nếu bản thảo bỏ sót hoặc làm sai lệch sự kiện đã lập, thêm issue mức warning/info có giải thích rõ; nếu văn bản có sự kiện mới chưa được đại diện bởi cảnh hoặc event node, đưa sự kiện đó vào suggestedEvents để người dùng xác nhận tạo node.
 - suggestedEvents chỉ chứa sự kiện thực sự có trong bản thảo nhưng chưa được đại diện; không tạo lại node cho cảnh/event đã lập. Nếu không có sự kiện mới, trả mảng rỗng.
 - Khi so khớp tên, coi các tiền tố đánh số như "Cảnh 1:", "Cảnh 2:" hoặc "Sự kiện 1:" là nhãn trình bày, không phải một phần khác biệt của tên sự kiện; tuyệt đối không đề xuất lại cùng một sự kiện chỉ vì kết quả bỏ tiền tố đó.
+- Phải nhận diện cả cách diễn đạt lại/đổi tên: đối chiếu diễn biến/nội dung cùng thứ tự cảnh, ngày, địa điểm và nhân vật tham gia; tên khác không có nghĩa là sự kiện mới nếu các chi tiết cho thấy đó là cùng một sự kiện.
 - Không kết luận thiếu chỉ vì tên gọi khác; đối chiếu diễn biến, nhân vật, nguyên nhân và kết quả. Với cảnh bị bỏ sót khỏi bản thảo, issue có thể để quote rỗng và nêu rõ nội dung cần bổ sung.
 - Rút ra tối đa 5 SỰ KIỆN CHÍNH mới theo đúng trình tự thời gian diễn ra trong chương này.
 - Mỗi sự kiện phải có đầy đủ các trường chi tiết sau (để lưu thông tin phong phú & tự nối quan hệ đồ thị):
@@ -3852,11 +4006,27 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
         .map(normalizePlannedEventName)
         .filter(Boolean)
     );
+    const plannedEventReferences = [
+      ...safeChapterScenes.map((scene, index) => ({
+        ...scene,
+        sequenceOrder: scene.sequenceOrder || String(index + 1),
+      })),
+      ...currentChapterEvents,
+    ];
+    const unmatchedEvents = rawSuggestedEvents.filter((event) => {
+      if (plannedEventNames.has(normalizePlannedEventName(event.name))) return false;
+      return !plannedEventReferences.some((reference) =>
+        areSamePlannedChapterEvent(event, reference)
+      );
+    });
+    const suppressedDuplicateEventCount = rawSuggestedEvents.length - unmatchedEvents.length;
+    if (suppressedDuplicateEventCount > 0) {
+      console.info(
+        `[AI Analysis] Đã loại ${suppressedDuplicateEventCount} sự kiện trùng với cảnh/event node đã lập.`
+      );
+    }
     const normalizedEvents = normalizeEventCharacters(
-      rawSuggestedEvents.filter(
-        (event) =>
-          !plannedEventNames.has(normalizePlannedEventName(event.name))
-      ),
+      unmatchedEvents,
       allKnownCharacters,
       {
         includeDescriptionMatches: false,
@@ -4000,6 +4170,7 @@ module.exports = {
   generateChapterAndEvents,
   generateChapterStory,
   getChatHistory,
+  areSamePlannedChapterEvent,
   normalizeEventCharacters,
   saveChatHistory,
 };
