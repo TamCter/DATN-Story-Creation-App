@@ -1671,9 +1671,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const currentNodes = nodesRef.current;
       const currentDraftNodes = draftNodesRef.current;
       const currentDraftLinks = draftLinksRef.current;
+      const getTypedNameKey = (type: StoryNode['type'], name: string) =>
+        `${type}::${name.trim().toLocaleLowerCase('vi')}`;
       const existingNames = new Set([
-        ...currentNodes.map((n) => n.name.trim().toLowerCase()),
-        ...currentDraftNodes.map((n) => n.name.trim().toLowerCase()),
+        ...currentNodes.map((n) => getTypedNameKey(n.type, n.name)),
+        ...currentDraftNodes.map((n) => getTypedNameKey(n.type, n.name)),
       ]);
       const now = Date.now();
       const addedNodes: OutlineDraftNode[] = [];
@@ -1683,8 +1685,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!c || typeof c !== 'object') return;
         const obj = c as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('character', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         const rawWeapon = Array.isArray(obj.weapon)
           ? obj.weapon.map((w) => String(w ?? '').trim()).filter(Boolean)
           : typeof obj.weapon === 'string' && obj.weapon.trim()
@@ -1737,8 +1740,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!f || typeof f !== 'object') return;
         const obj = f as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('faction', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-f-${now}-${idx}`,
           type: 'faction',
@@ -1770,8 +1774,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!rawLocation || typeof rawLocation !== 'object') return;
         const obj = rawLocation as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('location', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-l-${now}-${idx}`,
           type: 'location',
@@ -1795,8 +1800,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!rawItem || typeof rawItem !== 'object') return;
         const obj = rawItem as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('item', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-i-${now}-${idx}`,
           type: 'item',
