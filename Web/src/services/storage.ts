@@ -24,9 +24,15 @@ const KEYS = {
   OUTLINE_PREFIX: 'story_web_outline_',
   CHAPTER_VERSIONS_PREFIX: 'story_web_versions_',
   CHAPTER_ANALYSIS_PREFIX: 'story_web_analysis_',
+  OUTLINE_CHAPTER_UI_PREFIX: 'story_web_outline_chapter_ui_',
   LAST_PROJECT_ID: 'story_web_last_project_id',
   LAST_CHAPTER_ID: 'story_web_last_chapter_id',
 };
+
+export interface OutlineChapterUiState {
+  collapsedChapters: Record<string, boolean>;
+  savedChapterEventSignatures: Record<string, string>;
+}
 
 export function serializeDraftNodeCanonical(n: {
   id?: string;
@@ -589,6 +595,39 @@ export const webStorage = {
 
   saveProjectOutline(projectId: string, outline: ProjectOutline): boolean {
     return safeWrite(KEYS.OUTLINE_PREFIX + projectId, outline);
+  },
+
+  getOutlineChapterUiState(projectId: string): OutlineChapterUiState {
+    const stored = safeRead<Partial<OutlineChapterUiState> | null>(
+      KEYS.OUTLINE_CHAPTER_UI_PREFIX + projectId,
+      null
+    );
+    if (!stored || typeof stored !== 'object') {
+      return { collapsedChapters: {}, savedChapterEventSignatures: {} };
+    }
+
+    const collapsedChapters: Record<string, boolean> = {};
+    if (stored.collapsedChapters && typeof stored.collapsedChapters === 'object') {
+      Object.entries(stored.collapsedChapters).forEach(([chapterId, collapsed]) => {
+        if (typeof collapsed === 'boolean') collapsedChapters[chapterId] = collapsed;
+      });
+    }
+    const savedChapterEventSignatures: Record<string, string> = {};
+    if (
+      stored.savedChapterEventSignatures &&
+      typeof stored.savedChapterEventSignatures === 'object'
+    ) {
+      Object.entries(stored.savedChapterEventSignatures).forEach(([chapterId, signature]) => {
+        if (typeof signature === 'string') {
+          savedChapterEventSignatures[chapterId] = signature;
+        }
+      });
+    }
+    return { collapsedChapters, savedChapterEventSignatures };
+  },
+
+  saveOutlineChapterUiState(projectId: string, state: OutlineChapterUiState): boolean {
+    return safeWrite(KEYS.OUTLINE_CHAPTER_UI_PREFIX + projectId, state);
   },
 
   // Chapter Draft Versions (v1, v2, v3... saved persistently so user can resume anytime)

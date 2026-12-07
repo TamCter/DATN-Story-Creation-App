@@ -23,7 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { webApi } from '../services/api';
-import { EMPTY_CHAPTER_OUTLINE, serializeDraftNodeCanonical } from '../services/storage';
+import {
+  EMPTY_CHAPTER_OUTLINE,
+  serializeDraftNodeCanonical,
+  webStorage,
+  type OutlineChapterUiState,
+} from '../services/storage';
 import {
   AI_OUTLINE_COOLDOWN_MS,
   buildCompressedChapterHistory,
@@ -128,11 +133,80 @@ const DRAFT_NODE_TYPE_META: Record<
   item: { label: 'Vật phẩm', color: '#42b883', defaultRole: 'BẢO VẬT' },
 };
 
+const EMPTY_REFERENCE_NAME_PATTERN =
+  /^(?:unknown|not known|n\/a|none|null|undefined|không rõ|chưa rõ|không xác định|chưa xác định|không có|trống|-+)$/i;
+
 function parseAiNameList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return parseStringList(value.filter((item): item is string => typeof item === 'string'));
   }
   return typeof value === 'string' ? parseStringList(value) : [];
+}
+
+function createEmptyDraftNode(
+  type: OutlineDraftNode['type'],
+  id: string,
+  name = ''
+): OutlineDraftNode {
+  const meta = DRAFT_NODE_TYPE_META[type];
+  return {
+    id,
+    type,
+    name,
+    role: meta.defaultRole,
+    status: type === 'character' ? 'Còn sống' : type === 'faction' ? 'Đang hoạt động' : '',
+    desc: '',
+    goals: '',
+    speechStyle: '',
+    gender: '',
+    dob: '',
+    age: '',
+    birthplace: '',
+    weapon: '',
+    personality: '',
+    alignment: type === 'faction' ? 'TRUNG LẬP' : '',
+    leader: '',
+    headquarters: '',
+    seniorMembers: '',
+    members: '',
+    subFactions: '',
+    motto: '',
+    region: '',
+    ruler: '',
+    climate: '',
+    terrain: '',
+    dangerLevel: '',
+    rarity: '',
+    holderOrLocation: '',
+    origin: '',
+    element: '',
+  };
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  operation: (item: T) => Promise<void>
+): Promise<void> {
+  let nextIndex = 0;
+  let firstError: unknown;
+  let failed = false;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      try {
+        await operation(items[currentIndex]);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
+    }
+  });
+  await Promise.all(workers);
+  if (failed) throw firstError;
 }
 
 function getFactionRelationshipType(label: string): 'leader' | 'seniorMember' | 'member' | null {
@@ -820,10 +894,16 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const [showSection1, setShowSection1] = useState(true);
   const [showSection2, setShowSection2] = useState(true);
   const [showSection4, setShowSection4] = useState(false);
-  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
-  const [savedChapterEventSignatures, setSavedChapterEventSignatures] = useState<
-    Record<string, string>
-  >({});
+  const [chapterUiState, setChapterUiState] = useState<
+    OutlineChapterUiState & { projectId: string | null }
+  >(() => {
+    const stored = project
+      ? webStorage.getOutlineChapterUiState(project.id)
+      : { collapsedChapters: {}, savedChapterEventSignatures: {} };
+    return { projectId: project?.id ?? null, ...stored };
+  });
+  const chapterUiStateRef = useRef(chapterUiState);
+  chapterUiStateRef.current = chapterUiState;
   const [collapsedDraftNodes, setCollapsedDraftNodes] = useState<Record<string, boolean>>({});
 
   // AI prompts & loading states
@@ -848,6 +928,17 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   activeProjectIdRef.current = project?.id ?? null;
   const chaptersRef = useRef<StoryChapter[]>(chapters);
   chaptersRef.current = chapters;
+
+  useEffect(() => {
+    const next = project
+      ? {
+          projectId: project.id,
+          ...webStorage.getOutlineChapterUiState(project.id),
+        }
+      : { projectId: null, collapsedChapters: {}, savedChapterEventSignatures: {} };
+    chapterUiStateRef.current = next;
+    setChapterUiState(next);
+  }, [project?.id]);
   const nodesRef = useRef<StoryNode[]>(nodes);
   nodesRef.current = nodes;
   const draftNodesRef = useRef<OutlineDraftNode[]>(
@@ -932,8 +1023,34 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     );
   }
 
+  const activeChapterUiState =
+    chapterUiState.projectId === project.id
+      ? chapterUiState
+      : { projectId: project.id, ...webStorage.getOutlineChapterUiState(project.id) };
+
+  const updateChapterUiState = (
+    update: (current: OutlineChapterUiState) => OutlineChapterUiState
+  ) => {
+    const current =
+      chapterUiStateRef.current.projectId === project.id
+        ? chapterUiStateRef.current
+        : { projectId: project.id, ...webStorage.getOutlineChapterUiState(project.id) };
+    const next = { projectId: project.id, ...update(current) };
+    chapterUiStateRef.current = next;
+    setChapterUiState(next);
+    if (!webStorage.saveOutlineChapterUiState(project.id, next)) {
+      onNotify('Không thể lưu trạng thái đóng/mở chương vào bộ nhớ trình duyệt.');
+    }
+  };
+
   const toggleChapterCard = (chapterId: string) => {
-    setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
+    updateChapterUiState((current) => ({
+      ...current,
+      collapsedChapters: {
+        ...current.collapsedChapters,
+        [chapterId]: !current.collapsedChapters[chapterId],
+      },
+    }));
   };
 
   const updateChapterScenes = (chapterId: string, nextScenes: OutlineScene[]) => {
@@ -1056,11 +1173,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       chapterTitle: chapter.title,
       scenes,
     });
-    setSavedChapterEventSignatures((prev) => {
-      if (!(chapterSaveKey in prev)) return prev;
-      const next = { ...prev };
-      delete next[chapterSaveKey];
-      return next;
+    updateChapterUiState((current) => {
+      const savedChapterEventSignatures = { ...current.savedChapterEventSignatures };
+      delete savedChapterEventSignatures[chapterSaveKey];
+      return { ...current, savedChapterEventSignatures };
     });
     try {
       const saved = await onSyncChapterEvents(
@@ -1071,11 +1187,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         scenes
       );
       if (saved) {
-        setSavedChapterEventSignatures((prev) => ({
-          ...prev,
-          [`${project.id}:${chapter.id}`]: sceneSignature,
+        updateChapterUiState((current) => ({
+          collapsedChapters: { ...current.collapsedChapters, [chapter.id]: true },
+          savedChapterEventSignatures: {
+            ...current.savedChapterEventSignatures,
+            [chapterSaveKey]: sceneSignature,
+          },
         }));
-        setCollapsedChapters((prev) => ({ ...prev, [chapter.id]: true }));
       }
     } finally {
       setSyncingChapterId(null);
@@ -1101,39 +1219,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
   const draftLinks = Array.isArray(outline.draftLinks) ? outline.draftLinks : [];
 
   const handleAddDraftNode = (type: OutlineDraftNode['type']) => {
-    const meta = DRAFT_NODE_TYPE_META[type];
-    const nextNode: OutlineDraftNode = {
-      id: `dn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    const nextNode = createEmptyDraftNode(
       type,
-      name: '',
-      role: meta.defaultRole,
-      status: type === 'character' ? 'Còn sống' : type === 'faction' ? 'Đang hoạt động' : '',
-      desc: '',
-      goals: '',
-      speechStyle: '',
-      gender: '',
-      dob: '',
-      age: '',
-      birthplace: '',
-      weapon: '',
-      personality: '',
-      alignment: type === 'faction' ? 'TRUNG LẬP' : '',
-      leader: '',
-      headquarters: '',
-      seniorMembers: '',
-      members: '',
-      subFactions: '',
-      motto: '',
-      region: '',
-      ruler: '',
-      climate: '',
-      terrain: '',
-      dangerLevel: '',
-      rarity: '',
-      holderOrLocation: '',
-      origin: '',
-      element: '',
-    };
+      `dn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    );
     onUpdateProjectOutline({ draftNodes: [...draftNodes, nextNode] });
   };
 
@@ -1582,9 +1671,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const currentNodes = nodesRef.current;
       const currentDraftNodes = draftNodesRef.current;
       const currentDraftLinks = draftLinksRef.current;
+      const getTypedNameKey = (type: StoryNode['type'], name: string) =>
+        `${type}::${name.trim().toLocaleLowerCase('vi')}`;
       const existingNames = new Set([
-        ...currentNodes.map((n) => n.name.trim().toLowerCase()),
-        ...currentDraftNodes.map((n) => n.name.trim().toLowerCase()),
+        ...currentNodes.map((n) => getTypedNameKey(n.type, n.name)),
+        ...currentDraftNodes.map((n) => getTypedNameKey(n.type, n.name)),
       ]);
       const now = Date.now();
       const addedNodes: OutlineDraftNode[] = [];
@@ -1594,8 +1685,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!c || typeof c !== 'object') return;
         const obj = c as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('character', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         const rawWeapon = Array.isArray(obj.weapon)
           ? obj.weapon.map((w) => String(w ?? '').trim()).filter(Boolean)
           : typeof obj.weapon === 'string' && obj.weapon.trim()
@@ -1648,8 +1740,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!f || typeof f !== 'object') return;
         const obj = f as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('faction', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-f-${now}-${idx}`,
           type: 'faction',
@@ -1681,8 +1774,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!rawLocation || typeof rawLocation !== 'object') return;
         const obj = rawLocation as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('location', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-l-${now}-${idx}`,
           type: 'location',
@@ -1706,8 +1800,9 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (!rawItem || typeof rawItem !== 'object') return;
         const obj = rawItem as Record<string, unknown>;
         const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-        if (!name || existingNames.has(name.toLowerCase())) return;
-        existingNames.add(name.toLowerCase());
+        const key = getTypedNameKey('item', name);
+        if (!name || existingNames.has(key)) return;
+        existingNames.add(key);
         addedNodes.push({
           id: `dn-ai-i-${now}-${idx}`,
           type: 'item',
@@ -1726,15 +1821,98 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         });
       });
 
+      const getItemHolderTargetType = (status?: string): OutlineDraftNode['type'] => {
+        const normalized = (status || '').trim().toLocaleLowerCase('vi');
+        return normalized === 'thất lạc' || normalized === 'đã phá hủy'
+          ? 'location'
+          : 'character';
+      };
+
+      let relatedNodeCount = 0;
+      const ensureRelatedDraftNode = (type: OutlineDraftNode['type'], rawName: string) => {
+        const name = rawName.trim();
+        const key = name.toLocaleLowerCase('vi');
+        if (!name || EMPTY_REFERENCE_NAME_PATTERN.test(name)) return;
+        const existsWithType = [...currentNodes, ...currentDraftNodes, ...addedNodes].some(
+          (node) =>
+            node.type === type &&
+            (node.id === name || node.name.trim().toLocaleLowerCase('vi') === key)
+        );
+        if (existsWithType) return;
+
+        const wrongTypeExists = [...currentNodes, ...currentDraftNodes, ...addedNodes].some(
+          (node) =>
+            node.type !== type &&
+            (node.id === name || node.name.trim().toLocaleLowerCase('vi') === key)
+        );
+        const relatedNode = createEmptyDraftNode(
+          type,
+          `dn-ai-ref-${now}-${addedNodes.length}`,
+          name
+        );
+        relatedNode.status =
+          type === 'character'
+            ? 'Còn sống'
+            : type === 'faction'
+              ? 'Đang hoạt động'
+              : type === 'location'
+                ? 'Hoạt động'
+                : 'Nguyên vẹn';
+        relatedNode.desc = wrongTypeExists
+          ? 'Node liên kết trùng tên với một node khác loại; hãy kiểm tra lại loại node hoặc đổi tên trước khi lưu.'
+          : 'Node liên kết được AI nhắc đến nhưng chưa có hồ sơ; hãy xem lại và bổ sung trước khi lưu.';
+        addedNodes.push(relatedNode);
+        relatedNodeCount += 1;
+      };
+
+      for (const node of [...addedNodes]) {
+        if (node.type === 'character') {
+          ensureRelatedDraftNode('location', node.birthplace || '');
+          parseAiNameList(node.weapon).forEach((name) => ensureRelatedDraftNode('item', name));
+        } else if (node.type === 'faction') {
+          ensureRelatedDraftNode('character', node.leader || '');
+          ensureRelatedDraftNode('location', node.headquarters || '');
+          parseAiNameList(node.seniorMembers).forEach((name) =>
+            ensureRelatedDraftNode('character', name)
+          );
+          parseAiNameList(node.members).forEach((name) => ensureRelatedDraftNode('character', name));
+          parseAiNameList(node.subFactions).forEach((name) =>
+            ensureRelatedDraftNode('faction', name)
+          );
+        } else if (node.type === 'location') {
+          ensureRelatedDraftNode('faction', node.ruler || '');
+        } else if (node.type === 'item') {
+          ensureRelatedDraftNode(
+            getItemHolderTargetType(node.status),
+            node.holderOrLocation || ''
+          );
+          ensureRelatedDraftNode('location', node.origin || '');
+        }
+      }
+
       const mergedDraftNodes = [...currentDraftNodes, ...addedNodes];
       const resolveAiEndpoint = (rawName: string) => {
-        const key = rawName.trim().toLowerCase();
+        const key = rawName.trim().toLocaleLowerCase('vi');
         if (!key) return {};
-        const draftMatches = mergedDraftNodes.filter((n) => n.name.trim().toLowerCase() === key);
-        const savedMatches = currentNodes.filter((n) => n.name.trim().toLowerCase() === key);
-        if (draftMatches.length + savedMatches.length === 1) {
-          if (draftMatches.length === 1) return { draftId: draftMatches[0].id };
-          return { nodeId: savedMatches[0].id };
+        const matches = new Map<string, { nodeId?: string; draftId?: string }>();
+        mergedDraftNodes
+          .filter((node) => node.name.trim().toLocaleLowerCase('vi') === key)
+          .forEach((node) => {
+            const identity = node.savedNodeId
+              ? `saved:${node.savedNodeId}`
+              : `draft:${node.id}`;
+            matches.set(
+              identity,
+              node.savedNodeId ? { nodeId: node.savedNodeId } : { draftId: node.id }
+            );
+          });
+        currentNodes
+          .filter((node) => node.name.trim().toLocaleLowerCase('vi') === key)
+          .forEach((node) => {
+            matches.set(`saved:${node.id}`, { nodeId: node.id });
+          });
+        if (matches.size === 1) {
+          return Array.from(matches.values())[0];
         }
         return {};
       };
@@ -1773,7 +1951,11 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       });
       setCastAiPrompt('');
       onNotify(
-        `AI đã tạo nháp ${addedNodes.length} node và ${addedLinks.length} quan hệ (chưa lưu DB). Bạn có thể sửa thoải mái rồi bấm "Lưu vào Database".`
+        `AI đã tạo nháp ${addedNodes.length} node và ${addedLinks.length} quan hệ (chưa lưu DB).` +
+          (relatedNodeCount > 0
+            ? ` Đã thêm ${relatedNodeCount} node liên kết thiếu vào danh sách để bạn xem và bổ sung.`
+            : '') +
+          ' Bạn có thể sửa thoải mái rồi bấm "Lưu vào Database".'
       );
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Không thể gọi AI tạo node trọng tâm.');
@@ -1813,29 +1995,43 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
     const originProjectId = project.id;
     setSavingCast(true);
     try {
-      const savedNodeIds = new Set<string>();
-      const nameToIds = new Map<string, string[]>();
-      const registerSavedNode = (name: string, id: string) => {
-        savedNodeIds.add(id);
-        const key = name.trim().toLowerCase();
-        if (!key) return;
-        const list = nameToIds.get(key) || [];
-        if (!list.includes(id)) list.push(id);
-        nameToIds.set(key, list);
+      const getItemHolderTargetType = (status?: string): OutlineDraftNode['type'] => {
+        const normalized = (status || '').trim().toLocaleLowerCase('vi');
+        return normalized === 'thất lạc' || normalized === 'đã phá hủy'
+          ? 'location'
+          : 'character';
       };
-      snapshotSavedNodes.forEach((n) => registerSavedNode(n.name, n.id));
+      const getTypedNameKey = (type: StoryNode['type'], name: string) =>
+        `${type}::${name.trim().toLocaleLowerCase('vi')}`;
+      const savedNodeIds = new Set<string>();
+      const typedNameToIds = new Map<string, string[]>();
+      const nameToIds = new Map<string, string[]>();
+      const addNameIndexEntry = (index: Map<string, string[]>, key: string, id: string) => {
+        const ids = index.get(key) || [];
+        if (!ids.includes(id)) ids.push(id);
+        index.set(key, ids);
+      };
+      const registerSavedNode = (type: StoryNode['type'], name: string, id: string) => {
+        savedNodeIds.add(id);
+        if (!name.trim()) return;
+        addNameIndexEntry(typedNameToIds, getTypedNameKey(type, name), id);
+        addNameIndexEntry(nameToIds, name.trim().toLocaleLowerCase('vi'), id);
+      };
+      snapshotSavedNodes.forEach((n) => registerSavedNode(n.type, n.name, n.id));
 
       const draftIdToSavedId = new Map<string, string>();
       const newlyCreatedNodeIds = new Set<string>();
+      const existingSavedNodeIds = new Set(snapshotSavedNodes.map((node) => node.id));
       const failedFactionUpdateSavedIds = new Set<string>();
       const acceptedNodeIds: string[] = [];
       const acceptedNodeSnapshots: Record<string, string> = {};
       let conflictNodeCount = 0;
       let failedNodeCount = 0;
+      let droppedReferenceCount = 0;
       snapshotDraftNodes.forEach((dn) => {
         if (!dn.savedNodeId) return;
         draftIdToSavedId.set(dn.id, dn.savedNodeId);
-        registerSavedNode(dn.name, dn.savedNodeId);
+        registerSavedNode(dn.type, dn.name, dn.savedNodeId);
       });
 
       // Create all node shells before resolving relationships so references cannot create stubs.
@@ -1849,74 +2045,95 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         (a, b) => creationOrder[a.type] - creationOrder[b.type]
       );
 
-      for (const dn of orderedDraftNodes) {
-        const trimmedName = dn.name.trim();
-        if (!trimmedName) {
-          failedNodeCount += 1;
-          continue;
-        }
-        const key = trimmedName.toLowerCase();
-        if (!dn.savedNodeId && nameToIds.has(key)) {
-          // Do not discard conflicting staged nodes or silently attach links to an existing node
-          conflictNodeCount += 1;
-          continue;
-        }
-        if (dn.savedNodeId) continue;
-        if (dn.type === 'item' && dn.holderOrLocation?.trim()) {
-          const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase();
-          const stagedHolders = snapshotDraftNodes.filter(
-            (node) => node.type === 'character' && node.name.trim().toLocaleLowerCase() === holderKey
-          );
-          if (
-            stagedHolders.length > 0 &&
-            (stagedHolders.length !== 1 || !draftIdToSavedId.has(stagedHolders[0].id))
-          ) {
-            failedNodeCount += 1;
-            continue;
-          }
-        }
-        try {
-          const payload = formValuesToNodePayload(
-            draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
-          );
-          [
-            'birthplace',
-            'weapon',
-            'sect',
-            'statusEvent',
-            'holderOrLocation',
-            'origin',
-            'ruler',
-            'leader',
-            'headquarters',
-            'seniorMembers',
-            'members',
-            'subFactions',
-          ].forEach((field) => {
-            payload[field] = '';
+      const createNodeTypes: OutlineDraftNode['type'][] = [
+        'location',
+        'character',
+        'item',
+        'faction',
+      ];
+      for (const nodeType of createNodeTypes) {
+        const nodesByName = new Map<string, OutlineDraftNode[]>();
+        orderedDraftNodes
+          .filter((node) => node.type === nodeType && !node.savedNodeId)
+          .forEach((node) => {
+            const key = node.name.trim().toLocaleLowerCase('vi');
+            const group = nodesByName.get(key) || [];
+            group.push(node);
+            nodesByName.set(key, group);
           });
-          const res = await webApi.createNode(originProjectId, payload);
-          const resolvedId = res.success ? res.data?.id : undefined;
-          if (resolvedId) {
-            draftIdToSavedId.set(dn.id, resolvedId);
-            registerSavedNode(trimmedName, resolvedId);
-            newlyCreatedNodeIds.add(dn.id);
-          } else {
-            failedNodeCount += 1;
+        await runWithConcurrency(Array.from(nodesByName.values()), 4, async (sameNameNodes) => {
+          for (const dn of sameNameNodes) {
+            const trimmedName = dn.name.trim();
+            if (!trimmedName) {
+              failedNodeCount += 1;
+              continue;
+            }
+            const key = getTypedNameKey(dn.type, trimmedName);
+            if (typedNameToIds.has(key)) {
+              conflictNodeCount += 1;
+              continue;
+            }
+            if (dn.type === 'item' && dn.holderOrLocation?.trim()) {
+              const holderKey = dn.holderOrLocation.trim().toLocaleLowerCase('vi');
+              const expectedHolderType = getItemHolderTargetType(dn.status);
+              const stagedHolders = snapshotDraftNodes.filter(
+                (node) =>
+                  node.type === expectedHolderType &&
+                  node.name.trim().toLocaleLowerCase('vi') === holderKey
+              );
+              if (
+                stagedHolders.length > 0 &&
+                (stagedHolders.length !== 1 || !draftIdToSavedId.has(stagedHolders[0].id))
+              ) {
+                failedNodeCount += 1;
+                continue;
+              }
+            }
+            try {
+              const payload = formValuesToNodePayload(
+                draftNodeToFormValues(dn, snapshotDraftLinks, snapshotNodePicker)
+              );
+              [
+                'birthplace',
+                'weapon',
+                'sect',
+                'statusEvent',
+                'holderOrLocation',
+                'origin',
+                'ruler',
+                'leader',
+                'headquarters',
+                'seniorMembers',
+                'members',
+                'subFactions',
+              ].forEach((field) => {
+                payload[field] = '';
+              });
+              const res = await webApi.createNode(originProjectId, payload);
+              const resolvedId = res.success ? res.data?.id : undefined;
+              if (resolvedId) {
+                draftIdToSavedId.set(dn.id, resolvedId);
+                registerSavedNode(dn.type, trimmedName, resolvedId);
+                newlyCreatedNodeIds.add(dn.id);
+              } else {
+                failedNodeCount += 1;
+              }
+            } catch {
+              failedNodeCount += 1;
+            }
           }
-        } catch {
-          failedNodeCount += 1;
-        }
+        });
       }
 
       const stagedReferenceFields: Record<
         OutlineDraftNode['type'],
-        { field: string; targetType: OutlineDraftNode['type']; list?: boolean }[]
+        { field: string; targetType: StoryNode['type']; list?: boolean }[]
       > = {
         character: [
           { field: 'birthplace', targetType: 'location' },
           { field: 'weapon', targetType: 'item', list: true },
           { field: 'sect', targetType: 'faction' },
+          { field: 'statusEvent', targetType: 'event' },
         ],
         item: [
           { field: 'holderOrLocation', targetType: 'character' },
@@ -1929,8 +2146,30 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           { field: 'seniorMembers', targetType: 'character', list: true },
           { field: 'members', targetType: 'character', list: true },
           { field: 'subFactions', targetType: 'faction', list: true },
+          { field: 'statusEvent', targetType: 'event' },
         ],
       };
+      const isReferenceResolvable = (rawName: string, targetType: StoryNode['type']) => {
+        const reference = rawName.trim();
+        if (!reference) return false;
+        const key = reference.toLocaleLowerCase('vi');
+        const matchesNode = (node: Pick<StoryNode, 'id' | 'name' | 'type'>) =>
+          node.type === targetType &&
+          (node.id === reference || node.name.trim().toLocaleLowerCase('vi') === key);
+        const matchingDrafts = snapshotDraftNodes.filter(matchesNode);
+        if (matchingDrafts.length > 0) {
+          if (matchingDrafts.length !== 1) return false;
+          const draftId = matchingDrafts[0].id;
+          const savedId = draftIdToSavedId.get(draftId);
+          return Boolean(
+            savedId &&
+              (existingSavedNodeIds.has(savedId) || newlyCreatedNodeIds.has(draftId))
+          );
+        }
+        return snapshotSavedNodes.filter(matchesNode).length === 1;
+      };
+      // Process updates sequentially so location renames complete before dependent updates
+      // and retained items becoming Thất lạc cannot race on the same character's weapon list.
       for (const dn of orderedDraftNodes) {
         const savedId = draftIdToSavedId.get(dn.id);
         if (!savedId) continue;
@@ -1941,28 +2180,38 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         for (const reference of stagedReferenceFields[dn.type]) {
           const rawValue = payload[reference.field];
           if (typeof rawValue !== 'string' || !rawValue.trim()) continue;
+          const targetType =
+            dn.type === 'item' && reference.field === 'holderOrLocation'
+              ? getItemHolderTargetType(dn.status)
+              : reference.targetType;
           const names = reference.list ? parseStringList(rawValue) : [rawValue.trim()];
-          const unresolvedNames = new Set(
-            names.filter((name) => {
-              const matches = snapshotDraftNodes.filter(
-                (target) =>
-                  target.type === reference.targetType &&
-                  target.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase()
-              );
-              return (
-                matches.length > 0 &&
-                (matches.length !== 1 || !draftIdToSavedId.has(matches[0].id))
-              );
-            })
-          );
-          if (unresolvedNames.size === 0) continue;
+          const resolvedNames: string[] = [];
+          const unresolvedNames: string[] = [];
+          names.forEach((name) => {
+            if (isReferenceResolvable(name, targetType)) resolvedNames.push(name);
+            else unresolvedNames.push(name);
+          });
+          if (unresolvedNames.length === 0) continue;
           unresolvedStagedReference = true;
-          const remainingNames = names.filter((name) => !unresolvedNames.has(name));
+          droppedReferenceCount += unresolvedNames.length;
           payload[reference.field] = reference.list
-            ? remainingNames.length > 0
-              ? JSON.stringify(remainingNames)
+            ? resolvedNames.length > 0
+              ? JSON.stringify(resolvedNames)
               : ''
-            : remainingNames[0] || '';
+            : resolvedNames[0] || '';
+        }
+
+        const hasRelationshipData = stagedReferenceFields[dn.type].some((reference) => {
+          const value = payload[reference.field];
+          return typeof value === 'string' && Boolean(value.trim());
+        });
+        if (newlyCreatedNodeIds.has(dn.id) && !hasRelationshipData) {
+          acceptedNodeIds.push(dn.id);
+          acceptedNodeSnapshots[dn.id] = unresolvedStagedReference
+            ? ''
+            : serializeDraftNodeCanonical(dn);
+          if (unresolvedStagedReference) failedNodeCount += 1;
+          continue;
         }
 
         try {
@@ -1996,7 +2245,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (draftId) {
           return draftIdToSavedId.get(draftId) || null;
         }
-        const key = (fallbackName || '').trim().toLowerCase();
+        const key = (fallbackName || '').trim().toLocaleLowerCase('vi');
         if (!key) return null;
         const matches = nameToIds.get(key) || [];
         return matches.length === 1 ? matches[0] : null;
@@ -2012,12 +2261,12 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (savedId) savedNodeTypes.set(savedId, node.type);
       });
 
-      for (const dl of snapshotDraftLinks) {
+      await runWithConcurrency(snapshotDraftLinks, 4, async (dl) => {
         const srcId = resolveLinkEndpoint(dl.sourceNodeId, dl.sourceDraftId, dl.sourceName);
         const tgtId = resolveLinkEndpoint(dl.targetNodeId, dl.targetDraftId, dl.targetName);
         if (!srcId || !tgtId || srcId === tgtId || !dl.label.trim()) {
           failedLinkCount += 1;
-          continue;
+          return;
         }
         const relationshipType = getFactionRelationshipType(dl.label);
         if (
@@ -2026,7 +2275,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
             (failedFactionUpdateSavedIds.has(tgtId) && savedNodeTypes.get(srcId) === 'character'))
         ) {
           failedLinkCount += 1;
-          continue;
+          return;
         }
         try {
           await webApi.createLink({
@@ -2042,7 +2291,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         } catch {
           failedLinkCount += 1;
         }
-      }
+      });
 
       // Always reconcile accepted saves against the originating project (handled safely in App)
       onReconcileCastSave(
@@ -2070,7 +2319,14 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         );
       }
       if (failedNodeCount + failedLinkCount > 0) {
-        parts.push(`Còn ${failedNodeCount + failedLinkCount} mục chưa lưu được, vẫn giữ trong nháp.`);
+        parts.push(
+          `Còn ${failedNodeCount + failedLinkCount} mục chưa lưu đầy đủ, vẫn giữ trong nháp.`
+        );
+      }
+      if (droppedReferenceCount > 0) {
+        parts.push(
+          `Đã bỏ qua ${droppedReferenceCount} tham chiếu không khớp node đã lưu để tránh tự tạo thêm node ngoài danh sách nháp.`
+        );
       }
       if (!refreshed) {
         parts.push('Không thể làm mới đồ thị ngay lúc này — bạn có thể bấm "Tải lại đồ thị".');
@@ -2208,7 +2464,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
           availableCharacterNames
         );
         onUpdateChapterOutline(ch.id, tpl);
-        setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+        updateChapterUiState((current) => ({
+          ...current,
+          collapsedChapters: { ...current.collapsedChapters, [ch.id]: false },
+        }));
       }
       onNotify(
         noteQuality === 'gibberish'
@@ -2477,7 +2736,10 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       }
 
       setChapterAiPrompts((prev) => ({ ...prev, [ch.id]: '' }));
-      setCollapsedChapters((prev) => ({ ...prev, [ch.id]: false }));
+      updateChapterUiState((current) => ({
+        ...current,
+        collapsedChapters: { ...current.collapsedChapters, [ch.id]: false },
+      }));
       const appliedSceneCount = Array.isArray(patch.scenes) ? patch.scenes.length : 0;
       const refSuffix =
         addedChapterRefCount > 0 ? ` · +${addedChapterRefCount} tài liệu tham khảo` : '';
@@ -3135,13 +3397,13 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               ...(outline.chapters[ch.id] || {}),
             };
             const scenes = getChapterScenes(chOutline);
-            const isCollapsed = Boolean(collapsedChapters[ch.id]);
+            const isCollapsed = Boolean(activeChapterUiState.collapsedChapters[ch.id]);
             const isCurrent = ch.id === activeChapterId;
             const isGeneratingThis = generatingChapterId === ch.id;
             const isSavingThis = syncingChapterId === ch.id;
             const chapterSaveKey = `${project.id}:${ch.id}`;
             const chapterEventsAlreadySaved =
-              savedChapterEventSignatures[chapterSaveKey] ===
+              activeChapterUiState.savedChapterEventSignatures[chapterSaveKey] ===
               JSON.stringify({
                 chapterNumber: ch.chapterNumber,
                 chapterTitle: ch.title,
