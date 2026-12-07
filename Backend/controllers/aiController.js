@@ -254,6 +254,8 @@ Dựa trên Khung cốt lõi, Luật lệ thế giới và yêu cầu bổ sung 
 - 1 đến 4 địa điểm quan trọng (nếu phù hợp) với khu vực, khí hậu, địa hình, mức độ nguy hiểm, người cai quản và mô tả.
 - 1 đến 4 vật phẩm quan trọng (nếu phù hợp) với độ hiếm, nguồn gốc, nguyên tố/đặc tính, nơi giữ và mô tả.
 - 3 đến 8 mối quan hệ giữa các nhân vật và phe phái (đồng minh, kẻ thù, lợi dụng lẫn nhau, thuộc tổ chức...) kèm tone màu phù hợp.
+- Mọi thực thể mới được nhắc trong trường liên kết (ví dụ: nơi sinh, vũ khí, thủ lĩnh, thành viên, trụ sở, nơi giữ vật phẩm, nguồn gốc, phe cai quản) phải có hồ sơ riêng trong đúng mảng characters / factions / locations / items để người dùng xem và duyệt trước khi lưu. Không chỉ ghi tên một thực thể mới trong trường liên kết.
+- Các giới hạn số lượng ở trên áp dụng cho node cốt lõi; có thể thêm node liên quan cần thiết để các mối quan hệ trỏ tới đúng hồ sơ. Chỉ bỏ trống trường liên kết khi thông tin không có căn cứ trong dữ liệu dự án.
 
 QUY TẮC ĐẦU RA (BẮT BUỘC):
 - CHỈ trả về duy nhất một đối tượng JSON hợp lệ, KHÔNG bọc trong \`\`\`json, KHÔNG thêm lời bình luận ngoài JSON.
