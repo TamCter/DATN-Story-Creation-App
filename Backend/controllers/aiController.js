@@ -4117,6 +4117,13 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       const cleaned = cleanField(rawStatusEvent);
       if (!cleaned) return '';
       const exactKey = normalizeExactEventMatchName(cleaned);
+      if (
+        normalizedEvents.some(
+          (suggestedEvent) => normalizeExactEventMatchName(suggestedEvent.name) === exactKey
+        )
+      ) {
+        return cleaned;
+      }
       const aliasMatches = canonicalSavedEventBySuggestedName.get(exactKey);
       if (aliasMatches) {
         if (!aliasMatches.hasUnknownId && aliasMatches.namesById.size === 1) {
