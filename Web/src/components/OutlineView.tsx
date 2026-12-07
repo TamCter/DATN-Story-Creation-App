@@ -1892,13 +1892,27 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
 
       const mergedDraftNodes = [...currentDraftNodes, ...addedNodes];
       const resolveAiEndpoint = (rawName: string) => {
-        const key = rawName.trim().toLowerCase();
+        const key = rawName.trim().toLocaleLowerCase('vi');
         if (!key) return {};
-        const draftMatches = mergedDraftNodes.filter((n) => n.name.trim().toLowerCase() === key);
-        const savedMatches = currentNodes.filter((n) => n.name.trim().toLowerCase() === key);
-        if (draftMatches.length + savedMatches.length === 1) {
-          if (draftMatches.length === 1) return { draftId: draftMatches[0].id };
-          return { nodeId: savedMatches[0].id };
+        const matches = new Map<string, { nodeId?: string; draftId?: string }>();
+        mergedDraftNodes
+          .filter((node) => node.name.trim().toLocaleLowerCase('vi') === key)
+          .forEach((node) => {
+            const identity = node.savedNodeId
+              ? `saved:${node.savedNodeId}`
+              : `draft:${node.id}`;
+            matches.set(
+              identity,
+              node.savedNodeId ? { nodeId: node.savedNodeId } : { draftId: node.id }
+            );
+          });
+        currentNodes
+          .filter((node) => node.name.trim().toLocaleLowerCase('vi') === key)
+          .forEach((node) => {
+            matches.set(`saved:${node.id}`, { nodeId: node.id });
+          });
+        if (matches.size === 1) {
+          return Array.from(matches.values())[0];
         }
         return {};
       };
@@ -1990,14 +2004,18 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
       const getTypedNameKey = (type: StoryNode['type'], name: string) =>
         `${type}::${name.trim().toLocaleLowerCase('vi')}`;
       const savedNodeIds = new Set<string>();
+      const typedNameToIds = new Map<string, string[]>();
       const nameToIds = new Map<string, string[]>();
+      const addNameIndexEntry = (index: Map<string, string[]>, key: string, id: string) => {
+        const ids = index.get(key) || [];
+        if (!ids.includes(id)) ids.push(id);
+        index.set(key, ids);
+      };
       const registerSavedNode = (type: StoryNode['type'], name: string, id: string) => {
         savedNodeIds.add(id);
-        const key = getTypedNameKey(type, name);
         if (!name.trim()) return;
-        const list = nameToIds.get(key) || [];
-        if (!list.includes(id)) list.push(id);
-        nameToIds.set(key, list);
+        addNameIndexEntry(typedNameToIds, getTypedNameKey(type, name), id);
+        addNameIndexEntry(nameToIds, name.trim().toLocaleLowerCase('vi'), id);
       };
       snapshotSavedNodes.forEach((n) => registerSavedNode(n.type, n.name, n.id));
 
@@ -2051,7 +2069,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
               continue;
             }
             const key = getTypedNameKey(dn.type, trimmedName);
-            if (nameToIds.has(key)) {
+            if (typedNameToIds.has(key)) {
               conflictNodeCount += 1;
               continue;
             }
@@ -2227,7 +2245,7 @@ export const OutlineView: React.FC<OutlineViewProps> = ({
         if (draftId) {
           return draftIdToSavedId.get(draftId) || null;
         }
-        const key = (fallbackName || '').trim().toLowerCase();
+        const key = (fallbackName || '').trim().toLocaleLowerCase('vi');
         if (!key) return null;
         const matches = nameToIds.get(key) || [];
         return matches.length === 1 ? matches[0] : null;

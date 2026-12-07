@@ -150,8 +150,16 @@ function areSamePlannedChapterEvent(candidate, reference, referenceOrder) {
 
   const candidateLocation = getEventMatchLocation(candidate.location);
   const referenceLocation = getEventMatchLocation(reference.location || reference.setting);
+  const explicitReferenceLocation = getEventMatchLocation(reference.location);
   const candidateLocationText = normalizeEventMatchText(candidate.location);
   const referenceLocationText = normalizeEventMatchText(reference.location || reference.setting);
+  const explicitReferenceLocationText = normalizeEventMatchText(reference.location);
+  const sameExplicitLocation = Boolean(
+    candidateLocationText &&
+      explicitReferenceLocationText &&
+      (candidateLocationText === explicitReferenceLocationText ||
+        eventLocationsMatch(candidateLocation, explicitReferenceLocation))
+  );
   const sameLocation = Boolean(
     candidateLocationText &&
       referenceLocationText &&
@@ -174,7 +182,9 @@ function areSamePlannedChapterEvent(candidate, reference, referenceOrder) {
     candidateOrder > 0 &&
     candidateOrder === parsedReferenceOrder;
   const hasLocationConflict = Boolean(
-    candidateLocationText && referenceLocationText && !sameLocation
+    candidateLocationText &&
+      explicitReferenceLocationText &&
+      !sameExplicitLocation
   );
   const hasTimeConflict = Boolean(candidateTime && referenceTime && !sameTime);
   const hasOrderConflict =
@@ -4040,21 +4050,28 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       ...plannedSceneReferences,
       ...savedChapterEventReferences,
     ];
-    // Map unambiguously matched suggested-event names to the canonical saved event name (never a scene ID).
+    // Collect all saved-event identities associated with each suggested-event alias.
     const canonicalSavedEventBySuggestedName = new Map();
     const unmatchedEvents = rawSuggestedEvents.filter((event) => {
       const matchedSavedEvents = savedChapterEventReferences.filter((reference) =>
         areSamePlannedChapterEvent(event, reference)
       );
-      if (matchedSavedEvents.length === 1) {
-        const canonicalName = String(matchedSavedEvents[0].name || '').trim();
+      if (matchedSavedEvents.length > 0) {
         const suggestedKey = normalizeExactEventMatchName(event.name);
-        if (canonicalName && suggestedKey) {
-          const existing = canonicalSavedEventBySuggestedName.get(suggestedKey);
-          if (existing === undefined) {
-            canonicalSavedEventBySuggestedName.set(suggestedKey, canonicalName);
-          } else if (existing !== canonicalName) {
-            canonicalSavedEventBySuggestedName.set(suggestedKey, null);
+        if (suggestedKey) {
+          let aliasMatches = canonicalSavedEventBySuggestedName.get(suggestedKey);
+          if (!aliasMatches) {
+            aliasMatches = { namesById: new Map(), hasUnknownId: false };
+            canonicalSavedEventBySuggestedName.set(suggestedKey, aliasMatches);
+          }
+          for (const matchedEvent of matchedSavedEvents) {
+            const savedEventId = String(matchedEvent.id || '').trim();
+            const canonicalName = String(matchedEvent.name || '').trim();
+            if (!savedEventId) {
+              aliasMatches.hasUnknownId = true;
+            } else {
+              aliasMatches.namesById.set(savedEventId, canonicalName);
+            }
           }
         }
       }
@@ -4100,8 +4117,12 @@ BẮT BUỘC trả về JSON thuần túy (không thêm lời giải thích ngo�
       const cleaned = cleanField(rawStatusEvent);
       if (!cleaned) return '';
       const exactKey = normalizeExactEventMatchName(cleaned);
-      if (exactKey && canonicalSavedEventBySuggestedName.has(exactKey)) {
-        return canonicalSavedEventBySuggestedName.get(exactKey) || cleaned;
+      const aliasMatches = canonicalSavedEventBySuggestedName.get(exactKey);
+      if (aliasMatches) {
+        if (!aliasMatches.hasUnknownId && aliasMatches.namesById.size === 1) {
+          return Array.from(aliasMatches.namesById.values())[0] || cleaned;
+        }
+        return cleaned;
       }
       const directSavedMatches = savedChapterEventReferences.filter(
         (savedEvent) =>
